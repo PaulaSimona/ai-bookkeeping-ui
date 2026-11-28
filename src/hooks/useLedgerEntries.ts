@@ -77,6 +77,9 @@ export interface LedgerFilters {
   date_to?: string;
   // 14-C-2b (D-14C2-21): true → only entries with no counterparty.
   unattributed?: boolean;
+  // S98 D16 (R8, R9): an account id — only entries with a line on that
+  // account. A malformed, unknown or other-org id is a 400 "Invalid account.".
+  account?: string;
 }
 
 export const useLedgerEntries = (filters: LedgerFilters) => {
@@ -86,6 +89,7 @@ export const useLedgerEntries = (filters: LedgerFilters) => {
   if (filters.date_from) params.date_from = filters.date_from;
   if (filters.date_to) params.date_to = filters.date_to;
   if (filters.unattributed) params.unattributed = 'true';
+  if (filters.account) params.account = filters.account;
   return usePaginatedList<LedgerEntryRow>('/api/accounting/entries/', params);
 };
 

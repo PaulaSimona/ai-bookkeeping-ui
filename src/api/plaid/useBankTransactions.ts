@@ -6,6 +6,7 @@
 // carries — never a reviewer-internal word (R6).
 import { useCallback, useEffect, useState } from 'react';
 import api from '@/utils/api';
+import { exportErrorMessage } from '@/utils/exportErrors';
 import type { PlaidItem } from './usePlaid';
 
 // ─── Public vocabulary (O-S57-2) ────────────────────────────────────────────
@@ -75,17 +76,20 @@ type Result<T> =
 
 // ─── Error mapping ──────────────────────────────────────────────────────────
 
+const FORBIDDEN_MESSAGE = 'Only the account owner can manage bank transactions.';
+const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const errorMessage = (response: any): string => {
   if (response?.status === 403) {
-    return 'Only the account owner can manage bank transactions.';
+    return FORBIDDEN_MESSAGE;
   }
   // 400 (bad filter), 404, 502 (Plaid unreachable on disconnect) carry a
   // human-readable detail from the backend — surface it as-is.
   if (typeof response?.data?.detail === 'string') {
     return response.data.detail;
   }
-  return 'Something went wrong. Please try again.';
+  return GENERIC_MESSAGE;
 };
 
 const buildQuery = (filters: TransactionFilters, page?: number): string => {
@@ -197,7 +201,10 @@ export const useDisconnectItem = () => {
 
 /** GET /transactions/export/pdf/ — returns the PDF blob for the current filter
  *  window. The caller triggers the browser download (keeps DOM out of the
- *  hook). Uses the wrapped client so the JWT Bearer rides along. */
+ *  hook). Uses the wrapped client so the JWT Bearer rides along. The request
+ *  reads a BLOB, so an error body is a blob too: the shared export helper
+ *  parses it (S98 D16) — a 413 names the transaction count and the limit
+ *  instead of the generic message. */
 export const useExportPdf = () => {
   const exportPdf = async (
     filters: TransactionFilters,
@@ -209,7 +216,17 @@ export const useExportPdf = () => {
     if (response?.status === 200) {
       return { ok: true, data: response.data as Blob };
     }
-    return { ok: false, status: response?.status, error: errorMessage(response) };
+    return {
+      ok: false,
+      status: response?.status,
+      error: await exportErrorMessage(response?.status, response?.data, {
+        rows: 'transactions',
+        format: 'pdf',
+        pdfAdvice: 'Narrow the date range.',
+        forbidden: FORBIDDEN_MESSAGE,
+        generic: GENERIC_MESSAGE,
+      }),
+    };
   };
   return { exportPdf };
 };

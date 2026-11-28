@@ -23,6 +23,7 @@ import {
   humanizeCode,
 } from '@/components/internal/ui';
 import { RemediationRefusalView } from '@/components/internal/StaffEntryActions';
+import { entrySourceLabel } from '@/utils/entryStatus';
 import {
   REMEDIATION_REASON_MAX,
   dismissDuplicateDocument,
@@ -126,7 +127,7 @@ const DetailPane: FC<{
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div>
             <div className="text-[11px] uppercase tracking-wide text-white/30">Source</div>
-            <div className="text-white/80">{humanizeCode(entry.source)}</div>
+            <div className="text-white/80">{entrySourceLabel(entry.source ?? '', 'staff')}</div>
           </div>
           <div>
             <div className="text-[11px] uppercase tracking-wide text-white/30">Routing reason</div>

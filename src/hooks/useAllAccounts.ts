@@ -38,10 +38,20 @@ const urlFor = (lane: AccountsLane, orgId: string): string =>
 
 // The staff endpoint is active-only server-side and takes no filter; the
 // owner / accountant endpoint returns inactive accounts unless told not to.
-const paramsFor = (lane: AccountsLane, page: number) =>
-  lane === 'staff'
+//
+// `includeInactive` (S98 D16, the Ledger account filter): owner / accountant
+// only — the `active` filter is simply not sent, so the endpoint answers with
+// every account, each carrying its own is_active. The staff endpoint has no
+// such list, so asking it for one is refused before any request goes out.
+const paramsFor = (lane: AccountsLane, page: number, includeInactive: boolean) =>
+  lane === 'staff' || includeInactive
     ? { page, page_size: PAGE_SIZE }
     : { page, page_size: PAGE_SIZE, active: true };
+
+export interface AllAccountsOptions {
+  // Also load inactive accounts. Default false: active accounts only.
+  includeInactive?: boolean;
+}
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Keep the six fields the picker uses. `children` is deliberately never read:
@@ -77,7 +87,11 @@ export const loadAllAccounts = async (
   lane: AccountsLane,
   orgId: string,
   signal: AbortSignal,
+  includeInactive = false,
 ): Promise<PickerAccount[] | null> => {
+  if (includeInactive && lane === 'staff') {
+    throw new AccountsLoadError('Inactive accounts cannot be loaded here.');
+  }
   const url = urlFor(lane, orgId);
   const rows: PickerAccount[] = [];
 
@@ -87,7 +101,7 @@ export const loadAllAccounts = async (
     // The client's declared return type hides what its response interceptor
     // really resolves with, so spell it out.
     const res = (await api.get(url, {
-      params: paramsFor(lane, page),
+      params: paramsFor(lane, page, includeInactive),
       signal,
     })) as AxiosResponse | null | undefined;
 
@@ -145,9 +159,12 @@ const NO_ACCOUNTS: PickerAccount[] = [];
 export const useAllAccounts = (
   lane: AccountsLane,
   orgId: string | null | undefined,
+  options?: AllAccountsOptions,
 ) => {
-  // The cache key. Nothing loaded under another key is ever exposed.
-  const key = orgId ? `${lane}:${orgId}` : null;
+  const includeInactive = options?.includeInactive === true;
+  // The cache key. Nothing loaded under another key is ever exposed — a list
+  // that includes inactive accounts is a different key from the active-only one.
+  const key = orgId ? `${lane}:${orgId}${includeInactive ? ':with-inactive' : ''}` : null;
 
   const [state, setState] = useState<LoadState>({
     key: null,
@@ -172,7 +189,7 @@ export const useAllAccounts = (
         : { key, status: 'loading', accounts: NO_ACCOUNTS, error: null },
     );
 
-    loadAllAccounts(lane, orgId, controller.signal)
+    loadAllAccounts(lane, orgId, controller.signal, includeInactive)
       .then((accounts) => {
         if (accounts === null || controller.signal.aborted) return;
         setState({ key, status: 'ready', accounts, error: null });
@@ -188,7 +205,7 @@ export const useAllAccounts = (
       });
 
     return () => controller.abort();
-  }, [key, lane, orgId, revision]);
+  }, [key, lane, orgId, includeInactive, revision]);
 
   // Exposed only while the stored key is the current one. On an org switch
   // this is already false in the very render that carries the new org id,

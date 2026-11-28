@@ -16,7 +16,11 @@ import {
   type AccountantLedgerRow,
 } from './hooks/useAccountantLedger';
 import { useAccountantChart } from './hooks/useAccountantChart';
+import { useAllAccounts } from '@/hooks/useAllAccounts';
 import { EntryDrawer } from '@/components/ledger/EntryDrawer';
+import { GeneralLedgerExport } from '@/components/ledger/GeneralLedgerExport';
+import { LedgerAccountFilter } from '@/components/ledger/LedgerAccountFilter';
+import { INVALID_ACCOUNT_DETAIL } from '@/utils/ledgerFilters';
 import { formatIsoDate } from '@/utils/dates';
 import {
   REGISTRY_STATUS_OPTIONS,
@@ -77,13 +81,29 @@ const selectCls =
   'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)] focus:border-transparent transition';
 
 const LedgerInner: FC = () => {
-  const { activeOrg } = useOrgContext();
+  const { activeOrg, activeOrgId } = useOrgContext();
   // Registry status filter (D-S84-4): '' is "Posted", the list's default, and
   // sends no status. It replaces the old "Show voided" chip (D-S85-16) — the
   // list is posted entries only, so a voided entry is never in it.
   const [statusFilter, setStatusFilter] = useState('');
-  const { items, count, page, setPage, pageSize, isLoading, error, refetch } = useAccountantLedger(statusFilter);
+  // Period and account filter (S98 D16), as on the owner Ledger: the two dates
+  // go out as date_from / date_to and are also the general ledger export's
+  // period; the account goes out as ?account=<id>. `accountNotice` is the
+  // server's "Invalid account." after it refused an id and the filter was cleared.
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  const { items, count, page, setPage, pageSize, isLoading, error, refetch } =
+    useAccountantLedger(statusFilter, {
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      account: accountId ?? undefined,
+    });
   const { revenueExpenseIds } = useAccountantChart();
+  // Every account of the client, inactive ones included (the filter's options).
+  const accountList = useAllAccounts('accountant', activeOrgId, { includeInactive: true });
+  const anyFilterSet = statusFilter !== '' || dateFrom !== '' || dateTo !== '' || accountId !== null;
 
   const clientName = activeOrg?.org_name ?? 'This client';
   const showPager = count > pageSize;
@@ -123,12 +143,37 @@ const LedgerInner: FC = () => {
     setTargetId(id);
     setAdjustOpen(false);
   };
+  // Every filter change goes back to page 1 and closes any open drawer.
+  const resetView = () => {
+    setPage(1);
+    setExpandedId(null);
+    setAdjustOpen(false);
+    setTargetId(null);
+  };
   const changeStatus = (value: string) => {
     setStatusFilter(value);
     setPage(1);
     setExpandedId(null);
     setTargetId(null);
   };
+  const changeFrom = (value: string) => { setDateFrom(value); resetView(); };
+  const changeTo = (value: string) => { setDateTo(value); resetView(); };
+  const changeAccount = (id: string | null) => {
+    setAccountId(id);
+    setAccountNotice(null);
+    resetView();
+  };
+
+  // The server refused the account id (400 "Invalid account."): clear the
+  // filter and say so beside it. Until the unfiltered list has loaded the
+  // table shows the loading state — a list is never shown as if it were
+  // filtered, and the refusal never reads as a page error.
+  const accountRefused = error === INVALID_ACCOUNT_DETAIL;
+  if (accountRefused && accountId !== null) {
+    setAccountId(null);
+    setAccountNotice(INVALID_ACCOUNT_DETAIL);
+    resetView();
+  }
   // After a successful in-context post: collapse the drawer and refresh the list
   // so the new adjusting entry appears.
   const onPosted = () => {
@@ -160,8 +205,30 @@ const LedgerInner: FC = () => {
         }
       />
 
+      {/* Period, account filter and the general ledger export (S98 D16). */}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-gray-500">
+          From
+          <input type="date" value={dateFrom} onChange={(e) => changeFrom(e.target.value)} className={selectCls} />
+        </label>
+        <label className="flex items-center gap-2 text-sm text-gray-500">
+          To
+          <input type="date" value={dateTo} onChange={(e) => changeTo(e.target.value)} className={selectCls} />
+        </label>
+        <LedgerAccountFilter
+          accounts={accountList.accounts}
+          loading={accountList.loading}
+          error={accountList.error}
+          onRetry={accountList.refetch}
+          value={accountId}
+          onChange={changeAccount}
+          notice={accountNotice}
+        />
+        <GeneralLedgerExport dateFrom={dateFrom || null} dateTo={dateTo || null} className="ml-auto" />
+      </div>
+
       <div className="mt-6">
-        {isLoading ? (
+        {isLoading || accountRefused ? (
           <Skeleton />
         ) : error ? (
           <Card padding className="max-w-md">
@@ -177,7 +244,7 @@ const LedgerInner: FC = () => {
         ) : count === 0 ? (
           <Card padding className="text-center">
             <p className="text-sm text-gray-500">
-              {statusFilter ? 'No entries match this filter.' : 'No posted entries yet.'}
+              {anyFilterSet ? 'No entries match this filter.' : 'No posted entries yet.'}
             </p>
           </Card>
         ) : (

@@ -101,3 +101,8 @@ export const useOrgContext = (): OrgContextValue => {
   }
   return ctx;
 };
+
+// The same context for a component that also renders outside the provider
+// (S98 D16: the owner Ledger's account filter). undefined there — the caller
+// then has no org to load for, and loads nothing.
+export const useOptionalOrgContext = (): OrgContextValue | undefined => useContext(OrgContext);

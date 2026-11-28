@@ -18,7 +18,7 @@ describe('entrySourceLabel', () => {
   });
 
   it.each([
-    ['ai', 'Ai'],
+    ['ai', 'AI'],
     ['manual', 'Manual'],
     ['accountant_adjustment', 'Accountant adjustment'],
     ['bank_feed', 'Bank feed'],
