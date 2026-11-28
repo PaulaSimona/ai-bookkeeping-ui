@@ -20,7 +20,7 @@ import {
   type TaxReviewFile,
   useStaffTaxReviewFile,
 } from '@/hooks/useStaffTaxReview';
-import { formatEntryNumber } from '@/utils/entryStatus';
+import { entrySourceLabel, formatEntryNumber } from '@/utils/entryStatus';
 
 /**
  * Tax review — one bank row's file (S98 P1d item 4). STAFF ONLY.
@@ -134,8 +134,9 @@ const EntryCard: FC<{ entry: TaxReviewEntry }> = ({ entry }) => (
       <span className="text-white/50">{dash(entry.entry_date)}</span>
       <Pill tone={entry.is_live ? 'success' : 'neutral'}>{entry.is_live ? 'Live' : 'Not live'}</Pill>
       <span className="text-xs text-white/50">{humanizeCode(entry.status)}</span>
-      {/* Staff read the raw source: which route posted the entry. */}
-      <span className="font-mono text-xs text-white/40">{entry.source}</span>
+      {/* Which route posted the entry, by its staff-lane label (S98 D16, R12):
+          the one label map, never the customer's word for a staff source. */}
+      <span className="text-xs text-white/40">{entrySourceLabel(entry.source, 'staff')}</span>
     </div>
     {entry.description && <p className="text-sm text-white/60">{entry.description}</p>}
     {(entry.corrects_entry_id || entry.reverses_entry_id) && (

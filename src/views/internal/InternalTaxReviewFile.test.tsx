@@ -194,7 +194,7 @@ describe('InternalTaxReviewFile — every section, from the fixture', () => {
     expect(openList).not.toHaveTextContent('Tax kind not recoverable');
   });
 
-  it('(e) the entry chain with role labels, lines, is_live and the raw source', async () => {
+  it('(e) the entry chain with role labels, lines, is_live and the staff-lane source label', async () => {
     serveFile();
     renderPage();
     const card = await section('Entry chain and current treatment');
@@ -204,7 +204,7 @@ describe('InternalTaxReviewFile — every section, from the fixture', () => {
     expect(entries[0]).toHaveTextContent('JE-0041');
     expect(entries[0]).toHaveTextContent('Live');
     expect(entries[0]).not.toHaveTextContent('Not live');
-    expect(entries[0]).toHaveTextContent('bank_feed');
+    expect(entries[0]).toHaveTextContent('Bank feed');
     const lines = within(entries[0]).getAllByRole('row').slice(1);
     expect(lines.map((line) => within(line).getAllByRole('cell').map((c) => c.textContent))).toEqual([
       ['9500 Invented repairs', '113.00', '—', '—'],
@@ -213,8 +213,11 @@ describe('InternalTaxReviewFile — every section, from the fixture', () => {
     expect(entries[1]).toHaveTextContent('Tax adjustment');
     expect(entries[1]).toHaveTextContent('JE-0042');
     expect(entries[1]).toHaveTextContent('Not live');
-    // Staff read the raw source, not the customer's word for it.
-    expect(entries[1]).toHaveTextContent('staff_correction');
+    // Staff read the staff-lane label (S98 D16, R12), never the customer's
+    // word for it: the bare "Correction" is not shown here.
+    expect(entries[1]).toHaveTextContent('Staff correction');
+    expect(within(entries[1]).queryByText('Correction')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Correction')).not.toBeInTheDocument();
 
     const treatment = within(card).getByRole('table', { name: 'Current treatment' });
     expect(
@@ -222,6 +225,35 @@ describe('InternalTaxReviewFile — every section, from the fixture', () => {
         .getAllByRole('cell')
         .map((c) => c.textContent),
     ).toEqual(['9500 Invented repairs', '113.00', '—']);
+  });
+
+  it('(e) a staff reclassification reads apart from a staff correction, and an AI entry reads "AI"', async () => {
+    const [draft, adjustment] = taxFile().entry_chain;
+    serveFile({
+      entry_chain: [
+        { ...draft, source: 'ai' },
+        adjustment,
+        {
+          ...adjustment,
+          id: 'd0000000-0000-4000-8000-000000000003',
+          entry_number: 43,
+          source: 'staff_reclassification',
+          description: 'Invented reclassification',
+        },
+      ],
+    });
+    renderPage();
+    const card = await section('Entry chain and current treatment');
+    const entries = within(card).getAllByRole('listitem');
+    expect(entries).toHaveLength(3);
+    expect(within(entries[0]).getByText('AI')).toBeInTheDocument();
+    expect(within(entries[1]).getByText('Staff correction')).toBeInTheDocument();
+    expect(within(entries[2]).getByText('Staff reclassification')).toBeInTheDocument();
+    expect(within(entries[2]).queryByText('Staff correction')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Correction')).not.toBeInTheDocument();
+    for (const raw of ['ai', 'Ai', 'staff_correction', 'staff_reclassification']) {
+      expect(within(card).queryByText(raw)).not.toBeInTheDocument();
+    }
   });
 
   it('(f) the bank match', async () => {

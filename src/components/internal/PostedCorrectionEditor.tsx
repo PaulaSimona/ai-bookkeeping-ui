@@ -371,7 +371,7 @@ export const PostedCorrectionEditor: FC<{
               onChange={(e) => setReason(e.target.value)}
               disabled={submitting}
               maxLength={500}
-              placeholder="Why this entry is wrong (carried into the correction's description)"
+              placeholder="Why this entry is wrong — kept in the audit log, not shown to the client"
               className={fieldCls}
             />
           </div>

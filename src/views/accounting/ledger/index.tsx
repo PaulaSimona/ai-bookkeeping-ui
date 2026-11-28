@@ -9,10 +9,15 @@ import {
   LedgerEntryLine,
 } from '@/hooks/useLedgerEntries';
 import { useCounterparties } from '@/hooks/useCounterparties';
+import { useAllAccounts } from '@/hooks/useAllAccounts';
+import { useOptionalOrgContext } from '@/context/OrgContext';
 import { Card } from '@/components/t2/Card';
 import { PageHeader } from '@/components/t2/PageHeader';
 import { FilterChip } from '@/components/t2/FilterChip';
 import { EntryChain } from '@/components/ledger/EntryChain';
+import { GeneralLedgerExport } from '@/components/ledger/GeneralLedgerExport';
+import { LedgerAccountFilter } from '@/components/ledger/LedgerAccountFilter';
+import { INVALID_ACCOUNT_DETAIL } from '@/utils/ledgerFilters';
 import { useEntryDetail } from '@/views/accountant/hooks/useAccountantLedger';
 import {
   REGISTRY_STATUS_OPTIONS,
@@ -304,6 +309,15 @@ export const LedgerRegister: FC = () => {
   const [dateFrom, setDateFrom] = useState<string | null>(null);
   const [dateTo, setDateTo] = useState<string | null>(null);
   const [unattributed, setUnattributed] = useState(false);
+  // Account filter (S98 D16 — R8, R9): the chosen account's id, sent as
+  // ?account=. `accountNotice` is the server's "Invalid account." after it
+  // refused an id and the filter was cleared.
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+  // Every account of the org, inactive ones included: an entry on an account
+  // that was later deactivated must still be findable.
+  const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;
+  const accountList = useAllAccounts('owner', activeOrgId, { includeInactive: true });
   const [expandedId, setExpandedRowId] = useState<string | null>(null);
   // "Open JE-xxxx" in the chain panel re-targets the expanded panel: it then
   // shows that entry, read by id from the detail endpoint (O-S84-1). Expanding
@@ -322,10 +336,24 @@ export const LedgerRegister: FC = () => {
       date_from: dateFrom ?? undefined,
       date_to: dateTo ?? undefined,
       unattributed,
+      account: accountId ?? undefined,
     });
 
+  // The server refused the account id (400 "Invalid account."): clear the
+  // filter and say so beside it. Until the unfiltered list has loaded the
+  // table shows the loading state — a list is never shown as if it were
+  // filtered, and the refusal never reads as a page error.
+  const accountRefused = error === INVALID_ACCOUNT_DETAIL;
+  if (accountRefused && accountId !== null) {
+    setAccountId(null);
+    setAccountNotice(INVALID_ACCOUNT_DETAIL);
+    setPage(1);
+    setExpandedId(null);
+  }
+
   const anyFilterSet =
-    activeTab !== null || statusFilter !== null || !!dateFrom || !!dateTo || unattributed;
+    activeTab !== null || statusFilter !== null || !!dateFrom || !!dateTo || unattributed ||
+    accountId !== null;
 
   // The hook does not auto-reset page when params change — every filter change
   // resets to page 1 (and collapses any open drill-down) so results stay truthful.
@@ -334,9 +362,17 @@ export const LedgerRegister: FC = () => {
   const changeFrom = (v: string) => { setDateFrom(v || null); setPage(1); setExpandedId(null); };
   const changeTo = (v: string) => { setDateTo(v || null); setPage(1); setExpandedId(null); };
   const toggleUnattributed = () => { setUnattributed((v) => !v); setPage(1); setExpandedId(null); };
+  // Choosing an account starts from its whole history: the tab goes back to
+  // "All" and the page to 1. Clearing it only drops the param.
+  const changeAccount = (id: string | null) => {
+    setAccountId(id); setAccountNotice(null);
+    if (id !== null) setActiveTab(null);
+    setPage(1); setExpandedId(null);
+  };
   const clearFilters = () => {
     setActiveTab(null); setStatusFilter(null); setDateFrom(null); setDateTo(null);
-    setUnattributed(false); setPage(1); setExpandedId(null);
+    setUnattributed(false); setAccountId(null); setAccountNotice(null);
+    setPage(1); setExpandedId(null);
   };
 
   // Sortable Date / Entry # (O-S30-2). The header caret reflects this even when
@@ -429,6 +465,15 @@ export const LedgerRegister: FC = () => {
           To
           <input type="date" value={dateTo ?? ''} onChange={(e) => changeTo(e.target.value)} className={inputCls} />
         </label>
+        <LedgerAccountFilter
+          accounts={accountList.accounts}
+          loading={accountList.loading}
+          error={accountList.error}
+          onRetry={accountList.refetch}
+          value={accountId}
+          onChange={changeAccount}
+          notice={accountNotice}
+        />
         {/* 14-C-2b (D-14C2-21): unattributed-only toggle. */}
         <FilterChip active={unattributed} onClick={toggleUnattributed}>Unassigned</FilterChip>
         {anyFilterSet && (
@@ -440,10 +485,12 @@ export const LedgerRegister: FC = () => {
             Clear filters
           </button>
         )}
+        {/* General ledger export (S98 D16): the two dates above are its period. */}
+        <GeneralLedgerExport dateFrom={dateFrom} dateTo={dateTo} className="ml-auto" />
       </div>
 
       <div className="mt-6">
-        {isLoading ? (
+        {isLoading || accountRefused ? (
           <LoadingSkeleton />
         ) : error ? (
           <ErrorState error={error} onRetry={refetch} />

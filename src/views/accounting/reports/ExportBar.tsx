@@ -19,15 +19,23 @@ const btnCls =
 // `exportUrl` (S69 E5-UI, O-S69-15): an optional builder for the export
 // endpoint. Absent → the owner /api/accounting/reports/… paths, byte-identical
 // to before; a staff surface passes its staff/orgs/<id>/reports/… builder.
+// `hidePrint` and `disabledHint` (S98 D16, the Ledger pages): a surface with
+// no print layout leaves Print out, and one whose period is not usable yet
+// passes the reason — both export buttons are then disabled and the reason is
+// shown under them. Both absent → the bar is byte-identical to before.
 export const ExportBar: FC<{
   kind: ExportKind; period: ReportPeriod; code?: string; exportUrl?: ExportUrlBuilder;
+  hidePrint?: boolean; disabledHint?: string;
 }> = ({
-  kind, period, code, exportUrl,
+  kind, period, code, exportUrl, hidePrint = false, disabledHint,
 }) => {
   const { exportReport, busy } = useReportExport();
   const [error, setError] = useState<string | null>(null);
 
+  const blocked = disabledHint !== undefined;
+
   const run = async (fmt: ExportFormat) => {
+    if (blocked) return;
     setError(null);
     const r = await exportReport(kind, fmt, period, code, exportUrl);
     if (!r.ok) setError(r.message);
@@ -36,16 +44,19 @@ export const ExportBar: FC<{
   return (
     <div className="no-print flex flex-col items-end gap-1">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btnCls} disabled={busy !== null} onClick={() => run('pdf')}>
+        <button type="button" className={btnCls} disabled={busy !== null || blocked} onClick={() => run('pdf')}>
           {busy === 'pdf' ? 'Preparing…' : 'Export PDF'}
         </button>
-        <button type="button" className={btnCls} disabled={busy !== null} onClick={() => run('xlsx')}>
+        <button type="button" className={btnCls} disabled={busy !== null || blocked} onClick={() => run('xlsx')}>
           {busy === 'xlsx' ? 'Preparing…' : 'Export Excel'}
         </button>
-        <button type="button" className={btnCls} onClick={() => window.print()}>
-          Print
-        </button>
+        {!hidePrint && (
+          <button type="button" className={btnCls} onClick={() => window.print()}>
+            Print
+          </button>
+        )}
       </div>
+      {blocked && <span className="text-[12px] text-gray-500">{disabledHint}</span>}
       {error && <span className="text-[12px] text-red-600">{error}</span>}
     </div>
   );

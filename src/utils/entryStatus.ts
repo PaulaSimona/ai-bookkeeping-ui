@@ -307,7 +307,9 @@ export const formatEntryNumber = (entryNumber: number | null | undefined): strin
 // The source of an entry as a screen names it (S98 P1d item 8, P-7). A
 // customer — the owner and their accountant — reads both staff sources as one
 // word, "Correction": which staff route posted an entry is not theirs to see.
-// Staff read the two apart. Every other source reads the same in both lanes.
+// Staff read the two apart. Every other source reads the same in both lanes:
+// from SOURCE_LABELS when it has a wording of its own ("AI", S98 R12 — the
+// backend's own label for it), otherwise the raw value in plain words.
 // DISPLAY ONLY: logic keeps testing the raw value (Void on
 // accountant_adjustment), never this label.
 export type SourceLane = 'customer' | 'staff';
@@ -317,9 +319,15 @@ const CUSTOMER_SOURCE_LABELS = new Map<string, string>([
   ['staff_reclassification', 'Correction'],
 ]);
 
+const SOURCE_LABELS = new Map<string, string>([
+  ['ai', 'AI'],
+]);
+
 export const entrySourceLabel = (source: string, lane: SourceLane = 'customer'): string => {
   const customerLabel = lane === 'customer' ? CUSTOMER_SOURCE_LABELS.get(source) : undefined;
   if (customerLabel !== undefined) return customerLabel;
+  const label = SOURCE_LABELS.get(source);
+  if (label !== undefined) return label;
   const text = source.replace(/_/g, ' ').trim();
   return text.length === 0 ? '—' : text.charAt(0).toUpperCase() + text.slice(1);
 };

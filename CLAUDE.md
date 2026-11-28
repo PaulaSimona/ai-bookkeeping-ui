@@ -9,7 +9,7 @@ This is the UI for a production fintech SaaS with live users and real Stripe pay
 ## ⛔ Non-Negotiable Guardrails
 
 1. **Confirm the repo BEFORE editing (recon first).** Before changing anything, confirm you are in `ai-bookkeeping-ui`: run `git remote -v` (must be `PaulaSimona/ai-bookkeeping-ui`), check the branch, and check the working tree is clean. The shell has reset its cwd to the **backend** repo dir mid-session before — re-confirm cwd before any `git` operation or file edit. When the root cause of a problem is unclear, trace and report before making changes.
-2. **NEVER modify existing Tier 1 functionality.** Tier 1 is tagged `v1.0-tier1`; "locked" attaches to the tag and the Tier 1 code paths, not to `main` as a whole. Tier 2 lives on `main`, which already contains the Tier 2 UI alongside locked Tier 1. The old `tier2-accounting-core` branch is **DELETED — do not recreate or reference it.** New Tier 2 frontend work goes on a **short-lived feature branch cut from current `main`**, merged back only when deploy-ready and the build passes. **Never commit unfinished work straight to `main`** (it auto-deploys to prod). If a change would touch a Tier 1 view or flow, stop and ask.
+2. **NEVER modify existing Tier 1 functionality.** Tier 1 is tagged `v1.0-tier1`; "locked" attaches to the tag and the Tier 1 code paths, not to `main` as a whole. Tier 2 lives on `main`, which already contains the Tier 2 UI alongside locked Tier 1. The old `tier2-accounting-core` branch is **DELETED — do not recreate or reference it.** New Tier 2 frontend work goes on a **short-lived feature branch cut from current `main`**, merged back only when deploy-ready and the build passes. **Never commit unfinished work straight to `main`** (`main` is what the next `UI_SHA` release ships; nothing reaches production until `UI_SHA` changes). If a change would touch a Tier 1 view or flow, stop and ask.
 3. **This repo is PUBLIC on GitHub.** Never commit secrets, tokens, or anything sensitive. Only `VITE_`-prefixed env vars are bundled, and they must be non-secret (publishable Stripe key, API domain, price IDs) — never a secret key.
 4. **Don't break the build.** A TypeScript error here fails the entire Railway deploy (the backend Docker build clones and compiles this repo). Verify imports and types before pushing.
 
@@ -118,7 +118,7 @@ Key UI implications:
 - **Ledger/balance views are read-heavy** — good candidates for TanStack Query caching if introduced (additive only; don't migrate existing Redux slices).
 - **Money display** — always format from the backend's `Decimal` values; never do money math in JS floats. Display only.
 
-When given a Tier 2 task, prefix mentally with: *short-lived feature branch off current `main` (NOT `tier2-accounting-core` — it's deleted); don't commit unfinished work to `main` (it auto-deploys); don't touch Tier 1; reuse existing components; use the wrapped api client; don't break the build.*
+When given a Tier 2 task, prefix mentally with: *short-lived feature branch off current `main` (NOT `tier2-accounting-core` — it's deleted); don't commit unfinished work to `main` (`main` is what the next `UI_SHA` release ships; nothing reaches production until `UI_SHA` changes); don't touch Tier 1; reuse existing components; use the wrapped api client; don't break the build.*
 
 ---
 

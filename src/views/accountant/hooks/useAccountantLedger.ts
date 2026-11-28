@@ -177,9 +177,21 @@ interface Envelope {
 
 const PAGE_SIZE = 50;
 
+// The period and account filters of the accountant Ledger (S98 D16). Each is
+// sent only when set; `account` is an account id, and a malformed, unknown or
+// other-org id is a 400 "Invalid account.".
+export interface AccountantLedgerFilters {
+  date_from?: string;
+  date_to?: string;
+  account?: string;
+}
+
 // `status` is one of the shared registry filter values (entryStatus
 // REGISTRY_STATUS_OPTIONS); '' is "Posted", the endpoint's default.
-export const useAccountantLedger = (status = '') => {
+export const useAccountantLedger = (status = '', filters: AccountantLedgerFilters = {}) => {
+  const dateFrom = filters.date_from ?? '';
+  const dateTo = filters.date_to ?? '';
+  const account = filters.account ?? '';
   const [items, setItems] = useState<AccountantLedgerRow[]>([]);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
@@ -194,11 +206,15 @@ export const useAccountantLedger = (status = '') => {
     setIsLoading(true);
     setError(null);
 
-    // The only filter sent is ?status=, and only when one is chosen: the list
-    // is posted entries by default, so "Posted" sends nothing. No other filter
-    // param goes out — a voided entry is never listed (D-S85-16).
+    // ?status= goes out only when one is chosen: the list is posted entries by
+    // default, so "Posted" sends nothing — a voided entry is never listed
+    // (D-S85-16). The period and the account go out only when set (S98 D16);
+    // no other filter param is sent.
     const params: Record<string, string | number> = { page, page_size: PAGE_SIZE };
     if (status) params.status = status;
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
+    if (account) params.account = account;
 
     api.get('/api/accounting/entries/', { params })
       .then((res) => {
@@ -219,7 +235,7 @@ export const useAccountantLedger = (status = '') => {
       .finally(() => { if (!cancelled) setIsLoading(false); });
 
     return () => { cancelled = true; };
-  }, [page, revision, status]);
+  }, [page, revision, status, dateFrom, dateTo, account]);
 
   return { items, count, page, setPage, pageSize: PAGE_SIZE, isLoading, error, refetch };
 };

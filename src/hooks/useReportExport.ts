@@ -8,8 +8,13 @@
 import { useCallback, useState } from 'react';
 import api from '@/utils/api';
 import { periodToQuery, type ReportPeriod } from '@/hooks/useReports';
+import { exportErrorMessage } from '@/utils/exportErrors';
 
-export type ExportKind = 'pnl' | 'balance_sheet' | 'taxes' | 'account';
+// 'general_ledger' (S98 D16): every account's ledger for one period, in one
+// file. Its request carries ONLY the format and the period — the backend reads
+// no other parameter, so no page filter (tab, status, account, unattributed)
+// is ever sent with it.
+export type ExportKind = 'pnl' | 'balance_sheet' | 'taxes' | 'account' | 'general_ledger';
 export type ExportFormat = 'pdf' | 'xlsx';
 
 export type ExportResult =
@@ -23,6 +28,7 @@ export const KIND_PATH: Record<Exclude<ExportKind, 'account'>, string> = {
   pnl: 'pnl',
   balance_sheet: 'balance-sheet',
   taxes: 'taxes',
+  general_ledger: 'general-ledger',
 };
 
 export type ExportUrlBuilder = (kind: ExportKind, code?: string) => string;
@@ -46,23 +52,21 @@ export const filenameFromDisposition = (header: string | undefined | null, fallb
   return m?.[1] ? decodeURIComponent(m[1]) : fallback;
 };
 
-const readBlobDetail = async (data: unknown, fallback: string): Promise<string> => {
-  try {
-    if (data instanceof Blob) {
-      const parsed = JSON.parse(await data.text());
-      if (typeof parsed?.detail === 'string') return parsed.detail;
-    }
-  } catch { /* keep fallback */ }
-  return fallback;
-};
+const GENERIC_ERROR = 'The export could not be generated. Please try again.';
 
-const errorMessage = async (status: number, data: unknown): Promise<string> => {
-  if (status === 413) return 'This export is too large. Narrow the period and try again.';
-  if (status === 429) return 'Too many exports — please wait a minute.';
-  if (status === 403) return 'You do not have access to this report.';
-  if (status === 404) return 'Account not found.';
-  return readBlobDetail(data, 'The export could not be generated. Please try again.');
-};
+// The sentence for a failed download (S98 D16): the shared helper reads the
+// blob's JSON body, so a 413 names the line count and the limit, a busy
+// export slot reads apart from the per-user throttle, and a 400 shows the
+// server's own sentence.
+const errorMessage = (status: number, data: unknown, fmt: ExportFormat): Promise<string> =>
+  exportErrorMessage(status, data, {
+    rows: 'lines',
+    format: fmt,
+    pdfAdvice: 'Choose a shorter period or export to Excel.',
+    forbidden: 'You do not have access to this report.',
+    notFound: 'Account not found.',
+    generic: GENERIC_ERROR,
+  });
 
 export async function downloadReportExport(
   kind: ExportKind, fmt: ExportFormat, period: ReportPeriod, code?: string,
@@ -71,10 +75,10 @@ export async function downloadReportExport(
   const url = `${urlFor(kind, code)}?${exportQuery(kind, fmt, period)}`;
   const res = await api.get(url, { responseType: 'blob' } as any);
   if (res == null) {
-    return { ok: false, status: 0, message: 'The export could not be generated. Please try again.' };
+    return { ok: false, status: 0, message: GENERIC_ERROR };
   }
   if (res.status !== 200) {
-    return { ok: false, status: res.status, message: await errorMessage(res.status, res.data) };
+    return { ok: false, status: res.status, message: await errorMessage(res.status, res.data, fmt) };
   }
   const fallback = `${kind === 'account' && code ? `account_${code}` : kind}.${fmt}`;
   const headerStr = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
