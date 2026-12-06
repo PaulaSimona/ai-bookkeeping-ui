@@ -1,8 +1,8 @@
 // PlanPreview (S87 B2b U2, O-S87-8 / O-S87-9) — what the server says a staff
 // action will do, shown before staff confirm it: the bank-row merge, the flag
 // release, the "no document needed" close and its reopen, the match actions
-// of Release D2, the bank-report exits of Release D4 (useStaffBankRows) and the
-// feed re-point (useStaffRepoint).
+// of Release D2, the bank-report exits of Release D4, the retry of a stuck
+// ticket (S98 A1b-4) (useStaffBankRows) and the feed re-point (useStaffRepoint).
 //
 // Every field of a plan is shown as returned. Amounts are the server's strings,
 // rendered untouched — never formatMoney: nothing regrouped, re-signed or given
@@ -25,6 +25,8 @@ import {
   type BankRemovalPlan,
   type BankReopenPlan,
   type BankReportPlan,
+  type BankRetryPlan,
+  type BankRow,
   type BankTicketImage,
 } from '@/hooks/useStaffBankRows';
 import { type RepointPlan } from '@/hooks/useStaffRepoint';
@@ -216,6 +218,54 @@ export const ReopenPlanPreview: FC<{ plan: BankReopenPlan }> = ({ plan }) => (
     </dl>
   </section>
 );
+
+// ─── Retry (S98 A1b-4, D6; backend A1b-4, AM-44 #4) ────────────────────────────
+
+// The row's own labels for its status and its reason. The plan carries codes
+// only: a code the row also carries is shown by the label the row came with
+// (labelOrCode); any other code exactly as it was sent.
+type RetryRowLabels = Pick<
+  BankRow,
+  'ticket_status' | 'ticket_status_label' | 'routing_reason' | 'routing_reason_label'
+>;
+
+// FU-4 (AM-50 #8): a business with no live subscription. The server allows
+// the retry; the ticket waits (AM-21 #16), and the plan says so.
+const RETRY_ORG_NOT_ELIGIBLE =
+  'This business has no active subscription. The ticket waits and is drafted only when the subscription is active again.';
+
+// A stuck ticket sent back to the agent: the row, the ticket as it stands now
+// (codes and counts, as sent — nothing computed from them) and what the retry
+// sets.
+export const RetryPlanPreview: FC<{ plan: BankRetryPlan; row: RetryRowLabels }> = ({
+  plan,
+  row,
+}) => {
+  const { before, after } = plan.ticket;
+  const status = labelOrCode(
+    before.status === row.ticket_status ? row.ticket_status_label : null,
+    before.status,
+  );
+  const reason = labelOrCode(
+    before.routing_reason === row.routing_reason ? row.routing_reason_label : null,
+    before.routing_reason,
+  );
+  const now = `Now: ${status} · ${reason} · attempts ${before.attempts} · reaped ${before.reap_count} · last error ${before.last_error_code || '—'}`;
+  const next = `After: ${after.status === 'pending' ? 'Pending' : after.status} · attempts ${after.attempts}`;
+  return (
+    <section aria-label="Retry plan" className={planCls}>
+      <dl>
+        <TicketPlanRow plan={plan} />
+      </dl>
+      <p className="mt-3">{now}</p>
+      <p className="mt-1">{next}</p>
+      <p className="mt-3 text-white/50">
+        The agent drafts this line again on its next run. Nothing is posted until then.
+      </p>
+      {!plan.org_eligible && <p className="mt-3 text-amber-200">{RETRY_ORG_NOT_ELIGIBLE}</p>}
+    </section>
+  );
+};
 
 // ─── Match actions (Release D2; backend Release D1, O-S89-4 / O-S89-5) ─────────
 

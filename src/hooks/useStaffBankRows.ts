@@ -19,6 +19,7 @@ import api from '@/utils/api';
  *   POST /api/accounting/staff/bank-rows/<id>/bank-report/keep-as-posted/ {reason, confirm}  (Release D4)
  *   POST /api/accounting/staff/bank-rows/<id>/bank-report/bank-removed/   {reason, confirm}  (Release D4, super users)
  *   POST /api/accounting/staff/bank-rows/<id>/bank-report/keep-row/       {reason, confirm}  (Release D4)
+ *   POST /api/accounting/staff/bank-rows/<id>/retry/         {confirm}                 (S98 A1b-4, D6)
  * The list returns the rows of every org the viewer may see. The POSTs
  * are dry runs unless confirm is true: each answers {executed, plan}, and the
  * plan of a dry run is what the confirm run then carries out (PlanOutcome).
@@ -110,6 +111,18 @@ export interface BankRow {
   tax_condition_raised_at?: string | null; // held since
   tax_matched_document_id?: number | null;
   tax_evidence_summary?: string | null;
+  // S98 A1b-4 (backend A1b-4, AM-44 #7): the ticket's counters, codes and
+  // counts only. Null when the row has no ticket; 0, 0, '' and null for a
+  // ticket that never failed. next_attempt_at is the server's own ISO string
+  // (…Z). The error's text (last_error) is never sent, and has no field here.
+  // Optional because a list read before A1b-4 does not carry them.
+  attempts?: number | null;
+  reap_count?: number | null;
+  last_error_code?: string | null;
+  next_attempt_at?: string | null;
+  // True exactly when the retry's dry run would answer 200 (the server's
+  // retry_refusal). A problem row can say false and stays listed.
+  retry_allowed?: boolean;
 }
 
 // The routing reason of a row intake flagged as a possible copy
@@ -167,6 +180,9 @@ export interface BankRowFilters {
   bankAccountId?: string;
   dateFrom?: string;
   dateTo?: string;
+  // S98 A1b-4: only rows whose ticket is failed, or in review for one of the
+  // bank escalation reasons (the server's BANK_ESCALATION_REASONS).
+  problems?: boolean;
 }
 
 // The list's query string: a filter that is not set is left out entirely,
@@ -175,6 +191,7 @@ export const bankRowParams = (filters: BankRowFilters): Record<string, string> =
   const params: Record<string, string> = {};
   if (filters.ticketStatus) params.ticket_status = filters.ticketStatus;
   if (filters.possibleDuplicate) params.possible_duplicate = '1';
+  if (filters.problems) params.problems = '1';
   if (filters.bankAccountId) params.bank_account_id = filters.bankAccountId;
   if (filters.dateFrom) params.date_from = filters.dateFrom;
   if (filters.dateTo) params.date_to = filters.dateTo;
@@ -669,3 +686,48 @@ export const fetchMatchCandidates = async (rowId: string): Promise<CandidatesOut
     return { ok: false, refusal: { detail: fallback, context: {} } };
   }
 };
+
+// ─── Retry (S98 A1b-4, D6; backend A1b-4, AM-44 #1-#4) ─────────────────────────
+//   POST /api/accounting/staff/bank-rows/<id>/retry/  {confirm}
+// A stuck ticket — failed, or in review for a bank escalation reason — goes
+// back to the agent: pending, its counters at zero. The agent drafts the line
+// on its next run. The assigned reviewer and the super user alike; the screen
+// offers it only when the row says retry_allowed, and the server stays the
+// judge. Dry run unless confirm is true, like the actions above.
+
+// Mirrors accounting/bank_ticket_service.py's retry plan: the ticket as it
+// stands BEFORE the retry (codes and counts only — never the error's text),
+// and what the retry sets. next_attempt_at is the list's own ISO string.
+export interface BankRetryPlan {
+  row_id: string;
+  row: { date: string; direction: string; amount: string; currency: string };
+  ticket: {
+    before: {
+      status: string;
+      routing_reason: string | null;
+      attempts: number;
+      reap_count: number;
+      last_error_code: string;
+      next_attempt_at: string | null;
+    };
+    after: { status: string; routing_reason: string | null; attempts: number };
+  };
+  // False: the business has no live subscription. The retry is allowed, but
+  // the ticket waits until the subscription is active again (AM-21 #16).
+  org_eligible: boolean;
+}
+
+// Send a stuck ticket back to the agent. The body is {confirm} and nothing
+// else. Refusals: 409 {code, detail} — row_excluded, bank_pending, no_ticket,
+// already_pending, not_retryable, has_entry, settled_match; the staff lane's
+// 404; 429 for its own hourly limit (dry runs count); 400 for a body the
+// server rejects.
+export const retryBankRow = (
+  rowId: string,
+  confirm: boolean,
+): Promise<PlanOutcome<BankRetryPlan>> =>
+  postForPlan<BankRetryPlan>(
+    `/api/accounting/staff/bank-rows/${rowId}/retry/`,
+    { confirm },
+    'Could not retry the ticket.',
+  );

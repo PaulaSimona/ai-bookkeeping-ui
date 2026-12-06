@@ -30,7 +30,9 @@
 // far (Release C2, N-S88-2): a feed is on offer once one of its rows has been
 // loaded. A filter that is not set is not sent (bankRowParams), and changing
 // one goes back to the first page. The older ?org= and ?include_excluded=
-// parameters are not offered.
+// parameters are not offered. S98 A1b-4: "Problems only" (?problems=1) keeps
+// the rows whose ticket is failed, or in review for a bank escalation reason;
+// it combines with the other filters.
 //
 // The org column shows only when the viewer's own org list (GET
 // /api/accounting/orgs/: a reviewer's assigned orgs, every org for a super
@@ -76,6 +78,16 @@
 //                                   ticket goes to review. Nobody else is
 //                                   shown the button; the server gives anyone
 //                                   else its 404.
+// and (S98 A1b-4, D6), for every staff viewer — the assigned reviewer and the
+// super user alike — on a row whose ticket the server says can be retried
+// (retry_allowed: failed, or in review for a bank escalation reason, with no
+// entry and no settled match):
+//   Retry                         → POST staff/bank-rows/<this row>/retry/
+//                                   {confirm} only. The ticket goes back to
+//                                   the agent, pending with its counters at
+//                                   zero. The plan shows the ticket now and
+//                                   after, and says when the business has no
+//                                   active subscription (the ticket waits).
 // Each asks the server for its plan first (a dry run), shows that plan in the
 // confirm dialog (PlanPreview), and carries it out only on Confirm — the same
 // request with confirm true. The server decides what is allowed: a refusal is
@@ -96,6 +108,7 @@ import {
   NoDocumentPlanPreview,
   ReleasePlanPreview,
   ReopenPlanPreview,
+  RetryPlanPreview,
 } from '@/components/internal/PlanPreview';
 import { ShortId } from '@/components/internal/ShortId';
 import {
@@ -151,6 +164,7 @@ import {
   rejectBankMatch,
   releaseBankRowFlag,
   reopenBankRow,
+  retryBankRow,
   unmatchBankRow,
   useStaffBankRows,
   type BankFeedOption,
@@ -427,7 +441,12 @@ const RowActions: FC<{
   // any reviewer's.
   const canRemove = isSuperUser && canMarkBankRemoved(row);
   const canKeepRow = canKeepBankRow(row);
+  // A stuck ticket may be sent back to the agent (S98 A1b-4, D6) — only when
+  // the server says so for this row (retry_allowed, its own predicate), and to
+  // every staff viewer: the assigned reviewer and the super user alike.
+  const canRetry = row.retry_allowed === true;
   if (
+    !canRetry &&
     !flagged &&
     !canClose &&
     !canReopen &&
@@ -668,6 +687,24 @@ const RowActions: FC<{
           <SecondaryButton onClick={() => openReport('keep_row')} disabled={busy}>
             Keep row
           </SecondaryButton>
+        )}
+        {canRetry && (
+          <PrimaryButton
+            onClick={() =>
+              void ask(
+                (confirmed) => retryBankRow(row.id, confirmed),
+                (plan) => ({
+                  title: 'Retry this ticket?',
+                  plan: <RetryPlanPreview plan={plan} row={row} />,
+                  done: 'Sent back to the agent. It drafts this line on its next run.',
+                  rows: [{ label: 'Row', id: plan.row_id }],
+                }),
+              )
+            }
+            disabled={busy}
+          >
+            Retry
+          </PrimaryButton>
         )}
       </div>
 
@@ -1038,6 +1075,18 @@ const DetailPane: FC<{
             <Detail label="Routing reason">
               {labelOrCode(row.routing_reason_label, row.routing_reason)}
             </Detail>
+            {/* S98 A1b-4: the ticket's counters, when the row has a ticket —
+                codes and counts as sent, nothing computed from them. The
+                next attempt is the server's string, shown as Reported shows
+                reported_at. */}
+            {row.ticket_status != null && (
+              <>
+                <Detail label="Attempts">{row.attempts ?? '—'}</Detail>
+                <Detail label="Reaped">{row.reap_count ?? '—'}</Detail>
+                <Detail label="Last error">{row.last_error_code || '—'}</Detail>
+                <Detail label="Next attempt">{row.next_attempt_at ?? '—'}</Detail>
+              </>
+            )}
             {/* The staff note of a closed ticket, in the words it was written in. */}
             {row.resolution_note && <Detail label="Note">{row.resolution_note}</Detail>}
           </dl>
@@ -1181,6 +1230,14 @@ export const InternalBankRows: FC = () => {
             onChange={(e) => change({ possibleDuplicate: e.target.checked || undefined })}
           />
           Possible duplicates only
+        </label>
+        <label className="flex items-center gap-2 text-sm text-white/70">
+          <input
+            type="checkbox"
+            checked={filters.problems ?? false}
+            onChange={(e) => change({ problems: e.target.checked || undefined })}
+          />
+          Problems only
         </label>
         <div className="flex items-center gap-2 text-sm text-white/70">
           <span>From</span>
