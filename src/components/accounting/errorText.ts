@@ -11,3 +11,15 @@ export const errorText = (value: unknown): string | undefined => {
   }
   return undefined;
 };
+
+// S98 FX-UI R2: every sentence of an entry, for a form that lists them all
+// (ClientCreateForm): a string whole, an array's strings joined by a space,
+// anything else nothing.
+export const allErrorText = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value || undefined;
+  if (Array.isArray(value)) {
+    const joined = value.filter((v): v is string => typeof v === 'string' && v !== '').join(' ');
+    return joined || undefined;
+  }
+  return undefined;
+};

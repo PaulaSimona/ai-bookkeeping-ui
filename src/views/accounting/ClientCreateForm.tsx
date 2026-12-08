@@ -12,6 +12,7 @@ import { type FC, useState } from 'react';
 import { Card } from '@/components/t2/Card';
 import { createCounterparty, type CounterpartyRole } from '@/hooks/useCounterparties';
 import { inputCls } from '@/hooks/useSalesInvoices';
+import { allErrorText } from '@/components/accounting/errorText';
 
 const TERMS: { value: string; label: string }[] = [
   { value: 'due_on_receipt', label: 'Due on receipt' },
@@ -40,7 +41,7 @@ interface ClientCreateFormProps {
 
 export const ClientCreateForm: FC<ClientCreateFormProps> = ({ role, noun, onCreated, onCancel }) => {
   const [form, setForm] = useState(blankForm);
-  const [errors, setErrors] = useState<Record<string, string[]> | null>(null);
+  const [errors, setErrors] = useState<Record<string, unknown> | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async () => {
@@ -56,7 +57,10 @@ export const ClientCreateForm: FC<ClientCreateFormProps> = ({ role, noun, onCrea
         const d = res.data;
         setErrors(d?.detail ? { detail: [d.detail] } : (d ?? { detail: ['Could not create.'] }));
       } else {
-        setErrors({ detail: ['Could not create.'] });
+        // S98 FX-UI R2: a non-400 refusal (403, 409, …) in the server's words
+        // when its detail is a non-empty string; else the fixed sentence.
+        const detail = res?.data?.detail;
+        setErrors({ detail: [typeof detail === 'string' && detail ? detail : 'Could not create.'] });
       }
     } catch (e: any) {
       const d = e?.response?.data;
@@ -106,9 +110,14 @@ export const ClientCreateForm: FC<ClientCreateFormProps> = ({ role, noun, onCrea
 
       {errors && (
         <div className="mt-3 text-sm text-red-600 space-y-0.5">
-          {Object.entries(errors).map(([field, msgs]) => (
-            <div key={field}>{field === 'detail' ? '' : `${field}: `}{(msgs as string[]).join(' ')}</div>
-          ))}
+          {/* A string shows whole (a thrown refusal keeps its raw body, whose
+              detail is a string); an array's sentences are joined, as before. */}
+          {Object.entries(errors).map(([field, msgs]) => {
+            const text = allErrorText(msgs);
+            return text ? (
+              <div key={field}>{field === 'detail' ? '' : `${field}: `}{text}</div>
+            ) : null;
+          })}
         </div>
       )}
 
