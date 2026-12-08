@@ -7,12 +7,13 @@
 // presentation stays with the consumer: onSaved receives the save result —
 // including chart_reseeded, which is ABSENT (not false) on a PUT that did not
 // change the country, so consumers keep the truthy check.
-import { type FC, type FormEvent, useEffect, useState } from 'react';
+import { type FC, type FormEvent, useEffect, useRef, useState } from 'react';
 // O-S33-1: the canonical table. The local copy removed from here held the
 // same 13 codes in the same order — the only difference is the label
 // 'Quebec' where this file said 'Québec'; the canonical spelling matches
 // the backend chart fixture.
-import { CA_PROVINCES } from '@/utils/constants';
+import { CA_PROVINCES, US_STATES } from '@/utils/constants';
+import { errorText } from './errorText';
 import {
   useSaveTaxProfile,
   type TaxProfile,
@@ -29,6 +30,19 @@ import {
 // flagged for the inline hint.
 
 
+// S98 FX-UI (AM-125 D2): one currency per business, bound to its country
+// (FX-1b keeps the business's base_currency and the profile's home_currency
+// together). Never a free choice: shown as text, sent derived.
+const CURRENCY_BY_COUNTRY: Record<TaxProfileCountry, HomeCurrency> = { CA: 'CAD', US: 'USD' };
+// AM-125 D1: a new profile starts from the business's registered currency.
+const COUNTRY_BY_CURRENCY: Record<string, TaxProfileCountry> = { CAD: 'CA', USD: 'US' };
+
+// AM-125 D3: shown under the country when the read says it is fixed and no
+// save has brought the server's own words yet. Exactly the backend's
+// COUNTRY_LOCKED_BY_DATA.
+export const COUNTRY_FIXED_NOTE =
+  "This business's country can't be changed once it has documents, bank accounts or entries. Please contact support if it needs to be corrected.";
+
 const FILING_FREQUENCIES: { value: FilingFrequency; label: string }[] = [
   { value: 'monthly', label: 'Monthly' },
   { value: 'quarterly', label: 'Quarterly' },
@@ -42,9 +56,9 @@ interface FormState {
   gst_hst_registered: boolean;
   gst_hst_number: string;
   filing_frequency: FilingFrequency | '';
+  // The region: a CA province or, for the US, a state (sent as `province`).
   province: string;
   fiscal_year_end: string; // '' or 'YYYY-MM-DD'
-  home_currency: HomeCurrency;
 }
 
 const DEFAULTS: FormState = {
@@ -54,7 +68,23 @@ const DEFAULTS: FormState = {
   filing_frequency: '',
   province: '',
   fiscal_year_end: '',
-  home_currency: 'CAD',
+};
+
+// The form as read: from the profile when one exists, else (404) from the
+// business's registered currency (D1); CA when that is unknown.
+const seedFrom = (profile: TaxProfile | null, baseCurrency?: string | null): FormState => {
+  if (profile) {
+    return {
+      country: profile.country,
+      gst_hst_registered: profile.gst_hst_registered,
+      gst_hst_number: profile.gst_hst_number ?? '',
+      filing_frequency: (profile.filing_frequency ?? '') as FilingFrequency | '',
+      province: profile.province ?? '',
+      fiscal_year_end: profile.fiscal_year_end ?? '',
+    };
+  }
+  const country = COUNTRY_BY_CURRENCY[(baseCurrency ?? '').trim().toUpperCase()] ?? DEFAULTS.country;
+  return { ...DEFAULTS, country };
 };
 
 // ─── Shared field styling (light content-area standard) ───────────────────────
@@ -81,39 +111,64 @@ export interface TaxProfileFormProps {
   isOwner: boolean;
   /** Called on a successful save with the result (incl. chart_reseeded when present). */
   onSaved: (result: SaveTaxProfileResult) => void;
+  /** FX-1d: the read (200 or 404) says the business's data fixes its country. */
+  countryLocked?: boolean;
+  /** useOrgMe's base_currency: where a new profile starts (D1). */
+  baseCurrency?: string | null;
 }
 
-export const TaxProfileForm: FC<TaxProfileFormProps> = ({ profile, isOwner, onSaved }) => {
-  const { saveTaxProfile, isSubmitting, errors, clearErrors } = useSaveTaxProfile();
+export const TaxProfileForm: FC<TaxProfileFormProps> = ({
+  profile, isOwner, onSaved, countryLocked = false, baseCurrency,
+}) => {
+  const {
+    saveTaxProfile, isSubmitting, errors, clearErrors,
+    countryFixed, countryFixedDetail, resetCountryFixed,
+  } = useSaveTaxProfile();
 
-  const [form, setForm] = useState<FormState>(DEFAULTS);
+  const [form, setForm] = useState<FormState>(() => seedFrom(profile, baseCurrency));
+  // The form as last read: a refused country change returns to it.
+  const seed = useRef<FormState>(form);
 
-  // Seed the form once the profile loads. A null profile (404 / fresh org) is
-  // a valid empty state — keep the defaults so the owner can create one.
+  // Seed the form when the profile loads (or, with no profile, when the
+  // business's currency is known). The currency only matters with no profile.
+  const newProfileCurrency = profile ? null : baseCurrency ?? null;
   useEffect(() => {
-    if (profile) {
-      setForm({
-        country: profile.country,
-        gst_hst_registered: profile.gst_hst_registered,
-        gst_hst_number: profile.gst_hst_number ?? '',
-        filing_frequency: (profile.filing_frequency ?? '') as FilingFrequency | '',
-        province: profile.province ?? '',
-        fiscal_year_end: profile.fiscal_year_end ?? '',
-        home_currency: profile.home_currency,
-      });
-    }
-  }, [profile]);
+    const next = seedFrom(profile, newProfileCurrency);
+    seed.current = next;
+    setForm(next);
+  }, [profile, newProfileCurrency]);
+
+  // A 409 on save fixes the country until the next read.
+  useEffect(() => {
+    resetCountryFixed();
+  }, [profile, countryLocked, resetCountryFixed]);
+
+  // The save refused a country change (409): the business keeps its country,
+  // so the country and what goes with it return to the values as read.
+  useEffect(() => {
+    if (!countryFixed) return;
+    const read = seed.current;
+    setForm((f) => ({
+      ...f,
+      country: read.country,
+      province: read.province,
+      gst_hst_registered: read.gst_hst_registered,
+      gst_hst_number: read.gst_hst_number,
+      filing_frequency: read.filing_frequency,
+    }));
+  }, [countryFixed]);
 
   // Country switch carries the conditional logic that mirrors the backend
-  // validator: US forces gst_hst_registered=false and defaults the currency to
-  // USD (still user-changeable); CA reveals the CA-only fields again.
+  // validator: US forces gst_hst_registered=false; CA reveals the CA-only
+  // fields again. The region belongs to a country, so a switch clears it; the
+  // currency follows the country (derived, D2).
   const onCountryChange = (next: TaxProfileCountry) => {
     setForm((f) => {
       if (next === f.country) return f;
       if (next === 'US') {
-        return { ...f, country: 'US', gst_hst_registered: false, home_currency: 'USD' };
+        return { ...f, country: 'US', gst_hst_registered: false, province: '' };
       }
-      return { ...f, country: 'CA' };
+      return { ...f, country: 'CA', province: '' };
     });
   };
 
@@ -123,36 +178,49 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({ profile, isOwner, onSa
 
     // Build exactly the writable fields. Enforce the US rule client-side:
     // a US business never carries GST/HST registration or CA-only fields.
+    // The region (a province, or a US state) travels in `province`.
     const isCA = form.country === 'CA';
     const payload: TaxProfilePayload = {
       country: form.country,
       gst_hst_registered: isCA ? form.gst_hst_registered : false,
       gst_hst_number: isCA && form.gst_hst_registered ? form.gst_hst_number : '',
       filing_frequency: isCA && form.gst_hst_registered ? form.filing_frequency : '',
-      province: isCA ? form.province : '',
+      province: form.province,
       fiscal_year_end: form.fiscal_year_end ? form.fiscal_year_end : null,
-      home_currency: form.home_currency,
+      home_currency: CURRENCY_BY_COUNTRY[form.country],
     };
 
     const res = await saveTaxProfile(payload);
     if (res.ok && res.data) {
       onSaved(res.data);
     }
-    // 400 (validation) / 403 (non-owner) surface via `errors` below.
+    // 400 (validation) / 403 (non-owner) / 409 (country fixed) surface via
+    // `errors` below.
   };
 
   const isCA = form.country === 'CA';
   const showRegisteredFields = isCA && form.gst_hst_registered;
-  const fieldErr = (f: string) => errors?.[f]?.[0];
-  const topErr = errors?.detail?.[0] ?? errors?.non_field_errors?.[0];
+  const currency = CURRENCY_BY_COUNTRY[form.country];
+  const fieldErr = (f: string) => errorText(errors?.[f]);
+  const topErr = errorText(errors?.detail) ?? errorText(errors?.non_field_errors);
+
+  // Fixed by the read (FX-1d) or by a 409 on save (until the next read).
+  const isCountryFixed = countryLocked || countryFixed;
+  // Under the country: the server's own words after a 409 (D3: "use the
+  // backend's own words when it sends them"); else the D3 sentence.
+  const countryNote = isCountryFixed
+    ? (countryFixed && countryFixedDetail) || COUNTRY_FIXED_NOTE
+    : undefined;
+  // The banner does not repeat the sentence already under the country.
+  const banner = topErr && topErr !== countryNote ? topErr : undefined;
 
   return (
     <form onSubmit={handleSubmit} className="rounded-2xl bg-white border border-gray-100 shadow-sm p-6 space-y-5">
 
       {/* Save error banner (validation / permission) */}
-      {topErr && (
+      {banner && (
         <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-2.5 text-sm text-red-700">
-          {topErr}
+          {banner}
         </div>
       )}
 
@@ -160,13 +228,15 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({ profile, isOwner, onSa
       <Field label="Country">
         <select
           value={form.country}
-          disabled={!isOwner}
+          aria-label="Country"
+          disabled={!isOwner || isCountryFixed}
           onChange={(e) => onCountryChange(e.target.value as TaxProfileCountry)}
           className={inputCls}
         >
           <option value="CA">Canada</option>
           <option value="US">United States</option>
         </select>
+        {countryNote && <p className="mt-1.5 text-xs text-gray-600">{countryNote}</p>}
         {fieldErr('country') && <p className="mt-1 text-xs text-red-600">{fieldErr('country')}</p>}
       </Field>
 
@@ -230,6 +300,7 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({ profile, isOwner, onSa
         <Field label="Province" hint="BC, SK, MB and QC have provincial sales tax (PST) that affects tax treatment.">
           <select
             value={form.province}
+            aria-label="Province"
             disabled={!isOwner}
             onChange={(e) => setForm((f) => ({ ...f, province: e.target.value }))}
             className={inputCls}
@@ -237,6 +308,25 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({ profile, isOwner, onSa
             <option value="">— Select province —</option>
             {CA_PROVINCES.map((p) => (
               <option key={p.code} value={p.code}>{p.name}</option>
+            ))}
+          </select>
+          {fieldErr('province') && <p className="mt-1 text-xs text-red-600">{fieldErr('province')}</p>}
+        </Field>
+      )}
+
+      {/* State — US only (FX-UI item 2); sent as `province` */}
+      {!isCA && (
+        <Field label="State">
+          <select
+            value={form.province}
+            aria-label="State"
+            disabled={!isOwner}
+            onChange={(e) => setForm((f) => ({ ...f, province: e.target.value }))}
+            className={inputCls}
+          >
+            <option value="">— Select state —</option>
+            {US_STATES.map((s) => (
+              <option key={s.code} value={s.code}>{s.name}</option>
             ))}
           </select>
           {fieldErr('province') && <p className="mt-1 text-xs text-red-600">{fieldErr('province')}</p>}
@@ -260,21 +350,13 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({ profile, isOwner, onSa
         )}
       </Field>
 
-      {/* Home currency */}
-      <Field label="Home currency">
-        <select
-          value={form.home_currency}
-          disabled={!isOwner}
-          onChange={(e) => setForm((f) => ({ ...f, home_currency: e.target.value as HomeCurrency }))}
-          className={inputCls}
-        >
-          <option value="CAD">CAD — Canadian Dollar</option>
-          <option value="USD">USD — US Dollar</option>
-        </select>
+      {/* Currency — follows the country (AM-125 D2); text, not a control */}
+      <div>
+        <p className="text-sm text-gray-700">Currency: {currency}</p>
         {fieldErr('home_currency') && (
           <p className="mt-1 text-xs text-red-600">{fieldErr('home_currency')}</p>
         )}
-      </Field>
+      </div>
 
       {/* Save — owners only */}
       {isOwner && (

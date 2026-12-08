@@ -132,7 +132,9 @@ export const Onboarding: FC = () => {
   const org = useOrgMe();
   const isOwner = org.role === 'owner';
 
-  const { profile, isLoading: profileLoading, refetch: refetchProfile } = useTaxProfile();
+  const {
+    profile, countryLocked, isLoading: profileLoading, refetch: refetchProfile,
+  } = useTaxProfile();
   // Every active account of the active org, all pages (D-S84-6).
   const { activeOrgId } = useOrgContext();
   const {
@@ -396,7 +398,13 @@ export const Onboarding: FC = () => {
                 </div>
               </div>
             ) : (
-              <TaxProfileForm profile={profile} isOwner={isOwner} onSaved={handleProfileSaved} />
+              <TaxProfileForm
+                profile={profile}
+                isOwner={isOwner}
+                onSaved={handleProfileSaved}
+                countryLocked={countryLocked}
+                baseCurrency={org.baseCurrency}
+              />
             )}
           </section>
         )}

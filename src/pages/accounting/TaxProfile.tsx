@@ -24,10 +24,10 @@ const Toast: FC<{ message: string | null }> = ({ message }) => {
 // ─── Page ──────────────────────────────────────────────────────────────────────
 
 export const TaxProfile: FC = () => {
-  const { role, isLoading: orgLoading } = useOrgMe();
+  const { role, baseCurrency, isLoading: orgLoading } = useOrgMe();
   const isOwner = role === 'owner';
 
-  const { profile, isLoading, error, refetch } = useTaxProfile();
+  const { profile, countryLocked, isLoading, error, refetch } = useTaxProfile();
 
   const [toast, setToast] = useState<string | null>(null);
 
@@ -104,7 +104,13 @@ export const TaxProfile: FC = () => {
           </div>
         )}
 
-        <TaxProfileForm profile={profile} isOwner={isOwner} onSaved={handleSaved} />
+        <TaxProfileForm
+          profile={profile}
+          isOwner={isOwner}
+          onSaved={handleSaved}
+          countryLocked={countryLocked}
+          baseCurrency={baseCurrency}
+        />
       </div>
     </div>
   );

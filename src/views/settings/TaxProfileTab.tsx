@@ -13,9 +13,9 @@ import { TaxProfileForm } from '@/components/accounting/TaxProfileForm';
 import { Section, Spinner } from './ui';
 
 export const TaxProfileTab: FC<{ onSaved: (msg: string) => void }> = ({ onSaved }) => {
-  const { role, isLoading: orgLoading } = useOrgMe();
+  const { role, baseCurrency, isLoading: orgLoading } = useOrgMe();
   const isOwner = role === 'owner';
-  const { profile, isLoading, error, refetch } = useTaxProfile();
+  const { profile, countryLocked, isLoading, error, refetch } = useTaxProfile();
 
   // Mirrors the standalone TaxProfile page's success presentation exactly:
   // profile is still the pre-save value here → null means this save CREATED it;
@@ -45,7 +45,13 @@ export const TaxProfileTab: FC<{ onSaved: (msg: string) => void }> = ({ onSaved 
               Only the account owner can edit the tax profile. You can view the current settings below.
             </p>
           )}
-          <TaxProfileForm profile={profile} isOwner={isOwner} onSaved={handleSaved} />
+          <TaxProfileForm
+            profile={profile}
+            isOwner={isOwner}
+            onSaved={handleSaved}
+            countryLocked={countryLocked}
+            baseCurrency={baseCurrency}
+          />
         </>
       )}
     </Section>

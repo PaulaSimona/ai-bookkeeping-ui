@@ -49,6 +49,25 @@ export interface ReviewEntry {
   suspected_duplicate_of_id?: number | null;
   suspected_duplicate_of_name?: string | null;
   suspected_duplicate_of_url?: string | null;
+  // S98 FX-UI: the rest of ReviewEntrySerializer (backend 11a1bf9). Optional
+  // so older fixtures type-check; the API always sends them.
+  // Template H: the original document a credit note relates to.
+  related_document_id?: number | null;
+  related_document_name?: string | null;
+  related_document_url?: string | null;
+  // A waiting bank entry this document may belong to.
+  possible_bank_draft_state_id?: string | null;
+  possible_bank_draft_txn_summary?: {
+    amount: string;
+    date: string | null;
+    counterparty_name: string | null;
+    currency: string | null;
+  } | null;
+  possible_bank_draft_entry_id?: string | null;
+  // FX-1a: what the source document itself says (its extraction); null on a
+  // bank draft or when nothing was read.
+  document_total?: string | null;
+  document_currency?: string | null;
   total_debits: string | number | null;
   total_credits: string | number | null;
   lines: ReviewLine[];
