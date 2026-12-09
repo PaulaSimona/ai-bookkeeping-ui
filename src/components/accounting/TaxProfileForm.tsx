@@ -128,6 +128,10 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({
   const [form, setForm] = useState<FormState>(() => seedFrom(profile, baseCurrency));
   // The form as last read: a refused country change returns to it.
   const seed = useRef<FormState>(form);
+  // The GST/HST registration as the owner left it when they last switched
+  // CA -> US (the switch clears it; the owner did not). null = no such switch
+  // since the last read.
+  const registeredAtSwitch = useRef<boolean | null>(null);
 
   // Seed the form when the profile loads (or, with no profile, when the
   // business's currency is known). The currency only matters with no profile.
@@ -135,6 +139,7 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({
   useEffect(() => {
     const next = seedFrom(profile, newProfileCurrency);
     seed.current = next;
+    registeredAtSwitch.current = null;
     setForm(next);
   }, [profile, newProfileCurrency]);
 
@@ -143,8 +148,12 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({
     resetCountryFixed();
   }, [profile, countryLocked, resetCountryFixed]);
 
-  // The save refused a country change (409): the business keeps its country,
-  // so the country and what goes with it return to the values as read.
+  // The save refused a country change (409): the business keeps its country.
+  // AM-130 #3: only the country, the region and (derived from the country) the
+  // currency return to the values as read; every other field stays as the
+  // owner left it. Going back to CA from the refused US also gives back the
+  // registration the switch to US had cleared, so the kept GST/HST number and
+  // frequency show and are sent again.
   useEffect(() => {
     if (!countryFixed) return;
     const read = seed.current;
@@ -152,9 +161,10 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({
       ...f,
       country: read.country,
       province: read.province,
-      gst_hst_registered: read.gst_hst_registered,
-      gst_hst_number: read.gst_hst_number,
-      filing_frequency: read.filing_frequency,
+      gst_hst_registered:
+        read.country === 'CA' && f.country === 'US' && registeredAtSwitch.current != null
+          ? registeredAtSwitch.current
+          : f.gst_hst_registered,
     }));
   }, [countryFixed]);
 
@@ -163,6 +173,7 @@ export const TaxProfileForm: FC<TaxProfileFormProps> = ({
   // fields again. The region belongs to a country, so a switch clears it; the
   // currency follows the country (derived, D2).
   const onCountryChange = (next: TaxProfileCountry) => {
+    if (next === 'US' && form.country === 'CA') registeredAtSwitch.current = form.gst_hst_registered;
     setForm((f) => {
       if (next === f.country) return f;
       if (next === 'US') {

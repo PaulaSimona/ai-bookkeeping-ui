@@ -119,6 +119,46 @@ describe('useTaxProfile reads the resolved response (R1)', () => {
   });
 });
 
+describe('a failed read is an error, never "no profile" (AM-130 #1, L-1)', () => {
+  const NO_RESPONSE = "Couldn't load the tax profile. Check your connection and try again.";
+
+  it('no response (resolved undefined) is the connection error, not a cancel', async () => {
+    get.mockResolvedValue(undefined);
+    const r = await read();
+    expect(r.profile).toBeNull();
+    expect(r.error).toBe(NO_RESPONSE);
+    expect(r.countryLocked).toBe(false);
+  });
+
+  it('a resolved 502 is an error', async () => {
+    get.mockResolvedValue({ status: 502, data: '<html>Bad gateway</html>' });
+    const r = await read();
+    expect(r.profile).toBeNull();
+    expect(r.error).toBe('Failed to load tax profile');
+  });
+
+  it('a rejected network error (no response) is an error', async () => {
+    get.mockImplementation(() => Promise.reject(new Error('Network Error')));
+    const r = await read();
+    expect(r.profile).toBeNull();
+    expect(r.error).toBe('Failed to load tax profile');
+  });
+
+  it("the hook's own cancel (a refetch before the answer) stays silent", async () => {
+    let answerFirst: (v: unknown) => void = () => {};
+    get
+      .mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValueOnce({ status: 200, data: { ...PROFILE, country_locked: false } });
+    const hook = renderHook(() => useTaxProfile());
+    act(() => hook.result.current.refetch());
+    await waitFor(() => expect(hook.result.current.profile).not.toBeNull());
+    // The first, cancelled read now answers with no response: dropped.
+    await act(async () => { answerFirst(undefined); });
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.profile).not.toBeNull();
+  });
+});
+
 describe('useSaveTaxProfile reads the resolved response (R1)', () => {
   const save = async () => {
     const hook = renderHook(() => useSaveTaxProfile());

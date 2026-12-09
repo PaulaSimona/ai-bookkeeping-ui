@@ -37,6 +37,7 @@ import {
   FOREIGN_STEPS,
   FOREIGN_STEPS_INTRO,
   FOREIGN_STEPS_WARNING,
+  FOREIGN_BANK_NOTE,
   NO_DOCUMENT_TOTAL,
   TOTALS_DIFFER,
   checkTotals,
@@ -133,6 +134,16 @@ const ForeignSteps: FC = () => (
       <p key={step}>{step}</p>
     ))}
     <p className="font-medium">{FOREIGN_STEPS_WARNING}</p>
+  </div>
+);
+
+/** AM-130 D6, verbatim, beside a foreign_currency draft with no document. */
+const ForeignBankNote: FC = () => (
+  <div
+    data-testid="foreign-bank-note"
+    className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
+  >
+    <p>{FOREIGN_BANK_NOTE}</p>
   </div>
 );
 
@@ -282,7 +293,10 @@ const DetailPane: FC<{
 
         {entry.source_document_id != null && <DocumentTotals entry={entry} />}
 
-        {isForeignDraft(entry) && <ForeignSteps />}
+        {/* AM-130 #2: the four steps only beside a document draft; a foreign
+            bank line gets D6 instead. */}
+        {isForeignDraft(entry) &&
+          (entry.source_document_id != null ? <ForeignSteps /> : <ForeignBankNote />)}
 
         {entry.source_document_id && (
           <div>

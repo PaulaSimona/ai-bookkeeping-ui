@@ -57,6 +57,11 @@ const lockedIn = (data: unknown): boolean => bodyOf(data)?.country_locked === tr
 
 const LOAD_FALLBACK = 'Failed to load tax profile';
 
+// AM-130 #1: the read got no response at all (offline, a dropped connection,
+// a timeout). The interceptor resolves that to `undefined`.
+export const NO_RESPONSE_ERROR =
+  "Couldn't load the tax profile. Check your connection and try again.";
+
 // ── useTaxProfile ─────────────────────────────────────────────────────────────
 // `profile` is the TaxProfile alone; `country_locked` is taken out of the 200
 // body and exposed beside it as `countryLocked` (never mixed into the type).
@@ -77,10 +82,21 @@ export const useTaxProfile = () => {
 
     api.get('/api/accounting/tax-profile/')
       .then((res) => {
+        // The hook's own cancel: an unmount or a refetch set `cancelled`, and
+        // that answer is dropped silently. (The hook never asks axios to
+        // cancel; this flag is its only cancel.)
         if (cancelled) return;
-        // null = a cancelled request (the interceptor resolves it to null).
-        if (res == null) {
+        // null = the interceptor's marker for an axios cancel (axios.isCancel).
+        if (res === null) {
           setProfile(null);
+          return;
+        }
+        // undefined = no response (network error or timeout): an error, never
+        // read as "no profile", so the page shows no create form (AM-130 #1).
+        if (res === undefined) {
+          setProfile(null);
+          setCountryLocked(false);
+          setError(NO_RESPONSE_ERROR);
           return;
         }
         if (res.status === 200) {

@@ -4,7 +4,7 @@
 // country, and shows the country fixed once the business has data. Refusals
 // are mocked in the RESOLVED shape the real client delivers (R1). Invented
 // fixtures only.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import api from '@/utils/api';
@@ -244,6 +244,85 @@ describe('item 4: the country fixed (FX-1d, I-1, D3)', () => {
     // The next read (a new profile from the page's refetch) ends it.
     rerender(<TaxProfileForm profile={{ ...CA_PROFILE }} isOwner onSaved={vi.fn()} />);
     await waitFor(() => expect(country()).toBeEnabled());
+  });
+});
+
+// ── R3 (AM-130 #3, review I-2): a refused country change keeps other edits ────
+
+const registered = () => screen.getByRole('checkbox', { name: 'Registered for GST/HST' });
+const gstNumber = () => screen.getByPlaceholderText('e.g. 123456789RT0001');
+const frequency = () =>
+  screen.getAllByRole('combobox').find((s) => within(s).queryByRole('option', { name: 'Monthly' }))!;
+const yearEnd = () => document.querySelector('input[type="date"]') as HTMLInputElement;
+
+const REGISTERED_CA: TaxProfileType = {
+  ...CA_PROFILE,
+  gst_hst_registered: true,
+  gst_hst_number: '111111111RT0001',
+  filing_frequency: 'quarterly',
+  fiscal_year_end: '2000-12-31',
+};
+
+describe('after a 409 only the country, the region and the currency go back (AM-130 #3)', () => {
+  it('the GST/HST number, the frequency and the year end stay as the owner left them', async () => {
+    renderForm({ profile: REGISTERED_CA });
+    await userEvent.clear(gstNumber());
+    await userEvent.type(gstNumber(), '987654321RT0001');
+    await userEvent.selectOptions(frequency(), 'monthly');
+    await userEvent.selectOptions(province(), 'BC');
+    fireEvent.change(yearEnd(), { target: { value: '2000-06-30' } });
+    await userEvent.selectOptions(country(), 'US');
+    await userEvent.selectOptions(usState(), 'NY');
+    await refuse(409, { detail: LOCKED_OLDER });
+    // The server's words stay on screen.
+    expect(await screen.findByText(LOCKED_OLDER)).toBeInTheDocument();
+    // Reverted to the read: the country, the region, the currency.
+    await waitFor(() => expect(country()).toHaveValue('CA'));
+    expect(province()).toHaveValue('ON');
+    expect(screen.getByText('Currency: CAD')).toBeInTheDocument();
+    // Kept: everything else, as the owner left it.
+    expect(registered()).toBeChecked();
+    expect(gstNumber()).toHaveValue('987654321RT0001');
+    expect(frequency()).toHaveValue('monthly');
+    expect(yearEnd()).toHaveValue('2000-06-30');
+    expect(screen.getByText(LOCKED_OLDER)).toBeInTheDocument();
+    // The next save sends the kept edits with the country as read.
+    put.mockResolvedValue({ status: 200, data: REGISTERED_CA });
+    await userEvent.click(saveButton());
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(lastPayload()).toEqual({
+      country: 'CA',
+      gst_hst_registered: true,
+      gst_hst_number: '987654321RT0001',
+      filing_frequency: 'monthly',
+      province: 'ON',
+      fiscal_year_end: '2000-06-30',
+      home_currency: 'CAD',
+    });
+  });
+
+  it('a registration the owner added before the switch is kept, with its number', async () => {
+    renderForm({ profile: CA_PROFILE });
+    await userEvent.click(registered());
+    await userEvent.type(gstNumber(), '222222222RT0001');
+    await userEvent.selectOptions(frequency(), 'annual');
+    await userEvent.selectOptions(country(), 'US');
+    await refuse(409, { code: 'country_locked', detail: D3 });
+    await waitFor(() => expect(country()).toHaveValue('CA'));
+    expect(province()).toHaveValue('ON');
+    expect(registered()).toBeChecked();
+    expect(gstNumber()).toHaveValue('222222222RT0001');
+    expect(frequency()).toHaveValue('annual');
+    expect(screen.getByText(D3)).toBeInTheDocument();
+  });
+
+  it('an owner who unticked the registration before the switch keeps it unticked', async () => {
+    renderForm({ profile: REGISTERED_CA });
+    await userEvent.click(registered());
+    await userEvent.selectOptions(country(), 'US');
+    await refuse(409, { detail: LOCKED_OLDER });
+    await waitFor(() => expect(country()).toHaveValue('CA'));
+    expect(registered()).not.toBeChecked();
   });
 });
 

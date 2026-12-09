@@ -19,8 +19,8 @@ export const DRAFT_DEBITS_LABEL = 'Draft debits';
 export const NO_DOCUMENT_TOTAL = 'No total was read from the document';
 export const TOTALS_DIFFER = "The draft's debits differ from the document's total.";
 
-// AM-125 D5, verbatim; shown beside a draft whose routing_reason is
-// foreign_currency.
+// AM-125 D5, verbatim; shown beside a document draft (source_document_id
+// present) whose routing_reason is foreign_currency (AM-130 #2).
 export const FOREIGN_STEPS_INTRO =
   "Post this through Reject & correct, in the business's currency, at the amount the card or bank charged. For a bill paid in another currency on this business's card or account:";
 export const FOREIGN_STEPS = [
@@ -31,6 +31,11 @@ export const FOREIGN_STEPS = [
 ] as const;
 export const FOREIGN_STEPS_WARNING =
   'Never stop after step 3: that alone records the expense twice.';
+
+// AM-130 D6, verbatim; shown in place of D5 beside a foreign_currency draft
+// with no source_document_id (a bank line drafted in another currency).
+export const FOREIGN_BANK_NOTE =
+  "This bank line is in another currency, and the app does not convert currencies yet. Leave it held for now, or post it through Reject & correct in the business's currency if you know the amount it came to.";
 
 // The row carries no business currency (ReviewEntrySerializer at 11a1bf9),
 // so a foreign document is recognised by its routing reason.

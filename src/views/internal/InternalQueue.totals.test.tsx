@@ -222,6 +222,49 @@ describe('a foreign draft (item 6, D5)', () => {
   });
 });
 
+describe('a foreign bank draft gets D6, not the four steps (AM-130 #2, L-2)', () => {
+  const D6 =
+    "This bank line is in another currency, and the app does not convert currencies yet. Leave it held for now, or post it through Reject & correct in the business's currency if you know the amount it came to.";
+
+  it('beside a foreign document draft: D5, and no D6', async () => {
+    const e = entry({ routing_reason: 'foreign_currency', document_total: '84.00', document_currency: 'USD' });
+    await showQueue([e]);
+    await open(e);
+    const steps = screen.getByTestId('foreign-steps');
+    expect([...steps.querySelectorAll('p')].map((p) => p.textContent)).toEqual(D5);
+    expect(screen.queryByText(D6)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('foreign-bank-note')).not.toBeInTheDocument();
+  });
+
+  it('beside a foreign bank draft (no source_document_id): D6 verbatim, and none of D5', async () => {
+    const e = entry({
+      routing_reason: 'foreign_currency',
+      source_document_id: null,
+      source_document_name: null,
+      document_total: null,
+      document_currency: null,
+    });
+    await showQueue([e]);
+    await userEvent.click(screen.getByText(e.description!));
+    await screen.findByText('Routing reason');
+    const note = screen.getByTestId('foreign-bank-note');
+    expect([...note.querySelectorAll('p')].map((p) => p.textContent)).toEqual([D6]);
+    expect(screen.queryByTestId('foreign-steps')).not.toBeInTheDocument();
+    for (const line of D5) expect(screen.queryByText(line)).not.toBeInTheDocument();
+    // Still no totals block on a bank draft (choice 10).
+    expect(screen.queryByTestId('document-totals')).not.toBeInTheDocument();
+  });
+
+  it('a bank draft under another reason gets neither', async () => {
+    const e = entry({ source_document_id: null, source_document_name: null, document_total: null });
+    await showQueue([e]);
+    await userEvent.click(screen.getByText(e.description!));
+    await screen.findByText('Routing reason');
+    expect(screen.queryByTestId('foreign-bank-note')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('foreign-steps')).not.toBeInTheDocument();
+  });
+});
+
 describe('other open items beside the totals (item 7, R1 #4)', () => {
   it('the related document and a possible bank entry show beside the totals', async () => {
     const e = entry({
