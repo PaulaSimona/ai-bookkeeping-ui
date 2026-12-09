@@ -138,12 +138,23 @@ export const useAccounts = (filters?: AccountFilters) => {
 
     api.get('/api/accounting/accounts/', { params })
       .then((res) => {
+        if (cancelled) return;
+        // S98 FX-UI R2: the api interceptor RESOLVES non-401 HTTP errors (it
+        // returns error.response), so a refused read lands HERE, not in
+        // .catch. Status-check: a non-200 body is never read as the list.
+        // null = a cancelled request: as before, an empty list.
+        if (res != null && res.status !== 200) {
+          setAccounts([]);
+          const detail = res.data?.detail;
+          setError(typeof detail === 'string' && detail ? detail : 'Failed to load accounts');
+          return;
+        }
         // The response is a paginated envelope {count, next, previous, results}.
         // Read results, but tolerate a plain array too, and coerce anything
         // non-array to [] so a non-list can never reach .map() and white-screen
         // the page — it degrades to the empty state instead.
         const data = res?.data;
-        if (!cancelled) setAccounts(Array.isArray(data) ? data : (data?.results ?? []));
+        setAccounts(Array.isArray(data) ? data : (data?.results ?? []));
       })
       .catch((err) => {
         if (!cancelled) setError(err?.response?.data?.detail ?? 'Failed to load accounts');
@@ -172,6 +183,10 @@ export const useCreateAccount = (refetch: () => void) => {
         refetch();
         return { ok: true, data: res.data as Account };
       }
+      // S98 FX-UI R2: a resolved refusal (400 field errors, 403, 409) keeps
+      // its body, as the thrown path below always did.
+      const data = res?.data;
+      if (data && typeof data === 'object') setErrors(data);
       return { ok: false, data: null };
     } catch (err: any) {
       const data = err?.response?.data;
@@ -200,11 +215,11 @@ export const useUpdateAccount = (id: string, refetch: () => void) => {
         refetch();
         return { ok: true, data: res.data as Account };
       }
-      if (res?.status === 400) {
-        const detail = res.data?.detail;
-        if (detail) setErrors({ detail: [detail] });
-        else if (res.data) setErrors(res.data);
-      }
+      // S98 FX-UI R2: any resolved refusal (400, 403, 404, 409) keeps its
+      // body, as the thrown path below always did. The panel shows a string
+      // `detail` whole in its banner and field errors under their fields.
+      const data = res?.data;
+      if (data && typeof data === 'object') setErrors(data);
       return { ok: false, data: null };
     } catch (err: any) {
       const data = err?.response?.data;

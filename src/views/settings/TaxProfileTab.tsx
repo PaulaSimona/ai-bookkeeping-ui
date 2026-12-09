@@ -13,9 +13,9 @@ import { TaxProfileForm } from '@/components/accounting/TaxProfileForm';
 import { Section, Spinner } from './ui';
 
 export const TaxProfileTab: FC<{ onSaved: (msg: string) => void }> = ({ onSaved }) => {
-  const { role, isLoading: orgLoading } = useOrgMe();
+  const { role, baseCurrency, isLoading: orgLoading } = useOrgMe();
   const isOwner = role === 'owner';
-  const { profile, isLoading, error, refetch } = useTaxProfile();
+  const { profile, countryLocked, isLoading, error, refetch } = useTaxProfile();
 
   // Mirrors the standalone TaxProfile page's success presentation exactly:
   // profile is still the pre-save value here → null means this save CREATED it;
@@ -35,17 +35,29 @@ export const TaxProfileTab: FC<{ onSaved: (msg: string) => void }> = ({ onSaved 
     >
       {orgLoading || isLoading ? (
         <div className="flex h-40 items-center justify-center"><Spinner /></div>
+      ) : error ? (
+        // AM-130 #1: a failed read shows the error and Try again, never the
+        // form (a form seeded as new would overwrite the profile on Save).
+        <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+          <p className="flex-1 text-sm text-red-700">{error}</p>
+          <button type="button" onClick={refetch} className="text-xs text-red-700 hover:text-red-800 underline">
+            Try again
+          </button>
+        </div>
       ) : (
         <>
-          {error && (
-            <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
-          )}
           {!isOwner && (
             <p className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
               Only the account owner can edit the tax profile. You can view the current settings below.
             </p>
           )}
-          <TaxProfileForm profile={profile} isOwner={isOwner} onSaved={handleSaved} />
+          <TaxProfileForm
+            profile={profile}
+            isOwner={isOwner}
+            onSaved={handleSaved}
+            countryLocked={countryLocked}
+            baseCurrency={baseCurrency}
+          />
         </>
       )}
     </Section>

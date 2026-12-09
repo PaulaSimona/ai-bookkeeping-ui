@@ -24,10 +24,10 @@ const Toast: FC<{ message: string | null }> = ({ message }) => {
 // ─── Page ──────────────────────────────────────────────────────────────────────
 
 export const TaxProfile: FC = () => {
-  const { role, isLoading: orgLoading } = useOrgMe();
+  const { role, baseCurrency, isLoading: orgLoading } = useOrgMe();
   const isOwner = role === 'owner';
 
-  const { profile, isLoading, error, refetch } = useTaxProfile();
+  const { profile, countryLocked, isLoading, error, refetch } = useTaxProfile();
 
   const [toast, setToast] = useState<string | null>(null);
 
@@ -84,27 +84,37 @@ export const TaxProfile: FC = () => {
           </p>
         </div>
 
-        {/* Hard load error (non-404) */}
-        {error && (
+        {/* AM-130 #1: a failed read (any status but 200 or 404, or no
+            response) shows the error and Try again, never the form: a form
+            seeded as new would overwrite the profile on Save. */}
+        {error ? (
           <div className="rounded-xl bg-red-50 border border-red-200 px-5 py-4 flex items-center gap-3 mb-6">
             <svg className="w-5 h-5 text-red-500 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
             </svg>
             <p className="flex-1 text-sm text-red-700">{error}</p>
-            <button onClick={refetch} className="text-xs text-red-700 hover:text-red-800 underline">
-              Retry
+            <button type="button" onClick={refetch} className="text-xs text-red-700 hover:text-red-800 underline">
+              Try again
             </button>
           </div>
-        )}
+        ) : (
+          <>
+            {/* Read-only note for non-owners */}
+            {!isOwner && (
+              <div className="rounded-xl bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-600 mb-6">
+                Only the account owner can edit the tax profile. You can view the current settings below.
+              </div>
+            )}
 
-        {/* Read-only note for non-owners */}
-        {!isOwner && (
-          <div className="rounded-xl bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-600 mb-6">
-            Only the account owner can edit the tax profile. You can view the current settings below.
-          </div>
+            <TaxProfileForm
+              profile={profile}
+              isOwner={isOwner}
+              onSaved={handleSaved}
+              countryLocked={countryLocked}
+              baseCurrency={baseCurrency}
+            />
+          </>
         )}
-
-        <TaxProfileForm profile={profile} isOwner={isOwner} onSaved={handleSaved} />
       </div>
     </div>
   );

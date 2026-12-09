@@ -31,6 +31,19 @@ import {
   type RemediationRefusal,
 } from '@/hooks/useStaffResolution';
 import { RejectCorrectEditor } from './RejectCorrectEditor';
+import {
+  DOCUMENT_TOTAL_LABEL,
+  DRAFT_DEBITS_LABEL,
+  FOREIGN_STEPS,
+  FOREIGN_STEPS_INTRO,
+  FOREIGN_STEPS_WARNING,
+  FOREIGN_BANK_NOTE,
+  NO_DOCUMENT_TOTAL,
+  TOTALS_DIFFER,
+  checkTotals,
+  isForeignDraft,
+  queueReasonLabel,
+} from './queueTotals';
 
 const confidencePct = (c: ReviewEntry['confidence']): string => {
   if (c == null || c === '') return '—';
@@ -43,6 +56,96 @@ const entryTitle = (e: ReviewEntry): string =>
   e.description?.trim() || e.entry_number || `Entry ${e.id.slice(0, 8)}`;
 
 type Mode = 'view' | 'confirmApprove' | 'reject' | 'dismiss';
+
+// FX-UI item 6: "113.00 CAD" (the currency only when the document gave one).
+const documentTotalText = (e: ReviewEntry): string =>
+  `${formatMoney(e.document_total)}${e.document_currency ? ` ${e.document_currency}` : ''}`;
+
+const linkCls = 'text-[#4DA6FF] hover:text-white underline underline-offset-2';
+
+/**
+ * FX-UI item 7 (AM-112, AM-116 #4): on every document draft, whatever its
+ * routing reason, the document's total and the draft's debits side by side,
+ * with a note when they differ (not on a foreign document). A note, never a
+ * block: Approve and Reject & correct are unchanged. Beside them, the other
+ * open items the row carries that the panel does not already show (the
+ * suspected duplicate and the agent rationale have their own blocks).
+ */
+const DocumentTotals: FC<{ entry: ReviewEntry }> = ({ entry }) => {
+  const check = checkTotals(entry);
+  const bank = entry.possible_bank_draft_txn_summary;
+  const hasRelated = entry.related_document_id != null;
+  return (
+    <div data-testid="document-totals">
+      <div className="grid grid-cols-2 gap-3 text-sm">
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-white/30">
+            {DOCUMENT_TOTAL_LABEL}
+          </div>
+          <div className="text-white/80">
+            {check === 'no_total' ? NO_DOCUMENT_TOTAL : documentTotalText(entry)}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-white/30">
+            {DRAFT_DEBITS_LABEL}
+          </div>
+          <div className="text-white/80">{formatMoney(entry.total_debits)}</div>
+        </div>
+      </div>
+      {check === 'differ' && <p className="mt-2 text-sm text-amber-200/90">{TOTALS_DIFFER}</p>}
+      {(hasRelated || bank) && (
+        <ul className="mt-2 space-y-1 text-sm text-white/70">
+          {hasRelated && (
+            <li>
+              Related document:{' '}
+              {entry.related_document_url ? (
+                <a href={entry.related_document_url} target="_blank" rel="noreferrer" className={linkCls}>
+                  {entry.related_document_name ?? `document ${entry.related_document_id}`}
+                </a>
+              ) : (
+                entry.related_document_name ?? `document ${entry.related_document_id}`
+              )}
+            </li>
+          )}
+          {bank && (
+            <li>
+              {`May belong to a waiting bank entry: ${formatMoney(bank.amount)}${
+                bank.currency ? ` ${bank.currency}` : ''
+              }${bank.date ? ` on ${bank.date}` : ''}${
+                bank.counterparty_name ? ` (${bank.counterparty_name})` : ''
+              }`}
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+};
+
+/** AM-125 D5, verbatim, beside a draft held as foreign_currency. */
+const ForeignSteps: FC = () => (
+  <div
+    data-testid="foreign-steps"
+    className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100 space-y-1"
+  >
+    <p>{FOREIGN_STEPS_INTRO}</p>
+    {FOREIGN_STEPS.map((step) => (
+      <p key={step}>{step}</p>
+    ))}
+    <p className="font-medium">{FOREIGN_STEPS_WARNING}</p>
+  </div>
+);
+
+/** AM-130 D6, verbatim, beside a foreign_currency draft with no document. */
+const ForeignBankNote: FC = () => (
+  <div
+    data-testid="foreign-bank-note"
+    className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100"
+  >
+    <p>{FOREIGN_BANK_NOTE}</p>
+  </div>
+);
 
 const dismissFieldCls =
   'w-full rounded-md bg-[#0f172a] border border-white/15 px-2 py-1.5 text-sm text-white ' +
@@ -131,7 +234,7 @@ const DetailPane: FC<{
           </div>
           <div>
             <div className="text-[11px] uppercase tracking-wide text-white/30">Routing reason</div>
-            <div className="text-white/80">{humanizeCode(entry.routing_reason)}</div>
+            <div className="text-white/80">{queueReasonLabel(entry.routing_reason)}</div>
           </div>
           <div>
             <div className="text-[11px] uppercase tracking-wide text-white/30">Confidence</div>
@@ -187,6 +290,13 @@ const DetailPane: FC<{
             </table>
           </div>
         </div>
+
+        {entry.source_document_id != null && <DocumentTotals entry={entry} />}
+
+        {/* AM-130 #2: the four steps only beside a document draft; a foreign
+            bank line gets D6 instead. */}
+        {isForeignDraft(entry) &&
+          (entry.source_document_id != null ? <ForeignSteps /> : <ForeignBankNote />)}
 
         {entry.source_document_id && (
           <div>
@@ -415,9 +525,14 @@ export const InternalQueue: FC = () => {
                         </td>
                         <td className="py-2.5 px-3 text-right text-white/80">
                           {formatMoney(e.total_debits)}
+                          {e.document_total != null && e.document_total !== '' && (
+                            <div className="text-[11px] text-white/40 whitespace-nowrap">
+                              {`${DOCUMENT_TOTAL_LABEL} ${documentTotalText(e)}`}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2.5 px-3">
-                          <Pill tone="warning">{humanizeCode(e.routing_reason)}</Pill>
+                          <Pill tone="warning">{queueReasonLabel(e.routing_reason)}</Pill>
                         </td>
                         <td className="py-2.5 px-3 text-right text-white/70">
                           {confidencePct(e.confidence)}

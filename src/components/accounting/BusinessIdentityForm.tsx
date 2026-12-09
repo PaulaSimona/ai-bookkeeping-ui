@@ -12,6 +12,7 @@ import {
   type OrgProfile,
   type OrgProfilePayload,
 } from '@/hooks/useOrgProfile';
+import { errorText } from './errorText';
 
 // ─── Shared field styling (light content-area standard; TaxProfileForm parity) ──
 
@@ -82,8 +83,9 @@ export const BusinessIdentityForm: FC<BusinessIdentityFormProps> = ({ profile, i
     // 400 (validation) / 403 (non-owner) surface via `errors` below.
   };
 
-  const fieldErr = (f: string) => errors?.[f]?.[0];
-  const topErr = errors?.detail?.[0] ?? errors?.non_field_errors?.[0];
+  // S98 FX-UI item 1: a string `detail` is shown whole, an array's first entry as before.
+  const fieldErr = (f: string) => errorText(errors?.[f]);
+  const topErr = errorText(errors?.detail) ?? errorText(errors?.non_field_errors);
 
   // Read-only jurisdiction context — legal display name falls back to org name,
   // exactly as the issuance guard evaluates it.
