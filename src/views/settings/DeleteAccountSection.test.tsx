@@ -131,6 +131,13 @@ const windowLines = (dialog: HTMLElement) =>
     .filter((el) => !(el.tagName === 'LI' && el.querySelector('p')))
     .map((el) => el.textContent);
 
+// F-7: the messages are in the toast AND in the component's live region.
+const statusRegion = () => screen.getByRole('status');
+const announced = async (text: string) => {
+  await waitFor(() => expect(statusRegion().textContent).toBe(text));
+  expect(screen.getAllByText(text)).toHaveLength(2);
+};
+
 const passwordInput = () => screen.getByLabelText('Password') as HTMLInputElement;
 const wordInput = () => screen.getByLabelText('Type DELETE to confirm') as HTMLInputElement;
 const deleteButton = () => screen.getByRole('button', { name: 'Delete my account' });
@@ -319,9 +326,9 @@ describe('"Delete my account": a password and the exact word DELETE', () => {
 
 // ─── POST ────────────────────────────────────────────────────────────────────
 describe('The request (POST)', () => {
-  it.each([201, 200])('%i: posts exactly {password, confirm}; section 3 message, then section 4', async (code) => {
+  it('201 pending: posts exactly {password, confirm}; section 3 message (announced), section 4, focus on Cancel', async () => {
     routeGets(null);
-    post.mockResolvedValue({ status: code, data: { deletion: pending() } });
+    post.mockResolvedValue({ status: 201, data: { deletion: pending() } });
     del.mockResolvedValue({ status: 200, data: { deletion: null } });
     const u = user();
     renderSection();
@@ -333,16 +340,34 @@ describe('The request (POST)', () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(post.mock.calls[0][0]).toBe(URL_STATUS);
     expect(post.mock.calls[0][1]).toStrictEqual({ password: 'fixture-pass', confirm: 'DELETE' });
-    expect(await screen.findByText(s3Message('12 March 2027'))).toBeInTheDocument();
+    await announced(s3Message('12 March 2027'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText(s4Text('12 March 2027'))).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel deletion' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel deletion' })).toHaveFocus());
 
     // Both fields were cleared: cancel, open the window again, nothing is there.
     await u.click(screen.getByRole('button', { name: 'Cancel deletion' }));
     await openWindow(u);
     expect(passwordInput().value).toBe('');
     expect(wordInput().value).toBe('');
+  });
+
+  it('200 (the open one, nothing sent): section 4 with NO section 3 message (F-3)', async () => {
+    routeGets(null);
+    post.mockResolvedValue({ status: 200, data: { deletion: pending() } });
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await u.type(passwordInput(), 'fixture-pass');
+    await u.type(wordInput(), 'DELETE');
+    await u.click(deleteButton());
+
+    expect(await screen.findByText(s4Text('12 March 2027'))).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(s3Message('12 March 2027'))).not.toBeInTheDocument();
+    expect(screen.queryByText(/We sent you an e-mail/)).not.toBeInTheDocument();
+    expect(statusRegion().textContent).toBe('');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel deletion' })).toHaveFocus());
   });
 
   it.each([
@@ -382,13 +407,14 @@ describe('A pending deletion (section 4)', () => {
     expect(await screen.findByText(s4Text('12 March 2027'))).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Cancel deletion' }));
     expect(del).toHaveBeenCalledWith(URL_STATUS);
-    expect(await screen.findByText(S4_CANCELLED)).toBeInTheDocument();
+    await announced(S4_CANCELLED);
     expect(screen.getByText(S1_TEXT)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: S1_BUTTON })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: S1_BUTTON })).toHaveFocus());
   });
 
-  it('409 → the server detail as sent', async () => {
+  it('409 → the server detail as sent, and the started state with no button (F-4)', async () => {
     const detail = 'Fixture: too late to cancel (server words).';
     routeGets(pending());
     del.mockResolvedValue({ status: 409, data: { detail, code: 'deletion_started' } });
@@ -397,7 +423,35 @@ describe('A pending deletion (section 4)', () => {
     await u.click(await screen.findByRole('button', { name: 'Cancel deletion' }));
     expect((await screen.findByRole('alert')).textContent).toBe(detail);
     expect(screen.queryByText(S4_CANCELLED)).not.toBeInTheDocument();
-    expect(screen.queryByText(STARTED)).not.toBeInTheDocument();
+    expect(screen.getByText(STARTED)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(s4Text('12 March 2027'))).not.toBeInTheDocument();
+  });
+
+  it('409 with the server\'s own sentence (= the started sentence): shown once, as the alert', async () => {
+    routeGets(pending());
+    del.mockResolvedValue({ status: 409, data: { detail: STARTED, code: 'deletion_started' } });
+    const u = user();
+    renderSection();
+    await u.click(await screen.findByRole('button', { name: 'Cancel deletion' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(STARTED);
+    expect(screen.getAllByText(STARTED)).toHaveLength(1);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('404 (cancelled elsewhere) → the server detail as sent, then section 1 (F-4)', async () => {
+    const detail = 'Fixture: nothing to cancel here (server words).';
+    routeGets(pending());
+    del.mockResolvedValue({ status: 404, data: { detail, code: 'no_deletion' } });
+    const u = user();
+    renderSection();
+    await u.click(await screen.findByRole('button', { name: 'Cancel deletion' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(detail);
+    expect(screen.getByText(S1_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: S1_BUTTON })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Cancel deletion' })).not.toBeInTheDocument();
+    expect(screen.queryByText(s4Text('12 March 2027'))).not.toBeInTheDocument();
+    expect(statusRegion().textContent).toBe('');
   });
 
   it.each(['completing', 'held'])('status %s → the started sentence and no button', async (status) => {
@@ -406,6 +460,219 @@ describe('A pending deletion (section 4)', () => {
     expect(await screen.findByText(STARTED)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByText(s4Text('12 March 2027'))).not.toBeInTheDocument();
+  });
+});
+
+// ─── AM-244: the review's follow-ups ─────────────────────────────────────────
+const FULL_LINES = [
+  S2_TITLE,
+  s2Intro('12 March 2027'),
+  S2_DELETED,
+  'Maple Rivet Studio: 42 documents, 17 posted entries, 2 bank connections',
+  '1 other person loses access (1 accountant)',
+  'Bookkeeping Service plan: ends on 10 March 2027 and will not renew.',
+  'Quill & Pine Bakery: 0 documents, 0 posted entries, 0 bank connections',
+  S2_LEFT,
+  'Harbour Lane Consulting',
+  S2_RA,
+  `${NOTICE} Go to your reports`,
+  'Password',
+  'Type DELETE to confirm',
+  'Keep my account',
+  'Delete my account',
+];
+
+const fillWindow = async (u: ReturnType<typeof userEvent.setup>) => {
+  await u.type(passwordInput(), 'fixture-pass');
+  await u.type(wordInput(), 'DELETE');
+};
+
+describe('AM-244 F-1: the status could not be read', () => {
+  it.each([
+    ['no response', async (): Promise<unknown> => undefined, null],
+    ['a rejected call', async (): Promise<unknown> => Promise.reject(new Error('fixture network')), null],
+    ['500, empty body', async (): Promise<unknown> => ({ status: 500, data: '' }), null],
+    ['502, HTML', async (): Promise<unknown> => ({ status: 502, data: '<html>fixture bad gateway</html>' }), null],
+    [
+      '429, the throttle',
+      async (): Promise<unknown> => ({ status: 429, data: { detail: 'Fixture throttle words (server).' } }),
+      'Fixture throttle words (server).',
+    ],
+  ] as const)('%s → only the title (and the server detail if any); no button', async (_name, answer, detail) => {
+    // A pending deletion exists on the server; the page cannot know it.
+    get.mockImplementation(async (url: string) => {
+      if (url === URL_STATUS) return answer();
+      return { status: 200, data: PREVIEW_FULL };
+    });
+    renderSection();
+    expect(await screen.findByRole('heading', { name: 'Delete account' })).toBeInTheDocument();
+    await waitFor(() => expect(get).toHaveBeenCalledWith(URL_STATUS));
+    if (detail) {
+      expect((await screen.findByRole('alert')).textContent).toBe(detail);
+    } else {
+      // Let the answer land, then check that nothing was written.
+      await waitFor(() => expect(document.querySelector('.animate-spin')).toBeNull());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(S1_TEXT)).not.toBeInTheDocument();
+    expect(screen.queryByText(/will be deleted on or shortly after/)).not.toBeInTheDocument();
+    expect(screen.queryByText(STARTED)).not.toBeInTheDocument();
+    expect(statusRegion().textContent).toBe('');
+  });
+});
+
+describe('AM-244 F-2: the guards', () => {
+  it('a double click on "Delete my account" with a POST that never answers sends exactly 1 request', async () => {
+    routeGets(null);
+    post.mockReturnValue(new Promise(() => {}));
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await fillWindow(u);
+    await u.dblClick(deleteButton());
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(deleteButton()).toBeDisabled();
+  });
+
+  it.each([
+    ['no response', async (): Promise<unknown> => undefined],
+    ['a rejected call', async (): Promise<unknown> => Promise.reject(new Error('fixture network'))],
+    ['500, empty body', async (): Promise<unknown> => ({ status: 500, data: '' })],
+    ['502, HTML', async (): Promise<unknown> => ({ status: 502, data: '<html>fixture bad gateway</html>' })],
+  ] as const)('POST %s → no alert, no UI sentence; the password cleared, the window open', async (_name, answer) => {
+    routeGets(null);
+    post.mockImplementation(answer);
+    const u = user();
+    renderSection();
+    const dialog = await openWindow(u);
+    await fillWindow(u);
+    await u.click(deleteButton());
+    await waitFor(() => expect(passwordInput().value).toBe(''));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(windowLines(dialog)).toEqual(FULL_LINES);
+    expect(wordInput().value).toBe('DELETE');
+    expect(statusRegion().textContent).toBe('');
+  });
+});
+
+describe('AM-244 F-5: the POST answer\'s status decides', () => {
+  it.each([201, 200])('%i cancelled (cancelled meanwhile) → section 1, no message', async (code) => {
+    routeGets(null);
+    post.mockResolvedValue({ status: code, data: { deletion: { ...pending(), status: 'cancelled' } } });
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await fillWindow(u);
+    await u.click(deleteButton());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText(S1_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: S1_BUTTON })).toBeEnabled();
+    expect(screen.queryByText(/will be deleted on or shortly after/)).not.toBeInTheDocument();
+    expect(screen.queryByText(STARTED)).not.toBeInTheDocument();
+    expect(statusRegion().textContent).toBe('');
+    await waitFor(() => expect(screen.getByRole('button', { name: S1_BUTTON })).toHaveFocus());
+  });
+
+  it.each([
+    [201, 'completing'],
+    [200, 'completing'],
+    [200, 'held'],
+  ])('%i %s → the started state, no button, no message', async (code, status) => {
+    routeGets(null);
+    post.mockResolvedValue({ status: code, data: { deletion: { ...pending(), status } } });
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await fillWindow(u);
+    await u.click(deleteButton());
+    expect(await screen.findByText(STARTED)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/will be deleted on or shortly after/)).not.toBeInTheDocument();
+    expect(statusRegion().textContent).toBe('');
+  });
+});
+
+describe('AM-244 F-6 / F-13: focus and Escape', () => {
+  it('"Keep my account" → focus back on "Delete my account…"', async () => {
+    routeGets(null);
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await u.click(screen.getByRole('button', { name: 'Keep my account' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: S1_BUTTON })).toHaveFocus());
+  });
+
+  it('Escape closes the window as "Keep my account" does: nothing sent, both fields cleared, focus back', async () => {
+    routeGets(null);
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await fillWindow(u);
+    await u.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: S1_BUTTON })).toHaveFocus());
+    await openWindow(u);
+    expect(passwordInput().value).toBe('');
+    expect(wordInput().value).toBe('');
+  });
+
+  it('Escape does nothing while the request runs', async () => {
+    routeGets(null);
+    post.mockReturnValue(new Promise(() => {}));
+    const u = user();
+    renderSection();
+    await openWindow(u);
+    await fillWindow(u);
+    await u.click(deleteButton());
+    // From inside the window (the submit button is disabled while busy).
+    wordInput().focus();
+    expect(wordInput()).toHaveFocus();
+    await u.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: S2_TITLE })).toBeInTheDocument();
+    expect(passwordInput().value).toBe('fixture-pass');
+  });
+});
+
+describe('AM-244 F-7: the live region', () => {
+  it('is there, empty, before any message (so the message is announced when it comes)', async () => {
+    routeGets(null);
+    renderSection();
+    await screen.findByRole('button', { name: S1_BUTTON });
+    expect(statusRegion().textContent).toBe('');
+    expect(statusRegion()).toHaveClass('sr-only');
+  });
+});
+
+describe('AM-244 F-10: only account_deletion_refused sends the person to support', () => {
+  it.each([
+    [429, { detail: 'Fixture throttle words (server).' }],
+    [409, { detail: 'Fixture other 409 words (server).', code: 'some_other_code' }],
+    [500, { detail: 'Fixture 500 words (server).' }],
+  ])('preview %i with a detail → the detail as an error line; the button stays', async (code, data) => {
+    routeGets(null, { status: code, data });
+    const u = user();
+    renderSection();
+    await u.click(await screen.findByRole('button', { name: S1_BUTTON }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(data.detail);
+    expect(within(alert).queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: S1_BUTTON })).toBeEnabled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('preview 500 with no body → no alert; the button stays', async () => {
+    routeGets(null, { status: 500, data: '' });
+    const u = user();
+    renderSection();
+    await u.click(await screen.findByRole('button', { name: S1_BUTTON }));
+    await waitFor(() => expect(screen.getByRole('button', { name: S1_BUTTON })).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -473,7 +740,7 @@ describe('Dates are the UTC calendar date', () => {
     await u.type(passwordInput(), 'fixture-pass');
     await u.type(wordInput(), 'DELETE');
     await u.click(deleteButton());
-    expect(await screen.findByText(s3Message('13 March 2027'))).toBeInTheDocument();
+    await announced(s3Message('13 March 2027'));
     await waitFor(() => expect(screen.getByText(s4Text('13 March 2027'))).toBeInTheDocument());
   });
 });

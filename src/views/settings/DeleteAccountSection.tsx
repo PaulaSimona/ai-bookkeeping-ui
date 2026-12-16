@@ -9,7 +9,10 @@
 // the UTC calendar date ("12 March 2027"), as the mails write them, whatever the
 // browser's zone. The password lives in this component's state only and is
 // cleared on close, on success and on a refusal.
-import { type FC, type FormEvent, useEffect, useId, useRef, useState } from 'react';
+// AM-244 (the review's follow-ups): a status that could not be read shows no
+// button; the POST and cancel answers are followed by the status they carry;
+// focus returns to the section's button; the messages are announced.
+import { type FC, type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '@/utils/api';
 import { Field, Input, Section, Spinner, ToastBanner, useToast } from './ui';
@@ -112,8 +115,15 @@ export const DeleteAccountSection: FC = () => {
   const { toast, showSuccess } = useToast();
   const titleId = useId();
   const windowRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   const [loaded, setLoaded] = useState(false);
+  // F-1: the status GET gave no 200 (no response, 5xx, 429): whether a deletion
+  // is open is unknown, so neither button is offered.
+  const [unknown, setUnknown] = useState(false);
+  // F-6: the button that takes focus once the panel has closed.
+  const [focusNext, setFocusNext] = useState<'opener' | 'cancel' | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [sectionError, setSectionError] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -132,10 +142,12 @@ export const DeleteAccountSection: FC = () => {
         if (statusOf(res) === 200) {
           setDeletion((res as { data: { deletion: Deletion | null } }).data.deletion ?? null);
         } else {
+          setUnknown(true);
           setSectionError(detailOf(res));
         }
       } catch {
-        // A rejected call (an expired session) shows nothing invented.
+        // A rejected call (an expired session): unknown, nothing invented.
+        if (alive) setUnknown(true);
       } finally {
         if (alive) setLoaded(true);
       }
@@ -149,6 +161,12 @@ export const DeleteAccountSection: FC = () => {
     if (preview) windowRef.current?.querySelector<HTMLInputElement>('input[type="password"]')?.focus();
   }, [preview]);
 
+  useEffect(() => {
+    if (!focusNext) return;
+    (focusNext === 'opener' ? openerRef : cancelRef).current?.focus();
+    setFocusNext(null);
+  }, [focusNext, preview, deletion]);
+
   const closeWindow = () => {
     setPreview(null);
     setPassword('');
@@ -156,19 +174,35 @@ export const DeleteAccountSection: FC = () => {
     setFormError(null);
   };
 
+  // "Keep my account" and Escape (F-13): close, clear, focus back (F-6).
+  const keepAccount = () => {
+    closeWindow();
+    setFocusNext('opener');
+  };
+
+  const onWindowKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape' && !busy) {
+      e.preventDefault();
+      keepAccount();
+    }
+  };
+
   const openWindow = async () => {
     setBusy(true);
     setSectionError(null);
     try {
       const res = await api.get(URL_PREVIEW);
-      if (statusOf(res) === 200) {
-        setPassword('');
-        setConfirm('');
-        setFormError(null);
+      const code = statusOf(res);
+      if (code === 200) {
         setPreview((res as { data: Preview }).data);
+      } else if (
+        code === 409 &&
+        (res as { data?: { code?: unknown } } | undefined)?.data?.code === 'account_deletion_refused'
+      ) {
+        // F-10: only this refusal sends the person to support and removes the button.
+        setRefusal(detailOf(res));
       } else {
-        const detail = detailOf(res);
-        if (detail) setRefusal(detail);
+        setSectionError(detailOf(res));
       }
     } catch {
       // Nothing invented: the button stays.
@@ -190,10 +224,20 @@ export const DeleteAccountSection: FC = () => {
       const opened = (res as { data?: { deletion?: Deletion | null } } | undefined)?.data?.deletion;
       if ((code === 201 || code === 200) && opened) {
         closeWindow();
-        setDeletion(opened);
-        showSuccess(
-          `Your account will be deleted on or shortly after ${utcDate(opened.scheduled_for)}. We sent you an e-mail with the details.`,
-        );
+        // F-5: the answer's own status decides what follows.
+        if (opened.status === 'cancelled') {
+          setDeletion(null);
+          setFocusNext('opener');
+        } else {
+          setDeletion(opened);
+          if (opened.status === 'pending') setFocusNext('cancel');
+        }
+        // F-3: the mail goes only with a new request (201) that is pending.
+        if (code === 201 && opened.status === 'pending') {
+          showSuccess(
+            `Your account will be deleted on or shortly after ${utcDate(opened.scheduled_for)}. We sent you an e-mail with the details.`,
+          );
+        }
       } else {
         setPassword('');
         setFormError(detailOf(res));
@@ -214,8 +258,14 @@ export const DeleteAccountSection: FC = () => {
         setDeletion(null);
         setRefusal(null);
         showSuccess('The deletion is cancelled. Your account and your books stay as they are.');
+        setFocusNext('opener');
       } else {
+        const code = statusOf(res);
         setSectionError(detailOf(res));
+        // F-4: 404, no deletion to cancel → section 1; 409, it has started →
+        // the started state (a UI marker: any status but pending).
+        if (code === 404) setDeletion(null);
+        else if (code === 409) setDeletion((d) => (d ? { ...d, status: 'deletion_started' } : d));
       }
     } catch {
       // Nothing invented.
@@ -234,6 +284,8 @@ export const DeleteAccountSection: FC = () => {
   let body;
   if (!loaded) {
     body = <Spinner />;
+  } else if (unknown) {
+    body = errorLine(sectionError);
   } else if (deletion && deletion.status === 'pending') {
     body = (
       <div className="space-y-4">
@@ -241,13 +293,19 @@ export const DeleteAccountSection: FC = () => {
           {`Your account will be deleted on or shortly after ${utcDate(deletion.scheduled_for)}. Until then you can sign in and download your reports and documents.`}
         </p>
         {errorLine(sectionError)}
-        <button type="button" className={PLAIN_BUTTON} onClick={cancelDeletion} disabled={busy}>
+        <button ref={cancelRef} type="button" className={PLAIN_BUTTON} onClick={cancelDeletion} disabled={busy}>
           Cancel deletion
         </button>
       </div>
     );
   } else if (deletion) {
-    body = <p className="text-sm text-gray-700">{STARTED}</p>;
+    // The server's 409 sentence is this sentence: shown once, as the alert.
+    body = (
+      <div className="space-y-4">
+        {sectionError !== STARTED && <p className="text-sm text-gray-700">{STARTED}</p>}
+        {errorLine(sectionError)}
+      </div>
+    );
   } else {
     body = (
       <div className="space-y-4">
@@ -263,7 +321,7 @@ export const DeleteAccountSection: FC = () => {
           </p>
         ) : (
           !preview && (
-            <button type="button" className={RED_BUTTON} onClick={openWindow} disabled={busy}>
+            <button ref={openerRef} type="button" className={RED_BUTTON} onClick={openWindow} disabled={busy}>
               Delete my account…
             </button>
           )
@@ -272,6 +330,7 @@ export const DeleteAccountSection: FC = () => {
           <div
             ref={windowRef}
             role="dialog"
+            onKeyDown={onWindowKeyDown}
             aria-labelledby={titleId}
             className="space-y-4 rounded-xl border border-red-200 bg-red-50/40 p-5 text-sm text-gray-800"
           >
@@ -332,7 +391,7 @@ export const DeleteAccountSection: FC = () => {
               </Field>
               {errorLine(formError)}
               <div className="flex gap-2 pt-1">
-                <button type="button" className={PLAIN_BUTTON} onClick={closeWindow} disabled={busy}>
+                <button type="button" className={PLAIN_BUTTON} onClick={keepAccount} disabled={busy}>
                   Keep my account
                 </button>
                 <button type="submit" className={RED_BUTTON} disabled={!canSubmit}>
@@ -351,6 +410,10 @@ export const DeleteAccountSection: FC = () => {
     <>
       <Section title="Delete account">{body}</Section>
       <ToastBanner toast={toast} />
+      {/* F-7: the toast's text, announced (ToastBanner has no live region). */}
+      <div role="status" className="sr-only">
+        {toast?.message ?? ''}
+      </div>
     </>
   );
 };
