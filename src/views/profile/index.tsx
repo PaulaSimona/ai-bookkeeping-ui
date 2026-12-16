@@ -4,10 +4,8 @@ import { Container, Row, Col, Form } from 'react-bootstrap';
 
 import { FormInput } from '../../components/Form/FormInput';
 import { Button } from '../../components/Button/Button';
-import { Modal } from '../../components/Modal';
 import { VALIDATION, isValid, validate } from '../../utils/validator';
 import { ChangePassword } from './components/ChangePassword';
-import { DeleteProfile } from './components/DeleteProfile';
 import { useProfile } from '../../api/user/useProfile';
 import { profileType } from '../../types/user';
 import { Card } from '../../components/Card';
@@ -16,9 +14,6 @@ import { FormSelect } from '../../components/Form/FormSelect';
 import { PROVINCES_CANADA_LIST } from '../../utils/constants';
 
 export const UserProfile: FC = () => {
-  const [showDeleteProfile, setShowDeleteProfile] = useState(false);
-  const [errorDelete, setErrorDelete] = useState<string[]>([]);
-  const [deleteInput, setDeleteInput] = useState('');
   const [profileData, setProfileData] = useState<profileType>({
     company_name: '',
     company_business_number: '',
@@ -63,7 +58,7 @@ export const UserProfile: FC = () => {
     phone_number: [],
     email: [],
   };
-  const { profile, getProfile, updateProfile, deleteProfile } = useProfile();
+  const { profile, getProfile, updateProfile } = useProfile();
 
   const isThereChanges = useRef(false);
 
@@ -94,20 +89,6 @@ export const UserProfile: FC = () => {
       setProfileData(profile);
     }
   }, [profile]);
-
-  const onClickDeleteButton = (e: BaseSyntheticEvent) => {
-    e.preventDefault();
-    if (deleteInput == 'delete') {
-      setErrorDelete([]);
-      setShowDeleteProfile(true);
-    } else {
-      setErrorDelete([`this field must be "delete"`]);
-    }
-  };
-
-  const onDeleteAccount = () => {
-    deleteProfile({ command: deleteInput });
-  };
 
   return (
     <Container style={{ maxWidth: 960 }} className="my-4 profile">
@@ -271,61 +252,8 @@ export const UserProfile: FC = () => {
             </Row>
           </div>
 
-          <hr />
-
-          <div className="px-2">
-            <Row>
-              <Col>
-                <Card>
-                  <h3 className="mb-4">Delete Profile</h3>
-                  <Form onSubmit={onClickDeleteButton}>
-                    <Row className="mt-2">
-                      <Col md="6" className="mb-4">
-                        <FormInput
-                          fieldName="email"
-                          value={deleteInput}
-                          placeholder={`write: "delete"`}
-                          onChange={(e) => {
-                            setDeleteInput(e.target.value);
-                          }}
-                          errors={errorDelete}
-                          className={'placeholder-danger'}
-                        />
-                      </Col>
-                      <Col md="6">
-                        <div style={{ float: 'right' }}>
-                          <Button
-                            type="submit"
-                            value="Delete Profile"
-                            variant="primary"
-                            style={{ width: 200 }}
-                          />
-                        </div>
-                      </Col>
-                    </Row>
-                  </Form>
-                </Card>
-              </Col>
-            </Row>
-          </div>
         </Col>
       </Row>
-
-      <Modal
-        opened={showDeleteProfile}
-        title="Delete Profile?"
-        contain={
-          <DeleteProfile
-            handleClose={() => {
-              setShowDeleteProfile(false);
-            }}
-            handleOnAccept={onDeleteAccount}
-          />
-        }
-        handleClose={() => setShowDeleteProfile(false)}
-        onAccept={() => setShowDeleteProfile(false)}
-        noActions
-      />
     </Container>
   );
 };
