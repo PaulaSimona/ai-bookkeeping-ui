@@ -128,8 +128,9 @@ const FAQ_DATA: FaqCategory[] = [
         // WEAKER than what §9 actually promises (erasure on delete). Every
         // clause below maps to §9: erasure on delete, statutory retention only,
         // erasure on request at the address the policy itself names.
+        // S98 G15 B5-UI (AM-240): the account can be deleted from Settings
         answer:
-          'Cancelling does not delete your records. When a Bookkeeping Service subscription ends, its screens and exports are no longer available, so download your reports before it ends. Deleting a document in Receipt Automation erases the file from storage. To have your account and records erased, email support@ai-bookkeeping.ai; where the law requires records to be kept, they are retained for that period and no longer.',
+          'Cancelling does not delete your records. When a Bookkeeping Service subscription ends, its screens and exports are no longer available, so download your reports before it ends. Deleting a document in Receipt Automation erases the file from storage. To delete your account, go to Settings, choose Delete account, enter your password and type DELETE. Your account and the books of every business you own alone are deleted on or shortly after 7 days; until then you can sign in, download your reports and cancel the deletion. Your paid plans do not renew, accountants who work in your businesses lose access, and nothing can be restored after the deletion. If you cannot sign in, email support@ai-bookkeeping.ai. Where the law requires records to be kept, they are retained for that period and no longer.',
       },
     ],
   },

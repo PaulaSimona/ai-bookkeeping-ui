@@ -33,6 +33,7 @@ import { ChartOfAccountsPanel } from './ChartOfAccountsPanel';
 import { ProjectsSettingsTab } from './ProjectsSettingsTab';
 import { TeamAccessTab } from './TeamAccessTab';
 import { UnifiedBusinessProfile } from './UnifiedBusinessProfile';
+import { DeleteAccountSection } from './DeleteAccountSection';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -616,7 +617,7 @@ export const Settings: FC = () => {
           {active === 'chart'        && hasTier2 && <ChartOfAccountsPanel />}
           {active === 'projects'     && hasTier2 && <ProjectsSettingsTab />}
           {active === 'subscription' && <SubscriptionSection showError={showError} />}
-          {active === 'security'     && <SecuritySection showSuccess={showSuccess} showError={showError} />}
+          {active === 'security'     && <div className="space-y-6"><SecuritySection showSuccess={showSuccess} showError={showError} /><DeleteAccountSection /></div>}
           {active === 'team'         && hasTier2 && <TeamAccessTab showSuccess={showSuccess} showError={showError} />}
         </div>
       </div>
