@@ -1,6 +1,7 @@
 import { type FC, type FormEvent, useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useRegister } from '@/api/auth/useRegister';
+import { useSignupChoiceOnRegister } from '@/hooks/useSignupChoice';
 import { Loader } from '@/components/Loader';
 import logoSvg from '@/assets/logo.svg';
 import {
@@ -80,6 +81,7 @@ interface Props {
 export const Register: FC<Props> = () => {
   const navigate = useNavigate();
   const { register, success, requiresVerification, registeredEmail, error, inProgress, errors } = useRegister();
+  const bookkeepingChoice = useSignupChoiceOnRegister(requiresVerification, registeredEmail);
 
   const [form, setForm] = useState({
     first_name: '',
@@ -159,7 +161,7 @@ export const Register: FC<Props> = () => {
           <img src={logoSvg} alt="AI Bookkeeping" className="h-7 mb-10 lg:hidden" />
 
           <h2 className="text-2xl font-semibold text-gray-900">Create account</h2>
-          <p className="mt-1 text-sm text-gray-500">Free trial — no credit card required</p>
+          <p className="mt-1 text-sm text-gray-500">{bookkeepingChoice ? 'Bookkeeping Service: 15-day free trial' : 'Free trial — no credit card required'}</p>
 
           {error && !Object.values(errors ?? {}).some((e) => Array.isArray(e) && e.length > 0) && (
             <div className="mt-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">

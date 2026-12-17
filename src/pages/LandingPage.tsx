@@ -440,7 +440,7 @@ export const LandingPage: FC = () => {
             </p>
             <div className="mt-[34px] flex flex-wrap gap-3">
               <Link
-                to="/register"
+                to="/register?plan=bookkeeping"
                 className="inline-flex items-center rounded-xl px-7 py-4 text-[16px] font-semibold text-white transition hover:opacity-90"
                 style={{ background: BLUE }}
               >
@@ -937,7 +937,7 @@ export const LandingPage: FC = () => {
                 <div className="text-[15px] font-medium">{p.docs}</div>
                 <div className="text-[14px] leading-[1.55]" style={{ color: p.dark ? '#9CA3AF' : '#6B7280' }}>{p.note}</div>
                 <Link
-                  to="/register"
+                  to="/register?plan=bookkeeping"
                   className="mt-auto inline-flex justify-center rounded-[11px] px-5 py-3.5 text-[15px] font-semibold transition hover:opacity-90"
                   style={
                     p.dark
@@ -1128,7 +1128,7 @@ export const LandingPage: FC = () => {
           </p>
           <div className="mt-[34px] flex flex-wrap justify-center gap-3">
             <Link
-              to="/register"
+              to="/register?plan=bookkeeping"
               className="inline-flex items-center rounded-xl px-8 py-4 text-[16px] font-semibold text-white transition hover:opacity-90 sm:text-[17px]"
               style={{ background: BLUE }}
             >
