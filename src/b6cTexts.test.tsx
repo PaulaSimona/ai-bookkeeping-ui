@@ -46,7 +46,7 @@ const W39_ITEMS = [
 ];
 const W39_END = 'Cancellation takes effect at the end of the current billing period. During a Bookkeeping Service trial, the trial runs to its end and nothing is charged. No refunds are provided for unused portions of a billing period.';
 // T5 (W40) is its own last commit: this line follows it.
-const EFFECTIVE = 'Effective date: December 22, 2026 · Time2Win Inc.';
+const EFFECTIVE = 'Effective date: December 17, 2026 · Time2Win Inc.';
 const W46 = 'After 15 days the service pauses until you add a card; nothing is charged and nothing is deleted.';
 const LANDING_TODAY =
   "No. The Bookkeeping Service trial runs 15 days with no credit card. Receipt Automation's free trial covers 5 documents, also with no credit card.";
