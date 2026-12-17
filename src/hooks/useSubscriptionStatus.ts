@@ -139,6 +139,12 @@ export const utcDateOf = (iso: string | null | undefined): string | null => {
 
 // The approved words ([B6] items of G15_B6_TEXTS_APPROVED_2026-12-16.md),
 // character for character. Never edit one without the approved file.
+// AM-267 (3): a live plan (trialing, active, past due) whose access is
+// exactly false: the plans page shows only W21, the banner nothing.
+// has_access absent: unknown, today's behaviour.
+export const isLiveWithoutAccess = (s: SubscriptionStatus): boolean =>
+  (s.status === 'trialing' || s.status === 'active' || s.status === 'past_due') && s.has_access === false;
+
 export const SUB_TEXT = {
   // OD-1, verbatim; equal to the backend's accounting/quotas.py
   // TRIAL_ENDED_SENTENCE (fb03921 :98-100). W3, W18, W30.

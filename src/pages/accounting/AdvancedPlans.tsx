@@ -29,6 +29,7 @@ import {
 } from '@/hooks/useTier2Billing';
 import {
   SUB_TEXT,
+  isLiveWithoutAccess,
   useSubscriptionStatus,
   utcDateOf,
   type SubscriptionStatus,
@@ -222,6 +223,8 @@ export const AdvancedPlans: FC = () => {
   const owner = s?.can_manage === true;
   const deletion = s != null && s.deletion_scheduled_for != null;
   const mayPress = s != null && owner && !deletion && !s.complimentary && refusal === null;
+  // AM-267 (3): a live plan without access: W21 only, no buttons, no portal.
+  const switchedOffLive = s != null && isLiveWithoutAccess(s);
 
   // ── The portal return (trace 7.3) ──────────────────────────────────────────
   // The marker is taken (and removed) FIRST, once per mount; then at most 5
@@ -280,6 +283,7 @@ export const AdvancedPlans: FC = () => {
     !deletion &&
     !s.complimentary &&
     refusal === null &&
+    !switchedOffLive &&
     (s.status === 'trialing' || (s.status === 'paused' && s.has_access === true));
   useEffect(() => {
     if (!wantsReceiptPlan) {
@@ -354,7 +358,7 @@ export const AdvancedPlans: FC = () => {
 
   // ── What each card shows (trace 3.1) ──────────────────────────────────────
   const cardViewOf = (plan: PlanDef): CardView => {
-    if (!s || refusal) return { action: null, current: false, waiting: null };
+    if (!s || refusal || switchedOffLive) return { action: null, current: false, waiting: null };
     const live = LIVE_STATUSES.includes(s.status);
     const knownPlan = s.plan != null && PLAN_KEYS.includes(s.plan);
     const current = live && knownPlan && owner && s.plan === plan.key;
@@ -426,6 +430,9 @@ export const AdvancedPlans: FC = () => {
       line('w24b', SUB_TEXT.w24Where);
     } else if (s.complimentary) {
       line('w22', SUB_TEXT.w22);
+    } else if (switchedOffLive) {
+      // AM-267 (3), AM-278 (4): in the status step's place, after W23, W24, W22.
+      lines.push(<SwitchedOff key="w21" />);
     } else {
       const endsLine = () => {
         const end = s.cancel_at_period_end ? utcDateOf(s.current_period_end) : null;
@@ -490,6 +497,7 @@ export const AdvancedPlans: FC = () => {
     mayPress &&
     s.has_billing_account &&
     !manageHidden &&
+    !switchedOffLive &&
     !(STOPPED_STATUSES.includes(s.status) && s.has_access !== true);
 
   const ManageBlock = () => (
