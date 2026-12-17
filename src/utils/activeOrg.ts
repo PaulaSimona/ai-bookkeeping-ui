@@ -13,6 +13,8 @@
 // /me memberships before use, so a stale or foreign key can never select an org
 // the user is not actually a member of.
 
+import * as signupChoice from '@/utils/signupChoice';
+
 export interface Membership {
   org_id: string;
   org_name: string;
@@ -115,6 +117,7 @@ export const isInternalStaffOf = (payload: any): boolean =>
 // itself is unchanged, so the internal guards' deny-bounce (R-S27-D) is untouched.
 export const staffAwareHomePath = (payload: any, tier1Fallback: string): string => {
   if (isInternalStaffOf(payload)) return '/internal/queue';
+  if (!hasTier2Of(payload) && signupChoice.readFresh(userKeyOf(payload), Date.now())) return signupChoice.DESTINATION;
   return authedHomePath(payload, tier1Fallback);
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
