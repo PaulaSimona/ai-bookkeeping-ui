@@ -33,6 +33,7 @@ import {
   utcDateOf,
   type SubscriptionStatus,
 } from '@/hooks/useSubscriptionStatus';
+import { useClearSignupChoice } from '@/hooks/useSignupChoice';
 
 interface PlanDef {
   key: string;
@@ -201,6 +202,7 @@ const SwitchedOff: FC = () => {
 export const AdvancedPlans: FC = () => {
   const { createCheckout, openPortal } = useTier2Billing();
   const { phase, data, refetch } = useSubscriptionStatus();
+  useClearSignupChoice();
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
 

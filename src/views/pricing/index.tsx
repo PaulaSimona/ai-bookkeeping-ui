@@ -88,7 +88,7 @@ export const Pricing: FC = () => {
   // Logged-out → create an account first; logged-in → the in-app
   // Bookkeeping Service plans page (live checkout).
   const bookkeepingCta = () =>
-    navigate(user ? '/accounting/subscription' : '/register');
+    navigate(user ? '/accounting/subscription' : '/register?plan=bookkeeping');
 
   const CheckIcon = () => (
     <svg className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
