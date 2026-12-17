@@ -172,20 +172,20 @@ const SOURCES = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx
 }) as Record<string, string>;
 
 // Distinctive words of each [B7] item (W12's new line, W36–W42, W44, W46) and
-// the one source file approved to carry them (S98 G15 B6c, pre-ruled change);
-// null: not shipped yet. JSX wraps text across lines, so whitespace is
+// the one source file approved to carry them (S98 G15 B6c, pre-ruled change).
+// JSX wraps text across lines, so whitespace is
 // collapsed before searching (AM-278 (1)).
-const B7_PLACES: Array<[string, string | null]> = [
+const B7_PLACES: Array<[string, string]> = [
   ['no card needed · cancel anytime', '/src/pages/accounting/AdvancedPlans.tsx'], // W12 [B7]
-  ['each business can have one free trial of 15 days', null], // W36
-  ['If no card is on file when the trial ends, the service pauses', null], // W36
-  ['AI Bookkeeping offers two products, each with Starter, Growth and Pro plans', null], // W37
-  ['Customers in Canada are charged in Canadian dollars', null], // W38
-  ['A paused Bookkeeping Service can be cancelled there too', null], // W39
+  ['each business can have one free trial of 15 days', '/src/views/legal/TermsOfService.tsx'], // W36
+  ['If no card is on file when the trial ends, the service pauses', '/src/views/legal/TermsOfService.tsx'], // W36
+  ['AI Bookkeeping offers two products, each with Starter, Growth and Pro plans', '/src/views/legal/TermsOfService.tsx'], // W37
+  ['Customers in Canada are charged in Canadian dollars', '/src/views/legal/TermsOfService.tsx'], // W38
+  ['A paused Bookkeeping Service can be cancelled there too', '/src/views/legal/TermsOfService.tsx'], // W39
   ['a 15-day free trial with no credit card needed', '/src/views/faq/index.tsx'], // W41
   ['A trial that ends without a card is paused, not ended', '/src/views/faq/index.tsx'], // W42
   ['What happens when my free trial ends?', '/src/views/faq/index.tsx'], // W44
-  ['After 15 days the service pauses until you add a card', null], // W46
+  ['After 15 days the service pauses until you add a card', '/src/pages/LandingPage.tsx'], // W46
 ];
 
 const flat = (src: string) => src.replace(/\s+/g, ' ');
@@ -198,7 +198,7 @@ describe('each [B7] string appears exactly where approved and nowhere else', () 
   });
   it.each(B7_PLACES)('"%s": only in %s, once', (s, file) => {
     const hits = Object.entries(SOURCES).filter(([, src]) => flat(src).includes(s)).map(([p]) => p);
-    expect(hits).toEqual(file ? [file] : []);
-    if (file) expect(flat(SOURCES[file]).split(s).length - 1).toBe(1);
+    expect(hits).toEqual([file]);
+    expect(flat(SOURCES[file]).split(s).length - 1).toBe(1);
   });
 });
