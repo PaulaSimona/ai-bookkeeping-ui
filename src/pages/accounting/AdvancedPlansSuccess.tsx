@@ -7,6 +7,11 @@
 // retries). Interval 2s, max 30 attempts (60s), cleared on unmount. On the flip
 // it dispatches the same setUser update the app uses (merged over the current
 // user so staff/other flags are preserved), then navigates to /onboarding.
+//
+// S98 G15 B6b (trace 8.3; texts W34, W35): while it waits the page says W34
+// (no "Payment received.": a trial pays nothing). At the timeout it reads the
+// subscription status: incomplete (the first payment failed) → W35 and "Go to
+// plans"; any other answer, or none → today's timeout words.
 import { type FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -14,6 +19,7 @@ import { type RootState } from '@/store/store';
 import { setUser } from '@/store/features/authSlice';
 import { hasTier2Of } from '@/utils/activeOrg';
 import api from '@/utils/api';
+import { SUB_TEXT, useSubscriptionStatus } from '@/hooks/useSubscriptionStatus';
 
 const INTERVAL_MS = 2000;
 const MAX_ATTEMPTS = 30;
@@ -28,7 +34,10 @@ export const AdvancedPlansSuccess: FC = () => {
   const currentRef = useRef(current);
   currentRef.current = current;
 
-  const [phase, setPhase] = useState<'polling' | 'timeout'>('polling');
+  const [phase, setPhase] = useState<'polling' | 'timeout' | 'payment_failed'>('polling');
+  const { refetch } = useSubscriptionStatus();
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
   const attempts = useRef(0);
   const finished = useRef(false);
 
@@ -52,6 +61,7 @@ export const AdvancedPlansSuccess: FC = () => {
   }, [dispatch]);
 
   useEffect(() => {
+    let cancelled = false;
     const id = setInterval(async () => {
       if (finished.current) return;
       attempts.current += 1;
@@ -65,10 +75,17 @@ export const AdvancedPlansSuccess: FC = () => {
       if (attempts.current >= MAX_ATTEMPTS) {
         finished.current = true;
         clearInterval(id);
-        setPhase('timeout');
+        // Read the status at the timeout: only a ready "incomplete" changes
+        // the words.
+        const answer = await refetchRef.current();
+        if (cancelled) return;
+        setPhase(answer?.status === 'incomplete' ? 'payment_failed' : 'timeout');
       }
     }, INTERVAL_MS);
-    return () => clearInterval(id);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [checkOnce, navigate]);
 
   const handleCheckAgain = async () => {
@@ -83,9 +100,7 @@ export const AdvancedPlansSuccess: FC = () => {
           <>
             <div className="mb-8">
               <h1 className="text-2xl font-bold text-gray-900">Activating your subscription…</h1>
-              <p className="mt-1 text-sm text-gray-500">
-                Payment received. We’re turning on your Bookkeeping Service — this takes a few seconds.
-              </p>
+              <p className="mt-1 text-sm text-gray-500">{SUB_TEXT.w34}</p>
             </div>
             {/* Loading skeleton (TaxProfile precedent) */}
             <div className="space-y-5 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
@@ -96,6 +111,19 @@ export const AdvancedPlansSuccess: FC = () => {
                 </div>
               ))}
             </div>
+          </>
+        ) : phase === 'payment_failed' ? (
+          <>
+            <div className="mb-6">
+              <p className="text-sm text-gray-700">{SUB_TEXT.w35}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/accounting/subscription')}
+              className="inline-flex h-11 items-center justify-center rounded-lg bg-[var(--color-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)]"
+            >
+              {SUB_TEXT.goToPlans}
+            </button>
           </>
         ) : (
           <>

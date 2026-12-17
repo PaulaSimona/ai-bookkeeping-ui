@@ -6,6 +6,7 @@ import { type RootState } from '@/store/store';
 import { useUser } from '@/api/user/useUser';
 import { OrgProvider } from '@/context/OrgContext';
 import { ProjectSettingsProvider } from '@/context/ProjectSettingsProvider';
+import { SubscriptionStatusProvider } from '@/context/SubscriptionStatusProvider';
 import { staffAwareHomePath } from '@/utils/activeOrg';
 import { RedirectPage } from '@/components/Redirect';
 import { PageLoader } from '@/components/Loader';
@@ -55,6 +56,7 @@ import { AdvancedPlans } from '@/pages/accounting/AdvancedPlans';
 import { AdvancedPlansSuccess } from '@/pages/accounting/AdvancedPlansSuccess';
 import { Onboarding } from '@/pages/accounting/Onboarding';
 import { OnboardingGate } from '@/components/accounting/OnboardingGate';
+import { SubscriptionBanner } from '@/components/accounting/SubscriptionBanner';
 import { FAQ } from '@/views/faq';
 import { NotFound } from '@/views/not-found';
 // Internal staff console (§15) — own shell + System B guards
@@ -82,7 +84,11 @@ const PrivateLayout: FC = () => (
           tier-scoped inside the component — Tier 1 users pass through with
           zero cost. Mounted here (not in AppShell, which is Tier 1-shared). */}
       <OnboardingGate>
-        <Outlet />
+        {/* S98 G15 B6b: the Bookkeeping Service subscription banner — same
+            two-layer, has_tier2-scoped shape as the gate above. */}
+        <SubscriptionBanner>
+          <Outlet />
+        </SubscriptionBanner>
       </OnboardingGate>
     </AppShell>
   </RedirectPage>
@@ -133,6 +139,9 @@ const App: FC = () => {
     {/* J1c-1: "Projects is on" for the Sidebar and the Projects screens. Reads
         projects/settings/ once for a has_tier2 user; no call for anyone else. */}
     <ProjectSettingsProvider>
+    {/* S98 G15 B6b: the business's Bookkeeping Service status, read only when
+        a screen asks (banner, plans page, upload zone, success page). */}
+    <SubscriptionStatusProvider>
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
 
@@ -260,6 +269,7 @@ const App: FC = () => {
 
       <Route path="*" element={<NotFound />} />
     </Routes>
+    </SubscriptionStatusProvider>
     </ProjectSettingsProvider>
     </OrgProvider>
   );

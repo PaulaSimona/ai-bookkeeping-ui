@@ -9,9 +9,30 @@
 //
 // Customer-facing name is "Bookkeeping Service"; the words "Advanced"/"Tier 2"
 // appear in no user-facing string (O-S45-2).
-import { type FC, useState } from 'react';
+//
+// S98 G15 B6b (trace 3.1, 3.2, 7.3, 10): the page shows the business's real
+// subscription state from the shared status read (useSubscriptionStatus).
+// A button is drawn only from a ready answer with can_manage true; an
+// accountant sees W23 and no button; loading shows the cards without buttons;
+// a failed read shows W25 and "Try again" only. A checkout 409 re-reads the
+// status; if that fails, the 409's code decides. On the return from the
+// billing portal the page re-reads at most 5 times, 3 seconds apart.
+// Words: G15_B6_TEXTS_APPROVED ([B6] items), through SUB_TEXT.
+import { type FC, type ReactElement, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useTier2Billing } from '@/hooks/useTier2Billing';
+import api from '@/utils/api';
+import {
+  differsFromMarker,
+  takePortalMarker,
+  useTier2Billing,
+  type PortalMarker,
+} from '@/hooks/useTier2Billing';
+import {
+  SUB_TEXT,
+  useSubscriptionStatus,
+  utcDateOf,
+  type SubscriptionStatus,
+} from '@/hooks/useSubscriptionStatus';
 
 interface PlanDef {
   key: string;
@@ -74,12 +95,45 @@ const COMPARISON: Array<[string, string, string]> = [
   ['Tax-time reporting', 'Annual Excel workbook', 'Full report package, plus workspace access'],
 ];
 
+
 type Notice = { kind: 'info' | 'error'; text: string } | null;
 
-const PlanCard: FC<{ plan: PlanDef; busy: boolean; onSubscribe: (p: PlanDef) => void }> = ({
-  plan, busy, onSubscribe,
-}) => {
-  const disabled = !plan.priceId || busy;
+// What a card's button does, if it has one.
+type CardAction =
+  | { kind: 'checkout'; label: string; below: string }
+  | { kind: 'portal'; label: string }
+  | null;
+
+interface CardView {
+  action: CardAction;
+  current: boolean; // W9: this card is the plan in force
+  waiting: string | null; // W16 on the billed plan's card
+}
+
+// A checkout 409 whose re-read failed: the 409's code decides (trace 3.2).
+interface Refusal {
+  code: string | null;
+}
+
+// Trace 7.3: on the return from the portal, at most 5 re-reads, 3 s apart.
+export const PORTAL_REREADS = 5;
+export const PORTAL_REREAD_MS = 3000;
+
+const LIVE_STATUSES = ['trialing', 'active', 'past_due'];
+const STOPPED_STATUSES = ['paused', 'unpaid', 'incomplete'];
+const STOPPED_CODES = ['subscription_paused', 'subscription_unpaid', 'subscription_incomplete'];
+const PLAN_KEYS = T2_PLANS.map((p) => p.key);
+const planNameOf = (key: string | null): string | null =>
+  T2_PLANS.find((p) => p.key === key)?.name ?? null;
+
+const PlanCard: FC<{
+  plan: PlanDef;
+  view: CardView;
+  busy: boolean;
+  portalBusy: boolean;
+  onCheckout: (p: PlanDef) => void;
+  onPortal: () => void;
+}> = ({ plan, view, busy, portalBusy, onCheckout, onPortal }) => {
   const cardCls = plan.highlight
     ? 'bg-gray-900 text-white border border-gray-900'
     : 'bg-white text-gray-900 border border-gray-200';
@@ -87,9 +141,11 @@ const PlanCard: FC<{ plan: PlanDef; busy: boolean; onSubscribe: (p: PlanDef) => 
   const ctaCls = plan.highlight
     ? 'bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-hover)]'
     : 'bg-white text-gray-900 border border-gray-300 hover:bg-gray-50';
+  const btnCls = `inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${ctaCls}`;
+  const { action } = view;
 
   return (
-    <div className={`flex flex-col rounded-2xl p-6 shadow-sm ${cardCls}`}>
+    <div data-testid={`plan-card-${plan.key}`} className={`flex flex-col rounded-2xl p-6 shadow-sm ${cardCls}`}>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-lg font-semibold">{plan.name}</h3>
         {plan.tag && (
@@ -101,36 +157,160 @@ const PlanCard: FC<{ plan: PlanDef; busy: boolean; onSubscribe: (p: PlanDef) => 
       <div className="mb-1 text-2xl font-bold">{plan.price}</div>
       <div className={`mb-4 text-sm ${muted}`}>{plan.docs}</div>
       <p className={`mb-6 flex-1 text-sm ${muted}`}>{plan.note}</p>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onSubscribe(plan)}
-        className={`inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${ctaCls}`}
-      >
-        {busy ? 'Starting…' : 'Start Free Trial'}
-      </button>
-      <p className={`mt-2 text-center text-xs ${muted}`}>15-day free trial · cancel anytime</p>
+      {view.current && (
+        <div className="inline-flex h-11 items-center justify-center rounded-lg border border-emerald-300 bg-emerald-50 px-5 text-sm font-semibold text-emerald-700">
+          {SUB_TEXT.currentPlan}
+        </div>
+      )}
+      {action?.kind === 'checkout' && (
+        <>
+          <button
+            type="button"
+            disabled={!plan.priceId || busy}
+            onClick={() => onCheckout(plan)}
+            className={btnCls}
+          >
+            {busy ? 'Starting…' : action.label}
+          </button>
+          <p className={`mt-2 text-center text-xs ${muted}`}>{action.below}</p>
+        </>
+      )}
+      {action?.kind === 'portal' && (
+        <button type="button" disabled={portalBusy} onClick={onPortal} className={btnCls}>
+          {action.label}
+        </button>
+      )}
+      {view.waiting && <p className={`mt-2 text-center text-xs ${muted}`}>{view.waiting}</p>}
     </div>
+  );
+};
+
+// W21 with its link to support; the sentence stays one constant.
+const SwitchedOff: FC = () => {
+  const [before, after] = SUB_TEXT.w21.split(SUB_TEXT.w21Link);
+  return (
+    <p>
+      {before}
+      <Link to="/support" className="font-medium text-[var(--color-primary)] hover:underline">
+        {SUB_TEXT.w21Link}
+      </Link>
+      {after}
+    </p>
   );
 };
 
 export const AdvancedPlans: FC = () => {
   const { createCheckout, openPortal } = useTier2Billing();
+  const { phase, data, refetch } = useSubscriptionStatus();
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
+
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  const [alreadyActive, setAlreadyActive] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [manageHidden, setManageHidden] = useState(false);
   const [managing, setManaging] = useState(false);
   const [manageError, setManageError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [stateError, setStateError] = useState<string | null>(null);
+  const [hasReceiptPlan, setHasReceiptPlan] = useState(false);
+  const [stale, setStale] = useState(false);
 
-  const handleSubscribe = async (plan: PlanDef) => {
-    if (!plan.priceId) return;
+  // Only a ready answer draws anything state-specific.
+  const s: SubscriptionStatus | null = phase === 'ready' ? data : null;
+  const owner = s?.can_manage === true;
+  const deletion = s != null && s.deletion_scheduled_for != null;
+  const mayPress = s != null && owner && !deletion && !s.complimentary && refusal === null;
+
+  // ── The portal return (trace 7.3) ──────────────────────────────────────────
+  // The marker is taken (and removed) FIRST, once per mount; then at most 5
+  // re-reads, 3 s apart, stopping at the first answer that differs from what
+  // was read before leaving. A failed re-read counts and changes nothing.
+  const markerRef = useRef<PortalMarker | null | undefined>(undefined);
+  const pollStop = useRef(false);
+  useEffect(() => {
+    if (markerRef.current === undefined) markerRef.current = takePortalMarker();
+    const marker = markerRef.current;
+    if (!marker) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let reads = 0;
+    const tick = async () => {
+      if (cancelled || pollStop.current) return;
+      reads += 1;
+      const answer = await refetchRef.current({ keepOnFailure: true });
+      if (cancelled || pollStop.current) return;
+      if (answer && differsFromMarker(answer, marker)) {
+        pollStop.current = true;
+        return;
+      }
+      if (reads >= PORTAL_REREADS) {
+        setStale(true);
+        return;
+      }
+      timer = setTimeout(tick, PORTAL_REREAD_MS);
+    };
+    timer = setTimeout(tick, PORTAL_REREAD_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, []);
+  // The page load's own answer may already show the change: no re-read then.
+  useEffect(() => {
+    const marker = markerRef.current;
+    if (marker && s && differsFromMarker(s, marker)) pollStop.current = true;
+  }, [s]);
+  // A return by the Back button can restore the page without a load.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) void refetchRef.current();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
+  const marker = markerRef.current ?? null;
+  const showCheckAgain = stale && s != null && marker != null && !differsFromMarker(s, marker);
+
+  // ── W29: the owner pays for Receipt Automation (trialing or paused) ────────
+  const wantsReceiptPlan =
+    s != null &&
+    owner &&
+    !deletion &&
+    !s.complimentary &&
+    refusal === null &&
+    (s.status === 'trialing' || (s.status === 'paused' && s.has_access === true));
+  useEffect(() => {
+    if (!wantsReceiptPlan) {
+      setHasReceiptPlan(false);
+      return;
+    }
+    let cancelled = false;
+    api
+      .get('/api/packages/user_package')
+      .then((res) => {
+        if (!cancelled) setHasReceiptPlan(res?.status === 200 && res.data?.has_subscription === true);
+      })
+      .catch(() => {
+        if (!cancelled) setHasReceiptPlan(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsReceiptPlan]);
+
+  // ── Actions ────────────────────────────────────────────────────────────────
+  const handleCheckout = async (plan: PlanDef) => {
+    if (!plan.priceId || !mayPress) return;
     setNotice(null);
     setBusyKey(plan.key);
     try {
       const out = await createCheckout(plan.priceId);
-      if (out.kind === 'already_active') {
-        setAlreadyActive(true);
+      if (out.kind === 'refused') {
+        // Read the status again and render that state; if the read fails,
+        // the 409's code decides (never "already active" from the 409 alone).
+        const again = await refetch({ keepOnFailure: true });
+        setRefusal(again ? null : { code: out.code });
       } else if (out.kind === 'not_configured') {
         setNotice({ kind: 'info', text: 'Billing is not configured yet — please contact support.' });
       } else if (out.kind === 'error') {
@@ -142,11 +322,12 @@ export const AdvancedPlans: FC = () => {
     }
   };
 
+  // The W26 block's button (today's behaviour: a 400 hides the block).
   const handlePortal = async () => {
     setManageError(null);
     setManaging(true);
     try {
-      const out = await openPortal();
+      const out = await openPortal(s);
       if (out.kind === 'never_subscribed') {
         setManageHidden(true);
       } else if (out.kind === 'error') {
@@ -157,24 +338,178 @@ export const AdvancedPlans: FC = () => {
     }
   };
 
-  const ManageBlock = () =>
-    manageHidden ? null : (
-      <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-6">
-        <h3 className="text-base font-semibold text-gray-900">Manage subscription</h3>
-        <p className="mt-1 text-sm text-gray-500">
-          Update your payment method, view invoices, or cancel from the billing portal.
-        </p>
-        {manageError && <p className="mt-3 text-sm text-red-600">{manageError}</p>}
-        <button
-          type="button"
-          disabled={managing}
-          onClick={handlePortal}
-          className="mt-4 inline-flex h-11 items-center justify-center rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-900 transition-colors hover:bg-gray-50 disabled:opacity-50"
-        >
-          {managing ? 'Opening…' : 'Open billing portal'}
-        </button>
+  // "Change plan", "Add a card and resume", "Update card": the plain portal
+  // (no deep link exists, AM-257 (1)).
+  const handleStatePortal = async () => {
+    setStateError(null);
+    setOpening(true);
+    try {
+      const out = await openPortal(s);
+      if (out.kind === 'error') setStateError(out.message);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  // ── What each card shows (trace 3.1) ──────────────────────────────────────
+  const cardViewOf = (plan: PlanDef): CardView => {
+    if (!s || refusal) return { action: null, current: false, waiting: null };
+    const live = LIVE_STATUSES.includes(s.status);
+    const knownPlan = s.plan != null && PLAN_KEYS.includes(s.plan);
+    const current = live && knownPlan && owner && s.plan === plan.key;
+    const waiting =
+      live &&
+      owner &&
+      !deletion &&
+      knownPlan &&
+      s.upgrade_pending &&
+      s.billed_plan === plan.key &&
+      s.billed_plan !== s.plan
+        ? SUB_TEXT.w16(planNameOf(s.plan) as string)
+        : null;
+    if (!mayPress) return { action: null, current, waiting };
+    if (s.status === 'none' && s.can_start_checkout && !s.had_trial) {
+      return {
+        action: { kind: 'checkout', label: 'Start Free Trial', below: '15-day free trial · cancel anytime' },
+        current,
+        waiting,
+      };
+    }
+    if (s.status === 'ended' && s.can_start_checkout) {
+      return { action: { kind: 'checkout', label: SUB_TEXT.subscribe, below: SUB_TEXT.w11 }, current, waiting };
+    }
+    if (live && !current) {
+      return { action: { kind: 'portal', label: SUB_TEXT.changePlan }, current, waiting };
+    }
+    return { action: null, current, waiting };
+  };
+
+  // ── The state lines above the cards ───────────────────────────────────────
+  const stateButton = (label: string) => (
+    <button
+      type="button"
+      disabled={opening}
+      onClick={handleStatePortal}
+      className="mt-3 inline-flex h-10 items-center justify-center rounded-lg bg-[var(--color-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:opacity-50"
+    >
+      {label}
+    </button>
+  );
+
+  const alertBox = (text: string, button: string) => (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <p>{text}</p>
+      {stateButton(button)}
+    </div>
+  );
+
+  const stateSection = () => {
+    if (!s) return null;
+    const lines: ReactElement[] = [];
+    const line = (key: string, text: string) => lines.push(<p key={key}>{text}</p>);
+    let alert: ReactElement | null = null;
+
+    if (refusal) {
+      if (refusal.code === 'account_deletion_pending') {
+        line('w24a', SUB_TEXT.w24Server);
+        line('w24b', SUB_TEXT.w24Where);
+      } else if (refusal.code != null && STOPPED_CODES.includes(refusal.code)) {
+        // The code names the state, but not whether the business has
+        // access: no state sentence and no button (AM-260).
+        return null;
+      } else {
+        line('w28', SUB_TEXT.w28);
+      }
+    } else if (!owner) {
+      line('w23', SUB_TEXT.w23);
+    } else if (deletion) {
+      line('w24a', SUB_TEXT.w24Server);
+      line('w24b', SUB_TEXT.w24Where);
+    } else if (s.complimentary) {
+      line('w22', SUB_TEXT.w22);
+    } else {
+      const endsLine = () => {
+        const end = s.cancel_at_period_end ? utcDateOf(s.current_period_end) : null;
+        if (end) line('w17', SUB_TEXT.w17(end));
+      };
+      switch (s.status) {
+        case 'trialing': {
+          const date = utcDateOf(s.trial?.ends_at);
+          line('w13', date ? SUB_TEXT.w13Date(date) : SUB_TEXT.w13NoDate);
+          line('w14', SUB_TEXT.w14);
+          endsLine();
+          if (hasReceiptPlan) line('w29', SUB_TEXT.w29);
+          break;
+        }
+        case 'active':
+          line('w15', SUB_TEXT.w15);
+          endsLine();
+          break;
+        case 'past_due':
+          alert = alertBox(SUB_TEXT.w7, SUB_TEXT.updateCard);
+          line('w15', SUB_TEXT.w15);
+          endsLine();
+          break;
+        case 'paused':
+        case 'unpaid':
+        case 'incomplete':
+          if (s.has_access === true) {
+            alert =
+              s.status === 'paused'
+                ? alertBox(SUB_TEXT.od1, SUB_TEXT.addCardResume)
+                : alertBox(SUB_TEXT.w5, SUB_TEXT.updateCard);
+            if (s.status === 'paused' && hasReceiptPlan) line('w29', SUB_TEXT.w29);
+          } else if (s.has_access === false) {
+            lines.push(<SwitchedOff key="w21" />);
+          }
+          // has_access absent: unknown — no state card.
+          break;
+        default:
+          // none, ended: the cards say it.
+          break;
+      }
+    }
+
+    if (!alert && lines.length === 0 && !stateError) return null;
+    return (
+      <div data-testid="plan-state" className="mb-6 space-y-3">
+        {alert}
+        {lines.length > 0 && (
+          <div className="space-y-1 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">
+            {lines}
+          </div>
+        )}
+        {stateError && <p className="text-sm text-red-600">{stateError}</p>}
       </div>
     );
+  };
+
+  // W26: only with a billing account, for the owner, with no deletion open,
+  // and never for a stopped business whose access is not known to be on.
+  const showManage =
+    s != null &&
+    mayPress &&
+    s.has_billing_account &&
+    !manageHidden &&
+    !(STOPPED_STATUSES.includes(s.status) && s.has_access !== true);
+
+  const ManageBlock = () => (
+    <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-6">
+      <h3 className="text-base font-semibold text-gray-900">Manage subscription</h3>
+      <p className="mt-1 text-sm text-gray-500">
+        Update your payment method, view invoices, or cancel from the billing portal.
+      </p>
+      {manageError && <p className="mt-3 text-sm text-red-600">{manageError}</p>}
+      <button
+        type="button"
+        disabled={managing}
+        onClick={handlePortal}
+        className="mt-4 inline-flex h-11 items-center justify-center rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-900 transition-colors hover:bg-gray-50 disabled:opacity-50"
+      >
+        {managing ? 'Opening…' : 'Open billing portal'}
+      </button>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -186,70 +521,87 @@ export const AdvancedPlans: FC = () => {
           </p>
         </div>
 
-        {alreadyActive ? (
-          <>
-            <div className="rounded-2xl border border-gray-200 bg-white p-6">
-              <h2 className="text-base font-semibold text-gray-900">You already have an active subscription</h2>
-              <p className="mt-1 text-sm text-gray-500">
-                Manage your plan, payment method, or cancellation from the billing portal below.
-              </p>
-            </div>
-            <div className="mt-2">{ManageBlock()}</div>
-          </>
-        ) : (
-          <>
-            {notice && (
-              <div
-                className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
-                  notice.kind === 'error'
-                    ? 'border-red-200 bg-red-50 text-red-700'
-                    : 'border-gray-200 bg-white text-gray-700'
-                }`}
-              >
-                {notice.text}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-              {T2_PLANS.map((plan) => (
-                <PlanCard
-                  key={plan.key}
-                  plan={plan}
-                  busy={busyKey === plan.key}
-                  onSubscribe={handleSubscribe}
-                />
-              ))}
-            </div>
-
-            {ManageBlock()}
-
-            {/* Feature comparison */}
-            <div className="mt-12 overflow-x-auto rounded-2xl border border-gray-200 bg-white">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-left text-gray-500">
-                    <th className="px-5 py-3 font-medium">What you get</th>
-                    <th className="px-5 py-3 font-medium">Receipt Automation</th>
-                    <th className="px-5 py-3 font-medium text-gray-900">Bookkeeping Service</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {COMPARISON.map(([label, a, b]) => (
-                    <tr key={label} className="border-b border-gray-100 last:border-0">
-                      <td className="px-5 py-3 text-gray-700">{label}</td>
-                      <td className="px-5 py-3 text-gray-500">{a}</td>
-                      <td className="px-5 py-3 font-medium text-gray-900">{b}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <p className="mt-6 text-center text-xs text-gray-400">
-              Questions? <Link to="/support" className="font-medium text-[var(--color-primary)] hover:underline">Contact support</Link>
-            </p>
-          </>
+        {phase === 'unknown' && (
+          <div data-testid="plan-unknown" className="mb-6 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">
+            <p>{SUB_TEXT.w25}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="mt-3 inline-flex h-10 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-900 transition-colors hover:bg-gray-50"
+            >
+              {SUB_TEXT.tryAgain}
+            </button>
+          </div>
         )}
+
+        {stateSection()}
+
+        {showCheckAgain && (
+          <div data-testid="plan-check-again" className="mb-6 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700">
+            <p>{SUB_TEXT.w27}</p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="mt-3 inline-flex h-10 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-900 transition-colors hover:bg-gray-50"
+            >
+              {SUB_TEXT.checkAgain}
+            </button>
+          </div>
+        )}
+
+        {notice && (
+          <div
+            className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
+              notice.kind === 'error'
+                ? 'border-red-200 bg-red-50 text-red-700'
+                : 'border-gray-200 bg-white text-gray-700'
+            }`}
+          >
+            {notice.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {T2_PLANS.map((plan) => (
+            <PlanCard
+              key={plan.key}
+              plan={plan}
+              view={cardViewOf(plan)}
+              busy={busyKey === plan.key}
+              portalBusy={opening}
+              onCheckout={handleCheckout}
+              onPortal={handleStatePortal}
+            />
+          ))}
+        </div>
+
+        {showManage && ManageBlock()}
+
+        {/* Feature comparison */}
+        <div className="mt-12 overflow-x-auto rounded-2xl border border-gray-200 bg-white">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 text-left text-gray-500">
+                <th className="px-5 py-3 font-medium">What you get</th>
+                <th className="px-5 py-3 font-medium">Receipt Automation</th>
+                <th className="px-5 py-3 font-medium text-gray-900">Bookkeeping Service</th>
+              </tr>
+            </thead>
+            <tbody>
+              {COMPARISON.map(([label, a, b]) => (
+                <tr key={label} className="border-b border-gray-100 last:border-0">
+                  <td className="px-5 py-3 text-gray-700">{label}</td>
+                  <td className="px-5 py-3 text-gray-500">{a}</td>
+                  <td className="px-5 py-3 font-medium text-gray-900">{b}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <p className="mt-6 text-center text-xs text-gray-400">
+          Questions? <Link to="/support" className="font-medium text-[var(--color-primary)] hover:underline">Contact support</Link>
+        </p>
       </div>
     </div>
   );

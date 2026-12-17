@@ -16,10 +16,26 @@
 // quota and each extract is charged against the per-org daily extraction
 // throttle, so a burst would both over-spend and trip the throttle. One file
 // at a time, awaited end-to-end.
+//
+// S98 G15 B6b (trace 6.3; texts W30–W33): from the shared subscription status,
+// a paused business with access, or an unpaid or incomplete one, sees a card
+// instead of the drop zone: OD-1's sentence or the payment sentence, with the
+// portal button for the owner only. While the status loads, or when it cannot
+// be read, the drop zone shows exactly as before (the server decides every
+// upload). The race: a 400 not_enough_documents, or a 403 from extract/ after
+// a 201, reads the status again; if the plan has now stopped, the card swaps
+// in and that file's line says it was kept; otherwise today's words stay.
+// Nothing about counts (G18): no number, no meter; the 429 words unchanged.
 import { type FC, type DragEvent, type ChangeEvent, useRef, useState } from 'react';
 import api from '@/utils/api';
 import { fileSha256 } from '@/utils/fileSha256';
 import { precheckDocument } from '@/hooks/useDocumentList';
+import { useTier2Billing } from '@/hooks/useTier2Billing';
+import {
+  isStoppedWithCard,
+  SUB_TEXT,
+  useSubscriptionStatus,
+} from '@/hooks/useSubscriptionStatus';
 
 // Same accept list as the Tier 1 live input.
 const ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf,image/heic,image/heif,.heic,.heif';
@@ -75,6 +91,10 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cards, setCards] = useState<FileCard[]>([]);
+  const { phase, data, refetch } = useSubscriptionStatus();
+  const { openPortal } = useTier2Billing();
+  const [opening, setOpening] = useState(false);
+  const [portalError, setPortalError] = useState<string | null>(null);
 
   const cardId = useRef(0);
   // Once the daily extraction limit is hit, suppress ALL further extract calls
@@ -116,7 +136,8 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
 
   // POST the Tier 2 extract trigger (empty body). One automatic retry on any
   // non-2xx that isn't a throttle. 429 → session-wide suppression.
-  const runExtract = async (documentId: number): Promise<'ok' | 'throttled' | 'failed'> => {
+  // 'refused': the last answer was a 403 (the plan stopped, or not the owner).
+  const runExtract = async (documentId: number): Promise<'ok' | 'throttled' | 'failed' | 'refused'> => {
     if (throttledRef.current) return 'throttled';
     const url = `/api/accounting/documents/${documentId}/extract/`;
 
@@ -128,7 +149,15 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     res = await post(url, {});
     if (res?.status === 429) { throttledRef.current = true; return 'throttled'; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
+    if (res?.status === 403) return 'refused';
     return 'failed';
+  };
+
+  // The race (trace 6.3): read the status again; true when the plan has now
+  // stopped (the card then swaps in through the shared status).
+  const stoppedNow = async (): Promise<boolean> => {
+    const answer = await refetch({ keepOnFailure: true });
+    return isStoppedWithCard(answer);
   };
 
   const processOne = async (file: File) => {
@@ -166,6 +195,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
 
     const res = await post('/api/documents/upload', { image: b64, type: file.type, name: file.name });
     const errMsg = uploadErrorMessage(res);
+    if (errMsg === MSG.errDocs && (await stoppedNow())) { updateCard(id, SUB_TEXT.w33, 'warn'); return; }
     if (errMsg) { updateCard(id, errMsg, 'error'); return; }
 
     // 201 (incl. "uploaded with extraction failure") — the document row exists.
@@ -179,6 +209,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     const verdict = await runExtract(documentId);
     if (verdict === 'ok') updateCard(id, MSG.uploaded, 'ok');
     else if (verdict === 'throttled') updateCard(id, MSG.throttled, 'warn');
+    else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, SUB_TEXT.w33, 'warn');
     else updateCard(id, MSG.delayed, 'warn'); // upload is never rolled back on extract failure
 
     onUploaded?.();
@@ -213,8 +244,51 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     duplicate: 'text-amber-700',
   };
 
+  // The card instead of the drop zone: only from a ready answer.
+  const stopped = phase === 'ready' && isStoppedWithCard(data) ? data : null;
+  const stoppedOwner = stopped?.can_manage === true;
+  const stoppedText = !stopped
+    ? null
+    : stopped.status === 'paused'
+      ? (stoppedOwner ? SUB_TEXT.od1 : SUB_TEXT.w4)
+      : (stoppedOwner ? SUB_TEXT.w5 : SUB_TEXT.w6);
+  const stoppedButton =
+    stopped && stoppedOwner && stopped.deletion_scheduled_for == null
+      ? (stopped.status === 'paused' ? SUB_TEXT.addCardResume : SUB_TEXT.updateCard)
+      : null;
+
+  const pressPortal = async () => {
+    setPortalError(null);
+    setOpening(true);
+    try {
+      const out = await openPortal(stopped);
+      if (out.kind === 'error') setPortalError(out.message);
+    } finally {
+      setOpening(false);
+    }
+  };
+
   return (
     <div>
+      {stopped ? (
+        <div
+          data-testid="upload-stopped-card"
+          className="flex flex-col items-center justify-center rounded-2xl border border-amber-200 bg-amber-50 px-8 py-10 text-center text-sm text-amber-800"
+        >
+          <p>{stoppedText}</p>
+          {portalError && <p className="mt-2 text-red-700">{portalError}</p>}
+          {stoppedButton && (
+            <button
+              type="button"
+              disabled={opening}
+              onClick={pressPortal}
+              className="mt-4 inline-flex h-10 items-center justify-center rounded-lg bg-[var(--color-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:opacity-50"
+            >
+              {stoppedButton}
+            </button>
+          )}
+        </div>
+      ) : (
       <div
         onClick={() => !busy && inputRef.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
@@ -247,6 +321,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
           </>
         )}
       </div>
+      )}
 
       {/* Per-file cards — nothing disappears silently (D-14A3-7). */}
       {cards.length > 0 && (

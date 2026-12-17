@@ -59,16 +59,16 @@ const FAQ_DATA: FaqCategory[] = [
       {
         question: 'Can I upgrade or downgrade my plan?',
         answer:
-          'Yes. Receipt Automation plans are changed on the Subscription page; a new plan\'s document allowance starts at your next billing date. Bookkeeping Service plans are changed in the billing portal.',
+          'Yes. Receipt Automation plans are changed on the Subscription page; a new plan\'s document allowance starts at your next billing date. Bookkeeping Service plans are changed in the billing portal: a larger plan starts as soon as its payment goes through, a smaller one at your next billing date, or when your free trial ends.',
       },
       {
         question: 'Do you offer refunds?',
         answer:
-          'We handle refund requests on a case-by-case basis. If you have an issue with a charge, contact us at support@ai-bookkeeping.ai and we will work with you to make it right.',
+          'No. Payments are not refunded for unused parts of a billing period, as our Terms of Service say. If you think a charge is wrong, contact us at support@ai-bookkeeping.ai.',
       },
       {
         question: 'Are prices in Canadian dollars?',
-        answer: 'Yes. All prices are in CAD or USD and exclude taxes.',
+        answer: 'Customers in Canada pay in Canadian dollars (CAD) and customers in the United States in US dollars (USD). Prices exclude taxes.',
       },
     ],
   },
@@ -155,7 +155,7 @@ const FAQ_DATA: FaqCategory[] = [
       {
         question: 'How do I cancel my subscription?',
         answer:
-          'Go to Subscription in your account and click "Cancel Plan". Your access continues until the end of your current billing period. There are no cancellation fees.',
+          'Receipt Automation: go to Settings → Subscription → Manage billing. Bookkeeping Service: open its plans page (Settings → Manage subscription) and choose Open billing portal. Your access continues until the end of your current billing period, or of your free trial. There are no cancellation fees.',
       },
       {
         question: 'How do I contact support?',
