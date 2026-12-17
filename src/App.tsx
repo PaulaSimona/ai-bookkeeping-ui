@@ -57,6 +57,7 @@ import { AdvancedPlansSuccess } from '@/pages/accounting/AdvancedPlansSuccess';
 import { Onboarding } from '@/pages/accounting/Onboarding';
 import { OnboardingGate } from '@/components/accounting/OnboardingGate';
 import { SubscriptionBanner } from '@/components/accounting/SubscriptionBanner';
+import { SubscriptionRouteRedirect } from '@/components/accounting/SubscriptionRouteRedirect';
 import { FAQ } from '@/views/faq';
 import { NotFound } from '@/views/not-found';
 // Internal staff console (§15) — own shell + System B guards
@@ -215,7 +216,10 @@ const App: FC = () => {
         <Route path="/plaid/oauth-callback" element={<PlaidOauthCallback />} />
         <Route path="/support"              element={<Support />} />
         <Route path="/feedback"             element={<Feedback />} />
-        <Route path="/subscription"         element={<Subscription />} />
+        {/* S98 G15 B6d (Paula's exception, AM-256 (1)): the owner of a business
+            with Bookkeeping Service access goes to its plans page; everyone
+            else sees Receipt Automation's page as today. */}
+        <Route path="/subscription"         element={<SubscriptionRouteRedirect><Subscription /></SubscriptionRouteRedirect>} />
         <Route path="/subscription/success" element={<SubscriptionSuccess />} />
         {/* S45 §21 Chain C — Bookkeeping Service plans + checkout-success poll.
             Ungated (no RequireTier2): the plans page must render for a
