@@ -135,8 +135,9 @@ describe('DENY 3: a paused, unpaid or incomplete business is never offered a tri
     expect(text()).not.toContain('15-day free trial');
   });
 
+  // AM-266 (4): a coded 409 with a failed re-read shows W28 (was: no sentence).
   it.each(['subscription_paused', 'subscription_unpaid', 'subscription_incomplete'])(
-    'after a 409 %s whose re-read fails: no checkout button, no "already active", no W28',
+    'after a 409 %s whose re-read fails: W28, no button, no "already active"',
     async (code) => {
       const user = userEvent.setup();
       let n = 0;
@@ -148,8 +149,9 @@ describe('DENY 3: a paused, unpaid or incomplete business is never offered a tri
       await waitFor(() => expect(screen.queryByText('Start Free Trial')).not.toBeInTheDocument());
       expect(text()).not.toContain(SUB_TEXT.subscribe);
       expect(text()).not.toContain('You already have an active subscription');
-      expect(text()).not.toContain(SUB_TEXT.w28);
+      expect(screen.getByText(SUB_TEXT.w28)).toBeInTheDocument();
       expect(screen.queryAllByRole('button')).toHaveLength(0);
+      for (const w of [...PAYMENT_WORDS, SUB_TEXT.w21]) expect(text()).not.toContain(w);
     },
   );
 });

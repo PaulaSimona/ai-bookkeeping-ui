@@ -121,7 +121,6 @@ export const PORTAL_REREAD_MS = 3000;
 
 const LIVE_STATUSES = ['trialing', 'active', 'past_due'];
 const STOPPED_STATUSES = ['paused', 'unpaid', 'incomplete'];
-const STOPPED_CODES = ['subscription_paused', 'subscription_unpaid', 'subscription_incomplete'];
 const PLAN_KEYS = T2_PLANS.map((p) => p.key);
 const planNameOf = (key: string | null): string | null =>
   T2_PLANS.find((p) => p.key === key)?.name ?? null;
@@ -413,11 +412,9 @@ export const AdvancedPlans: FC = () => {
       if (refusal.code === 'account_deletion_pending') {
         line('w24a', SUB_TEXT.w24Server);
         line('w24b', SUB_TEXT.w24Where);
-      } else if (refusal.code != null && STOPPED_CODES.includes(refusal.code)) {
-        // The code names the state, but not whether the business has
-        // access: no state sentence and no button (AM-260).
-        return null;
       } else {
+        // No code, or a stopped plan's code (paused / unpaid / incomplete):
+        // W28 claims nothing about access (AM-266 (4)); no button.
         line('w28', SUB_TEXT.w28);
       }
     } else if (!owner) {

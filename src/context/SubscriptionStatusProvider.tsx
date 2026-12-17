@@ -6,8 +6,10 @@
 // when a component asks, so a Receipt Automation user who never opens one of
 // those screens makes no request. One read per page load and per business;
 // read again when the active business changes and on refetch(). The answer is
-// held with the business it was read for, so one business's answer is never
-// shown as another's. The X-Org-Id header is attached by the api interceptor.
+// held with the user AND the business it was read for, so one business's
+// answer is never shown as another's, nor one user's to the next user who
+// signs in in the same tab (AM-266 (6)); it is dropped on sign-out. The
+// X-Org-Id header is attached by the api interceptor.
 //
 // refetch() is called by the readers: after a checkout 409, after an upload's
 // 400 not_enough_documents or an extract 403, on the portal return. The
@@ -25,6 +27,7 @@ import {
 import { useSelector } from 'react-redux';
 import { type RootState } from '@/store/store';
 import { useOrgContext } from '@/context/OrgContext';
+import { userKeyOf } from '@/utils/activeOrg';
 import api from '@/utils/api';
 import {
   parseSubscriptionStatus,
@@ -48,9 +51,11 @@ export const SubscriptionStatusProvider: FC<{ children: ReactNode }> = ({ childr
   const { user, inProgress } = useSelector((s: RootState) => s.auth);
   const { activeOrgId } = useOrgContext();
 
-  // The business to read for: the active one (the server resolves the
-  // caller's own membership when there is none). Null while signed out.
-  const baseKey = user ? `org:${activeOrgId ?? ''}` : null;
+  // Who reads, for which business: the signed-in user and the active
+  // business (the server resolves the caller's own membership when there is
+  // none). Null while signed out.
+  const userId = user?.user?.id ?? user?.id ?? '';
+  const baseKey = user ? `user:${userKeyOf(user) ?? ''}#${userId}|org:${activeOrgId ?? ''}` : null;
   const keyRef = useRef(baseKey);
   keyRef.current = baseKey;
 
@@ -58,6 +63,10 @@ export const SubscriptionStatusProvider: FC<{ children: ReactNode }> = ({ childr
   const ask = useCallback(() => setAsked(true), []);
 
   const [held, setHeld] = useState<Held | null>(null);
+  // Signed out: nothing is kept for the next user.
+  useEffect(() => {
+    if (!user) setHeld(null);
+  }, [user]);
   const seq = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {

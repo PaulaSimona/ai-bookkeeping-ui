@@ -176,3 +176,31 @@ describe('the words, per state and role (W1–W8)', () => {
     expect(post.mock.calls[0]).toEqual([PORTAL_URL]);
   });
 });
+
+// AM-266 (2), (3): W5/W6 need has_access === true, as OD-1 does; a
+// complimentary business with an old stopped row gets nothing.
+describe('AM-266: access and complimentary in the banner', () => {
+  it.each([
+    ['unpaid', false],
+    ['unpaid', undefined],
+    ['incomplete', false],
+    ['incomplete', undefined],
+  ])('DENY: %s with has_access %s: no banner for the owner or the accountant', async (status, access) => {
+    for (const owner of [true, false]) {
+      get.mockReset();
+      const base = { ...STATE[status], can_manage: owner };
+      serveGet(get, { [STATUS_URL]: ok(access === undefined ? without(base, 'has_access') : { ...base, has_access: access }) });
+      const { unmount } = renderWithStatus(page, { path: '/accounting/dashboard' });
+      await waitFor(() => expect(statusCalls(get)).toBe(1));
+      await act(async () => {});
+      expect(banner()).not.toBeInTheDocument();
+      expect(screen.queryAllByRole('button')).toHaveLength(0);
+      unmount();
+    }
+  });
+
+  it.each(['paused', 'unpaid', 'incomplete'])('DENY: complimentary with an old %s row: no banner', async (status) => {
+    await renderBanner(ok({ ...STATE[status], complimentary: true }));
+    expect(banner()).not.toBeInTheDocument();
+  });
+});

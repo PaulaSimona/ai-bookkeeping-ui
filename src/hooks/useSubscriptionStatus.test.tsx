@@ -33,13 +33,16 @@ describe('parseSubscriptionStatus: only a known status is an answer', () => {
     expect(parseSubscriptionStatus(without(body(), 'has_access'))).not.toHaveProperty('has_access');
     expect(parseSubscriptionStatus(body({ has_access: 'true' }))).not.toHaveProperty('has_access');
   });
-  it('isStoppedWithCard: paused only with has_access true; unpaid and incomplete always', () => {
+  // AM-266 (2), (3): every stopped status needs has_access === true and no
+  // complimentary grant (was: unpaid and incomplete whatever has_access said).
+  it('isStoppedWithCard: paused, unpaid, incomplete only with has_access true and not complimentary', () => {
     const p = (b: Record<string, unknown>) => isStoppedWithCard(parseSubscriptionStatus(b));
-    expect(p(STATE.paused)).toBe(true);
-    expect(p({ ...STATE.paused, has_access: false })).toBe(false);
-    expect(p(without(STATE.paused, 'has_access'))).toBe(false);
-    expect(p(STATE.unpaid)).toBe(true);
-    expect(p(STATE.incomplete)).toBe(true);
+    for (const s of ['paused', 'unpaid', 'incomplete']) {
+      expect(p(STATE[s])).toBe(true);
+      expect(p({ ...STATE[s], has_access: false })).toBe(false);
+      expect(p(without(STATE[s], 'has_access'))).toBe(false);
+      expect(p({ ...STATE[s], complimentary: true })).toBe(false);
+    }
     for (const s of ['none', 'trialing', 'active', 'past_due', 'ended']) expect(p(STATE[s])).toBe(false);
   });
 });

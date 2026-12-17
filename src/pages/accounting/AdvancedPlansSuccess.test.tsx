@@ -72,3 +72,37 @@ describe('at the timeout the status is read (W35)', () => {
     expect(document.body.textContent).not.toContain(SUB_TEXT.w35);
   });
 });
+
+// AM-266 (7): the timeout's status read is raced against 10 s.
+describe('a hung status read at the timeout', () => {
+  it('DENY: never stuck on "Activating…": today\'s timeout words and buttons 10 s after the timeout', async () => {
+    let calls = 0;
+    get.mockImplementation((url: string) => {
+      if (url === STATUS_URL) {
+        calls += 1;
+        // The mount read answers; the timeout's read never does.
+        return calls === 1 ? Promise.resolve(ok(STATE.none)) : new Promise(() => {});
+      }
+      return Promise.resolve(ME);
+    });
+    renderWithStatus(<AdvancedPlansSuccess />, { hasTier2: false });
+    await advance(60_000);
+    expect(calls).toBe(2);
+    await advance(9_999);
+    expect(screen.queryByText(TODAY_TIMEOUT)).not.toBeInTheDocument();
+    await advance(1);
+    expect(screen.getByText(TODAY_TIMEOUT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to plans' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain(SUB_TEXT.w35);
+  });
+
+  it('no timer is left after unmount during the race', async () => {
+    get.mockImplementation((url: string) =>
+      url === STATUS_URL ? new Promise(() => {}) : Promise.resolve(ME));
+    const { unmount } = renderWithStatus(<AdvancedPlansSuccess />, { hasTier2: false });
+    await advance(60_000);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

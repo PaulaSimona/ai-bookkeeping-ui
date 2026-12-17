@@ -182,14 +182,15 @@ export const SUB_TEXT = {
   goToPlans: 'Go to plans',
 } as const;
 
-// Paused, unpaid or incomplete: the service is stopped for this business.
-// Paused counts only when the business has access (has_access === true); an
-// absent has_access is unknown (AM-260).
+// Paused, unpaid or incomplete: the service is stopped for this business and
+// a card would restart it. Only when the business has access (has_access ===
+// true; false = switched off by staff, absent = unknown: AM-260, AM-266 (3))
+// and is not complimentary (access given by staff, no plan to pay: AM-266 (2)).
 export const isStoppedWithCard = (s: SubscriptionStatus | null): boolean =>
   s != null &&
-  ((s.status === 'paused' && s.has_access === true) ||
-    s.status === 'unpaid' ||
-    s.status === 'incomplete');
+  s.has_access === true &&
+  !s.complimentary &&
+  (s.status === 'paused' || s.status === 'unpaid' || s.status === 'incomplete');
 
 export const SubscriptionStatusContext = createContext<SubscriptionStatusValue>({
   phase: 'unknown',

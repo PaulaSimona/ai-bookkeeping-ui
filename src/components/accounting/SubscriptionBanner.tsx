@@ -51,6 +51,7 @@ export const bannerContentOf = (s: SubscriptionStatus): BannerContent | null => 
         : { text: SUB_TEXT.w4, button: null };
     case 'unpaid':
     case 'incomplete':
+      if (s.has_access !== true) return null; // as paused (AM-266 (3))
       return owner
         ? { text: SUB_TEXT.w5, button: mayPress ? SUB_TEXT.updateCard : null }
         : { text: SUB_TEXT.w6, button: null };

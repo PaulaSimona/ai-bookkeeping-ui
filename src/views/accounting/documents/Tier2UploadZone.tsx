@@ -24,7 +24,8 @@
 // be read, the drop zone shows exactly as before (the server decides every
 // upload). The race: a 400 not_enough_documents, or a 403 from extract/ after
 // a 201, reads the status again; if the plan has now stopped, the card swaps
-// in and that file's line says it was kept; otherwise today's words stay.
+// in. Only the 403 path's file was stored, so only its line says it was kept
+// (W33); the refused 400 keeps today's words (AM-266 (1)).
 // Nothing about counts (G18): no number, no meter; the 429 words unchanged.
 import { type FC, type DragEvent, type ChangeEvent, useRef, useState } from 'react';
 import api from '@/utils/api';
@@ -195,7 +196,9 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
 
     const res = await post('/api/documents/upload', { image: b64, type: file.type, name: file.name });
     const errMsg = uploadErrorMessage(res);
-    if (errMsg === MSG.errDocs && (await stoppedNow())) { updateCard(id, SUB_TEXT.w33, 'warn'); return; }
+    // A refused upload stores nothing: re-read (the card may swap in), but its
+    // line keeps today's words.
+    if (errMsg === MSG.errDocs) await stoppedNow();
     if (errMsg) { updateCard(id, errMsg, 'error'); return; }
 
     // 201 (incl. "uploaded with extraction failure") — the document row exists.

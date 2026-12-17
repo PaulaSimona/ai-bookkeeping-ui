@@ -23,6 +23,9 @@ import { SUB_TEXT, useSubscriptionStatus } from '@/hooks/useSubscriptionStatus';
 
 const INTERVAL_MS = 2000;
 const MAX_ATTEMPTS = 30;
+// The timeout's status read gets at most this long (AM-266 (7)); then today's
+// timeout words and buttons.
+export const TIMEOUT_READ_MS = 10_000;
 
 export const AdvancedPlansSuccess: FC = () => {
   const navigate = useNavigate();
@@ -62,6 +65,7 @@ export const AdvancedPlansSuccess: FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    let raceTimer: ReturnType<typeof setTimeout> | undefined;
     const id = setInterval(async () => {
       if (finished.current) return;
       attempts.current += 1;
@@ -76,8 +80,14 @@ export const AdvancedPlansSuccess: FC = () => {
         finished.current = true;
         clearInterval(id);
         // Read the status at the timeout: only a ready "incomplete" changes
-        // the words.
-        const answer = await refetchRef.current();
+        // the words. A read that hangs is given up after TIMEOUT_READ_MS.
+        const answer = await Promise.race([
+          refetchRef.current(),
+          new Promise<null>((resolve) => {
+            raceTimer = setTimeout(() => resolve(null), TIMEOUT_READ_MS);
+          }),
+        ]);
+        clearTimeout(raceTimer);
         if (cancelled) return;
         setPhase(answer?.status === 'incomplete' ? 'payment_failed' : 'timeout');
       }
@@ -85,6 +95,7 @@ export const AdvancedPlansSuccess: FC = () => {
     return () => {
       cancelled = true;
       clearInterval(id);
+      clearTimeout(raceTimer);
     };
   }, [checkOnce, navigate]);
 

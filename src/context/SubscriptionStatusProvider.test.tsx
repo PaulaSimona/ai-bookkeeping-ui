@@ -23,6 +23,7 @@ import {
   STATUS_URL,
   statusCalls,
 } from '@/test/subscriptionFixtures';
+import { setUser } from '@/store/features/authSlice';
 import { SubscriptionStatusProvider } from './SubscriptionStatusProvider';
 
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
@@ -190,5 +191,119 @@ describe('the trial\'s end on the browser\'s clock (R1)', () => {
     await waitFor(() => expect(statusCalls(get)).toBe(2));
     await act(async () => {});
     expect(statusCalls(get)).toBe(2);
+  });
+});
+
+// AM-266 (6): the answer is held per user and business, and dropped on
+// sign-out — the next user in the same tab never sees it.
+describe('sign-out and sign-in in one tab', () => {
+  it('DENY: an owner (past_due) signs out, an accountant of the same business signs in: no owner banner, no "Update card", at any moment', async () => {
+    let accountantAnswer: (v: unknown) => void = () => {};
+    get.mockImplementationOnce(() => Promise.resolve(ok(STATE.past_due)));
+    get.mockImplementationOnce(() => new Promise((r) => { accountantAnswer = r; }));
+    const store = makeSessionStore({ role: 'owner' });
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/accounting/dashboard']}>
+          <OrgProvider>
+            <SubscriptionStatusProvider>
+              <SubscriptionBanner>
+                <p>the page</p>
+              </SubscriptionBanner>
+            </SubscriptionStatusProvider>
+          </OrgProvider>
+        </MemoryRouter>
+      </Provider>,
+    );
+    expect(await screen.findByText(SUB_TEXT.w7)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SUB_TEXT.updateCard })).toBeInTheDocument();
+
+    // From here on, record every DOM state.
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => seen.push(document.body.innerHTML));
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    await act(async () => {
+      store.dispatch(setUser(null));
+    });
+    seen.push(document.body.innerHTML);
+    await act(async () => {
+      store.dispatch(
+        setUser({
+          user: {
+            email: 'accountant@example.test',
+            first_name: 'Ada',
+            has_tier2: true,
+            memberships: [{ org_id: 'org-1', org_name: 'Business org-1', role: 'accountant' }],
+          },
+        }),
+      );
+    });
+    seen.push(document.body.innerHTML);
+    expect(statusCalls(get)).toBe(2);
+    await act(async () => accountantAnswer(ok({ ...STATE.past_due, can_manage: false })));
+    seen.push(document.body.innerHTML);
+    observer.disconnect();
+
+    expect(seen.length).toBeGreaterThan(2);
+    for (const html of seen) {
+      expect(html).not.toContain(SUB_TEXT.w7);
+      expect(html).not.toContain(SUB_TEXT.updateCard);
+    }
+    // past_due for an accountant: nothing (W8).
+    expect(screen.queryByTestId('subscription-banner')).not.toBeInTheDocument();
+  });
+
+  const mountBanner = (store: ReturnType<typeof makeSessionStore>) =>
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/accounting/dashboard']}>
+          <OrgProvider>
+            <SubscriptionStatusProvider>
+              <SubscriptionBanner>
+                <p>the page</p>
+              </SubscriptionBanner>
+            </SubscriptionStatusProvider>
+          </OrgProvider>
+        </MemoryRouter>
+      </Provider>,
+    );
+
+  it('DENY: another user replaces the session with no sign-out in between: the first user\'s answer is not shown', async () => {
+    get.mockImplementationOnce(() => Promise.resolve(ok(STATE.past_due)));
+    get.mockImplementationOnce(() => new Promise(() => {}));
+    const store = makeSessionStore({ role: 'owner' });
+    mountBanner(store);
+    expect(await screen.findByText(SUB_TEXT.w7)).toBeInTheDocument();
+    await act(async () => {
+      store.dispatch(
+        setUser({
+          user: {
+            email: 'accountant@example.test',
+            has_tier2: true,
+            memberships: [{ org_id: 'org-1', org_name: 'Business org-1', role: 'accountant' }],
+          },
+        }),
+      );
+    });
+    expect(document.body.textContent).not.toContain(SUB_TEXT.w7);
+    expect(screen.queryByRole('button', { name: SUB_TEXT.updateCard })).not.toBeInTheDocument();
+  });
+
+  it('DENY: the same owner signs out and in again: the old answer was dropped, nothing shows until the new read', async () => {
+    get.mockImplementationOnce(() => Promise.resolve(ok(STATE.past_due)));
+    get.mockImplementationOnce(() => new Promise(() => {}));
+    const store = makeSessionStore({ role: 'owner' });
+    mountBanner(store);
+    expect(await screen.findByText(SUB_TEXT.w7)).toBeInTheDocument();
+    await act(async () => {
+      store.dispatch(setUser(null));
+    });
+    const owner = makeSessionStore({ role: 'owner' }).getState().auth.user;
+    await act(async () => {
+      store.dispatch(setUser(owner));
+    });
+    expect(statusCalls(get)).toBe(2);
+    expect(document.body.textContent).not.toContain(SUB_TEXT.w7);
   });
 });

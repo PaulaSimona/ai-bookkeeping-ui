@@ -172,11 +172,16 @@ describe('the race: the plan stops while the page is open (W33)', () => {
   const CREATED = { status: 201, data: { document_id: 41 } };
   const FORBIDDEN = { status: 403, data: { detail: 'x' } };
 
-  it('400 not_enough_documents, re-read paused: the card swaps in, the line says kept', async () => {
-    await race(REFUSED_400, undefined, ok(STATE.paused));
-    expect(await screen.findByText('Kept. It will be processed once your plan is running.')).toBeInTheDocument();
-    expect(card()).toHaveTextContent(SUB_TEXT.od1);
-    expect(screen.queryByText('Document limit reached for your plan')).not.toBeInTheDocument();
+  // AM-266 (1): a refused upload stores nothing — never "Kept" on its line
+  // (was: W33 on this line).
+  it.each([
+    ['paused', STATE.paused],
+    ['unpaid', STATE.unpaid],
+  ])('DENY: 400 not_enough_documents, re-read %s: the card swaps in, the line keeps today\'s words, no W33', async (_s, b) => {
+    await race(REFUSED_400, undefined, ok(b));
+    expect(await screen.findByText('Document limit reached for your plan')).toBeInTheDocument();
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    expect(screen.queryByText(SUB_TEXT.w33)).not.toBeInTheDocument();
     expect(statusCalls(get)).toBe(2);
   });
 
@@ -216,5 +221,79 @@ describe('the race: the plan stops while the page is open (W33)', () => {
     await race(CREATED, { status: 429, data: {} }, ok(STATE.paused));
     expect(await screen.findByText('Uploaded — daily processing limit reached, resumes tomorrow')).toBeInTheDocument();
     expect(statusCalls(get)).toBe(1);
+  });
+});
+
+// AM-266 (1)–(3): W33 only for a stored file of a business with access and no
+// complimentary grant; a complimentary or switched-off business keeps its zone.
+describe('AM-266: who gets the card and the "Kept" line', () => {
+  const CREATED = { status: 201, data: { document_id: 41 } };
+  const FORBIDDEN = { status: 403, data: { detail: 'x' } };
+  const raceAfter = async (reread: unknown) => {
+    const user = userEvent.setup();
+    let n = 0;
+    serveGet(get, { [STATUS_URL]: () => (++n === 1 ? ok(STATE.trialing) : reread) });
+    servePost({ [UPLOAD_URL]: CREATED, [EXTRACT_URL]: FORBIDDEN });
+    renderWithStatus(<Tier2UploadZone />);
+    await waitFor(() => expect(statusCalls(get)).toBe(1));
+    await upload(user);
+  };
+
+  it.each([
+    ['paused, has_access false', { ...STATE.paused, has_access: false }],
+    ['paused, has_access absent', without(STATE.paused, 'has_access')],
+    ['unpaid, has_access false', { ...STATE.unpaid, has_access: false }],
+    ['incomplete, has_access absent', without(STATE.incomplete, 'has_access')],
+    ['paused, complimentary', { ...STATE.paused, complimentary: true }],
+    ['unpaid, complimentary', { ...STATE.unpaid, complimentary: true }],
+  ])('DENY: 201 then extract 403, re-read %s: today\'s "processing delayed", no W33, no card', async (_l, b) => {
+    await raceAfter(ok(b));
+    expect(await screen.findByText('Uploaded — processing delayed')).toBeInTheDocument();
+    expect(screen.queryByText(SUB_TEXT.w33)).not.toBeInTheDocument();
+    expect(card()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['paused', STATE.paused],
+    ['incomplete', STATE.incomplete],
+  ])('201 then extract 403, re-read %s with access: W33 and the card', async (_l, b) => {
+    await raceAfter(ok(b));
+    expect(await screen.findByText(SUB_TEXT.w33)).toBeInTheDocument();
+    expect(card()).toBeInTheDocument();
+  });
+
+  it.each([
+    ['paused', { ...STATE.paused, complimentary: true }],
+    ['unpaid', { ...STATE.unpaid, complimentary: true }],
+    ['incomplete', { ...STATE.incomplete, complimentary: true }],
+  ])('DENY: complimentary with an old %s row: the drop zone, no card, no button', async (_l, b) => {
+    await renderZone(ok(b));
+    expect(screen.getByText(DROP_ZONE)).toBeInTheDocument();
+    expect(card()).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain(SUB_TEXT.od1);
+    expect(document.body.textContent).not.toContain(SUB_TEXT.w5);
+  });
+
+  it.each([
+    ['unpaid', false],
+    ['unpaid', undefined],
+    ['incomplete', false],
+    ['incomplete', undefined],
+  ])('DENY: %s with has_access %s: the drop zone as today (owner and accountant)', async (status, access) => {
+    for (const owner of [true, false]) {
+      get.mockReset();
+      const base = { ...STATE[status], can_manage: owner };
+      const b = access === undefined ? without(base, 'has_access') : { ...base, has_access: access };
+      serveGet(get, { [STATUS_URL]: ok(b) });
+      const { unmount } = renderWithStatus(<Tier2UploadZone />);
+      await waitFor(() => expect(statusCalls(get)).toBe(1));
+      await act(async () => {});
+      expect(screen.getByText(DROP_ZONE)).toBeInTheDocument();
+      expect(card()).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(SUB_TEXT.w5);
+      expect(document.body.textContent).not.toContain(SUB_TEXT.w6);
+      unmount();
+    }
   });
 });
