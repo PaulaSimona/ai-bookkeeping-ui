@@ -31,7 +31,7 @@ export const TermsOfService: FC = () => (
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-8 py-10 mb-6">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Terms of Service</h1>
-        <p className="text-sm text-gray-400">Effective date: May 21, 2026 · Time2Win Inc.</p>
+        <p className="text-sm text-gray-400">Effective date: December 17, 2026 · Time2Win Inc.</p>
         <p className="mt-4 text-gray-600 leading-relaxed">
           These Terms of Service ("Terms") govern your use of AI Bookkeeping, a service operated by
           Time2Win Inc. ("Company", "we", "us", or "our"). By creating an account or using our service,
@@ -71,22 +71,47 @@ export const TermsOfService: FC = () => (
 
         <Section n={4} title="Subscription and Billing">
           <Sub title="Plans">
-            <p>AI Bookkeeping offers paid subscription plans (Starter, Growth, Pro) with different document
-            upload limits and storage quotas. Plan details and pricing are displayed at app.ai-bookkeeping.ai/subscription
-            and are subject to change with notice.</p>
+            <p>AI Bookkeeping offers two products, each with Starter, Growth and Pro plans: Receipt Automation,
+            with different document upload limits and storage quotas, and the Bookkeeping Service, with a
+            monthly number of documents. Plans and prices are shown on our pricing page and in your account, and
+            may change with notice.</p>
           </Sub>
           <Sub title="Free Trial">
-            <p>New accounts receive a free trial with access to 5 document uploads. No credit card is
-            required to start the trial. You will not be charged unless you choose a paid plan.</p>
+            <p><span className="font-semibold text-gray-800">Receipt Automation:</span> new accounts receive a
+            free trial with access to 5 document uploads. No credit card is required, and you will not be
+            charged unless you choose a paid plan.</p>
+            <p><span className="font-semibold text-gray-800">Bookkeeping Service:</span> each business can have
+            one free trial of 15 days. No credit card is needed to start it, and nothing is charged during it.
+            The trial includes your chosen plan's number of documents for the whole 15 days.</p>
+            <ul className="list-disc pl-5 space-y-1.5">
+              <li>If you add a card during the trial, your paid plan starts when the trial ends and the first
+              monthly charge is made that day, unless you cancel before.</li>
+              <li>If no card is on file when the trial ends, the service pauses: nothing is charged and nothing
+              is deleted. While it is paused you can still sign in and view and export your books and documents.
+              New documents and bank transactions are kept but not processed.</li>
+              <li>To continue, add a card and resume your plan in the billing portal. The first monthly charge
+              is made that day, your paid month starts that day, and the documents that waited are processed
+              automatically.</li>
+              <li>A paused business is kept until you cancel the subscription or delete your account.</li>
+            </ul>
           </Sub>
           <Sub title="Billing">
             <p>Subscriptions are billed monthly. Payments are processed by Stripe. By providing payment
             information, you authorize Time2Win Inc. to charge your payment method for all subscription fees
-            and applicable taxes. All prices are in Canadian dollars (CAD) and exclusive of applicable taxes.</p>
+            and applicable taxes. Customers in Canada are charged in Canadian dollars (CAD) and customers in the
+            United States in US dollars (USD). Prices exclude applicable taxes.</p>
           </Sub>
           <Sub title="Cancellation">
-            <p>You may cancel your subscription at any time through the billing portal in Settings. Cancellation
-            takes effect at the end of the current billing period. No refunds are provided for unused portions
+            <p>You may cancel at any time:</p>
+            <ul className="list-disc pl-5 space-y-1.5">
+              <li><span className="font-semibold text-gray-800">Receipt Automation:</span> under Settings →
+              Subscription → Manage billing.</li>
+              <li><span className="font-semibold text-gray-800">The Bookkeeping Service:</span> on its plans
+              page, under Manage subscription → Open billing portal. A paused Bookkeeping Service can be
+              cancelled there too.</li>
+            </ul>
+            <p>Cancellation takes effect at the end of the current billing period. During a Bookkeeping Service
+            trial, the trial runs to its end and nothing is charged. No refunds are provided for unused portions
             of a billing period.</p>
           </Sub>
           <Sub title="Price Changes">

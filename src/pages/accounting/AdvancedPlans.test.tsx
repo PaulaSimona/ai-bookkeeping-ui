@@ -333,7 +333,7 @@ describe('the states (trace 3.1)', () => {
   it('none: today\'s "Start Free Trial" and trial line on each card', async () => {
     await renderPlans(ok(STATE.none));
     expect(await screen.findAllByRole('button', { name: 'Start Free Trial' })).toHaveLength(3);
-    expect(screen.getAllByText('15-day free trial · cancel anytime')).toHaveLength(3);
+    expect(screen.getAllByText('15-day free trial · no card needed · cancel anytime')).toHaveLength(3);
     expect(screen.queryByTestId('plan-state')).not.toBeInTheDocument();
   });
 

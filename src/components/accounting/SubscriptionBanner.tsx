@@ -17,6 +17,7 @@ import type { RootState } from '@/store/store';
 import { useTier2Billing } from '@/hooks/useTier2Billing';
 import {
   SUB_TEXT,
+  isLiveWithoutAccess,
   useSubscriptionStatus,
   utcDateOf,
   type SubscriptionStatus,
@@ -36,6 +37,7 @@ export const bannerContentOf = (s: SubscriptionStatus): BannerContent | null => 
   // R2: no portal button during an account deletion's 7 days.
   const mayPress = owner && s.deletion_scheduled_for == null;
   if (s.complimentary) return null;
+  if (isLiveWithoutAccess(s)) return null; // AM-267 (3): no claim of a running service
   switch (s.status) {
     case 'trialing': {
       const date = utcDateOf(s.trial?.ends_at);

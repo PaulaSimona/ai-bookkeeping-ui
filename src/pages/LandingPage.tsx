@@ -237,7 +237,7 @@ const FAQS: [string, string][] = [
   ['Do I need to connect my bank?',
    'Bank and credit-card connections are part of the Bookkeeping Service and run through Plaid, so we never see your banking credentials. You can also connect Stripe, and your revenue and processing fees are posted into your books automatically.'],
   ['Is a credit card required for the trial?',
-   "No. The Bookkeeping Service trial runs 15 days with no credit card. Receipt Automation's free trial covers 5 documents, also with no credit card."],
+   "No. The Bookkeeping Service trial runs 15 days with no credit card. Receipt Automation's free trial covers 5 documents, also with no credit card. After 15 days the service pauses until you add a card; nothing is charged and nothing is deleted."],
 ];
 
 // ─── Building blocks ─────────────────────────────────────────────────────────

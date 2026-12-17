@@ -46,7 +46,7 @@ describe('U6: the plans page serves a brand-new user (has_tier2 false, owner, no
   it('three "Start Free Trial" buttons and no banner', async () => {
     await renderBrandNewUser();
     expect(await screen.findAllByRole('button', { name: 'Start Free Trial' })).toHaveLength(3);
-    expect(screen.getAllByText('15-day free trial · cancel anytime')).toHaveLength(3);
+    expect(screen.getAllByText('15-day free trial · no card needed · cancel anytime')).toHaveLength(3);
     expect(screen.queryByTestId('plan-state')).not.toBeInTheDocument();
     expect(screen.queryByTestId('plan-unknown')).not.toBeInTheDocument();
     expect(screen.queryByTestId('plan-check-again')).not.toBeInTheDocument();

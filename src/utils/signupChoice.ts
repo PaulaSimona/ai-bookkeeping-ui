@@ -32,20 +32,22 @@ export const store = (email: string | null, now: number): void => {
   }
 };
 
-// Fresh: a finite time, not in the future, at most 30 days old.
+// Fresh: a finite time, not in the future, at most 30 days old. A stored
+// value that is not fresh is removed when read (AM-273 (2), LOW-1).
 export const readFresh = (email: string | null, now: number): boolean => {
   if (!email) return false;
-  let raw: string | null;
   try {
-    raw = window.localStorage.getItem(keyFor(email));
+    const key = keyFor(email);
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return false;
+    const stored = Number(raw);
+    const age = now - stored;
+    const fresh = Number.isFinite(stored) && age >= 0 && age <= MAX_AGE_MS;
+    if (!fresh) window.localStorage.removeItem(key);
+    return fresh;
   } catch {
     return false; // storage unavailable — no flag
   }
-  if (raw === null) return false;
-  const stored = Number(raw);
-  if (!Number.isFinite(stored)) return false;
-  const age = now - stored;
-  return age >= 0 && age <= MAX_AGE_MS;
 };
 
 export const remove = (email: string | null): void => {
