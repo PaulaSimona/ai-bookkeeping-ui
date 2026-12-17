@@ -31,7 +31,7 @@ export const TermsOfService: FC = () => (
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-8 py-10 mb-6">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Terms of Service</h1>
-        <p className="text-sm text-gray-400">Effective date: May 21, 2026 · Time2Win Inc.</p>
+        <p className="text-sm text-gray-400">Effective date: December 22, 2026 · Time2Win Inc.</p>
         <p className="mt-4 text-gray-600 leading-relaxed">
           These Terms of Service ("Terms") govern your use of AI Bookkeeping, a service operated by
           Time2Win Inc. ("Company", "we", "us", or "our"). By creating an account or using our service,
