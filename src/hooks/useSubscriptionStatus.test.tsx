@@ -1,7 +1,7 @@
 // The status answer's parsing, the date rule, and the approved words (S98 G15
 // B6b): every [B6] string verbatim, OD-1 equal to the backend's sentence, the
-// FAQ's four answers (W43, W45, W45b, W45c), and no [B7] string anywhere in
-// the shipped source.
+// FAQ's four answers (W43, W45, W45b, W45c), and (S98 G15 B6c) each [B7]
+// string exactly where approved and nowhere else in the shipped source.
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -145,12 +145,22 @@ describe('the FAQ (R11): W43, W45, W45b, W45c', () => {
     );
   });
 
-  it('the [B7] answers are not in the FAQ yet (W41, W42, W44 are B6c)', () => {
+  // S98 G15 B6c (pre-ruled change): W41, W42 and W44 are in the FAQ now.
+  it('the [B7] answers W41, W42, W44, verbatim and where approved', () => {
     const a = faqAnswers();
     expect(a['Is there a free trial?']).toBe(
-      'Yes. Receipt Automation: 5 documents included, no credit card required. Bookkeeping Service: a 15-day free trial. Paid plans are billed monthly and you can cancel at any time.',
+      'Yes. Receipt Automation: 5 documents included, no credit card required. Bookkeeping Service: a 15-day free trial with no credit card needed; if no card is added by the end, the service pauses and nothing is charged or deleted. Paid plans are billed monthly and you can cancel at any time.',
     );
-    expect(Object.keys(a)).not.toContain('What happens when my free trial ends?');
+    const questions = Object.keys(a);
+    expect(questions.indexOf('What happens when my free trial ends?')).toBe(questions.indexOf('Is there a free trial?') + 1);
+    expect(a['What happens when my free trial ends?']).toBe(
+      'If a card is on file, your plan starts and the first monthly charge is made that day. If not, the service pauses: nothing is charged and nothing is deleted. You can still view and export your books. New documents are kept and processed once you add a card and resume your plan in the billing portal.',
+    );
+    expect(a['What happens to my data if I cancel or delete my account?']).toContain(
+      'so download your reports before it ends. ' + 'A trial that ends without a card is paused, not ended: your screens and exports stay available.' + ' Deleting a document',
+    );
+    // Today's W41 sentence is gone.
+    expect(Object.values(a).join('\n')).not.toContain('Bookkeeping Service: a 15-day free trial. Paid plans');
   });
 });
 
@@ -161,28 +171,34 @@ const SOURCES = import.meta.glob(['/src/**/*.{ts,tsx}', '!/src/**/*.test.{ts,tsx
   eager: true,
 }) as Record<string, string>;
 
-// Distinctive words of each [B7] item (W12's new line, W36–W42, W44, W46).
-const B7_STRINGS = [
-  'no card needed · cancel anytime', // W12 [B7]
-  'each business can have one free trial of 15 days', // W36
-  'If no card is on file when the trial ends, the service pauses', // W36
-  'AI Bookkeeping offers two products, each with Starter, Growth and Pro plans', // W37
-  'Customers in Canada are charged in Canadian dollars', // W38
-  'A paused Bookkeeping Service can be cancelled there too', // W39
-  'a 15-day free trial with no credit card needed', // W41
-  'A trial that ends without a card is paused, not ended', // W42
-  'What happens when my free trial ends?', // W44
-  'After 15 days the service pauses until you add a card', // W46
+// Distinctive words of each [B7] item (W12's new line, W36–W42, W44, W46) and
+// the one source file approved to carry them (S98 G15 B6c, pre-ruled change);
+// null: not shipped yet. JSX wraps text across lines, so whitespace is
+// collapsed before searching (AM-278 (1)).
+const B7_PLACES: Array<[string, string | null]> = [
+  ['no card needed · cancel anytime', '/src/pages/accounting/AdvancedPlans.tsx'], // W12 [B7]
+  ['each business can have one free trial of 15 days', null], // W36
+  ['If no card is on file when the trial ends, the service pauses', null], // W36
+  ['AI Bookkeeping offers two products, each with Starter, Growth and Pro plans', null], // W37
+  ['Customers in Canada are charged in Canadian dollars', null], // W38
+  ['A paused Bookkeeping Service can be cancelled there too', null], // W39
+  ['a 15-day free trial with no credit card needed', '/src/views/faq/index.tsx'], // W41
+  ['A trial that ends without a card is paused, not ended', '/src/views/faq/index.tsx'], // W42
+  ['What happens when my free trial ends?', '/src/views/faq/index.tsx'], // W44
+  ['After 15 days the service pauses until you add a card', null], // W46
 ];
 
-describe('no [B7] string ships in B6b', () => {
+const flat = (src: string) => src.replace(/\s+/g, ' ');
+
+describe('each [B7] string appears exactly where approved and nowhere else', () => {
   it('the source scan reads the shipped files', () => {
     expect(Object.keys(SOURCES).length).toBeGreaterThan(100);
     expect(Object.keys(SOURCES).some((p) => p.endsWith('/src/hooks/useSubscriptionStatus.ts'))).toBe(true);
     expect(Object.keys(SOURCES).some((p) => p.endsWith('.test.tsx'))).toBe(false);
   });
-  it.each(B7_STRINGS)('"%s" appears in no source file', (s) => {
-    const hits = Object.entries(SOURCES).filter(([, src]) => src.includes(s)).map(([p]) => p);
-    expect(hits).toEqual([]);
+  it.each(B7_PLACES)('"%s": only in %s, once', (s, file) => {
+    const hits = Object.entries(SOURCES).filter(([, src]) => flat(src).includes(s)).map(([p]) => p);
+    expect(hits).toEqual(file ? [file] : []);
+    if (file) expect(flat(SOURCES[file]).split(s).length - 1).toBe(1);
   });
 });

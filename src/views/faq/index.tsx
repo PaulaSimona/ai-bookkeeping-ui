@@ -54,7 +54,12 @@ const FAQ_DATA: FaqCategory[] = [
       {
         question: 'Is there a free trial?',
         answer:
-          'Yes. Receipt Automation: 5 documents included, no credit card required. Bookkeeping Service: a 15-day free trial. Paid plans are billed monthly and you can cancel at any time.',
+          'Yes. Receipt Automation: 5 documents included, no credit card required. Bookkeeping Service: a 15-day free trial with no credit card needed; if no card is added by the end, the service pauses and nothing is charged or deleted. Paid plans are billed monthly and you can cancel at any time.',
+      },
+      {
+        question: 'What happens when my free trial ends?',
+        answer:
+          'If a card is on file, your plan starts and the first monthly charge is made that day. If not, the service pauses: nothing is charged and nothing is deleted. You can still view and export your books. New documents are kept and processed once you add a card and resume your plan in the billing portal.',
       },
       {
         question: 'Can I upgrade or downgrade my plan?',
@@ -130,7 +135,7 @@ const FAQ_DATA: FaqCategory[] = [
         // erasure on request at the address the policy itself names.
         // S98 G15 B5-UI (AM-240): the account can be deleted from Settings
         answer:
-          'Cancelling does not delete your records. When a Bookkeeping Service subscription ends, its screens and exports are no longer available, so download your reports before it ends. Deleting a document in Receipt Automation erases the file from storage. To delete your account, go to Settings, choose Delete account, enter your password and type DELETE. Your account and the books of every business you own alone are deleted on or shortly after 7 days; until then you can sign in, download your reports and cancel the deletion. Your paid plans do not renew, accountants who work in your businesses lose access, and nothing can be restored after the deletion. If you cannot sign in, email support@ai-bookkeeping.ai. Where the law requires records to be kept, they are retained for that period and no longer.',
+          'Cancelling does not delete your records. When a Bookkeeping Service subscription ends, its screens and exports are no longer available, so download your reports before it ends. A trial that ends without a card is paused, not ended: your screens and exports stay available. Deleting a document in Receipt Automation erases the file from storage. To delete your account, go to Settings, choose Delete account, enter your password and type DELETE. Your account and the books of every business you own alone are deleted on or shortly after 7 days; until then you can sign in, download your reports and cancel the deletion. Your paid plans do not renew, accountants who work in your businesses lose access, and nothing can be restored after the deletion. If you cannot sign in, email support@ai-bookkeeping.ai. Where the law requires records to be kept, they are retained for that period and no longer.',
       },
     ],
   },

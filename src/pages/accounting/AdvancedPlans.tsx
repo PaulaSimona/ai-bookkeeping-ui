@@ -375,7 +375,7 @@ export const AdvancedPlans: FC = () => {
     if (!mayPress) return { action: null, current, waiting };
     if (s.status === 'none' && s.can_start_checkout && !s.had_trial) {
       return {
-        action: { kind: 'checkout', label: 'Start Free Trial', below: '15-day free trial · cancel anytime' },
+        action: { kind: 'checkout', label: 'Start Free Trial', below: '15-day free trial · no card needed · cancel anytime' },
         current,
         waiting,
       };
