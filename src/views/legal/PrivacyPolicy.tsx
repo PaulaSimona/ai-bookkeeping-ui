@@ -111,6 +111,7 @@ export const PrivacyPolicy: FC = () => (
             <li><strong>Payments:</strong> Stripe</li>
             <li><strong>Email delivery:</strong> SendGrid</li>
             <li><strong>Error monitoring:</strong> Sentry</li>
+            <li><strong>Advertising measurement:</strong> Google (Google Ads)</li>
           </ul>
           <p>Each provider receives only the information needed for its role, under contractual terms that
           restrict how it may use that information.</p>
@@ -172,9 +173,17 @@ export const PrivacyPolicy: FC = () => (
         </Section>
 
         <Section title="11. Cookies and tracking">
-          <p>We do not use advertising cookies, analytics services, or tracking technologies. When you sign in,
+          <p>We do not use analytics services. The only advertising technology we use is Google's advertising
+          tag, to measure our own ads, as described below. When you sign in,
           the service uses authentication tokens stored on your device solely to keep you signed in; they are
           removed when you sign out.</p>
+          <p><strong>Advertising measurement.</strong> When you reach our website from one of our Google ads, we
+          use Google's advertising tag and its cookies to measure whether the visit led to a sign-up or a free
+          trial. Google receives an identifier for the ad click, the public pages you visit and whether a trial
+          started. It does not receive your documents, your books or your bank data. For visitors in Quebec,
+          these cookies are off. You can block or delete them in your browser settings, and you can manage your
+          Google ad settings at <a href="https://myadcenter.google.com" target="_blank" rel="noopener noreferrer"
+          className="text-[#0066FF] hover:underline">https://myadcenter.google.com</a>.</p>
         </Section>
 
         <Section title="12. Your rights">

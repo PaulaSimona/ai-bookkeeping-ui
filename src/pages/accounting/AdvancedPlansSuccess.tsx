@@ -12,12 +12,19 @@
 // (no "Payment received.": a trial pays nothing). At the timeout it reads the
 // subscription status: incomplete (the first payment failed) → W35 and "Go to
 // plans"; any other answer, or none → today's timeout words.
+//
+// S98 G48 (AM-293 (2)): on mount the query string (Stripe's session_id) is
+// dropped from the address bar; nothing reads it. When the poll sees the flip,
+// the Google Ads tag is loaded and the "trial started" conversion is sent once
+// per business in this browser, then /onboarding as before. The timeout and
+// payment-failed paths send nothing.
 import { type FC, useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { type RootState } from '@/store/store';
 import { setUser } from '@/store/features/authSlice';
-import { hasTier2Of } from '@/utils/activeOrg';
+import { hasTier2Of, membershipsOf, pickActiveOrgId, userKeyOf } from '@/utils/activeOrg';
+import { ensureAdsTag, reportTrialStarted } from '@/utils/adsTag';
 import api from '@/utils/api';
 import { SUB_TEXT, useSubscriptionStatus } from '@/hooks/useSubscriptionStatus';
 
@@ -27,8 +34,14 @@ const MAX_ATTEMPTS = 30;
 // timeout words and buttons.
 export const TIMEOUT_READ_MS = 10_000;
 
+// S98 G48: the conversion's local once-only key: the /me answer's active
+// business, else the user's id. It stays in this browser; it is never sent.
+const trialKeyOf = (me: any): string =>
+  String(pickActiveOrgId(membershipsOf(me), userKeyOf(me)) ?? me?.user?.id ?? me?.id ?? 'this-browser');
+
 export const AdvancedPlansSuccess: FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const current = useSelector((s: RootState) => s.auth.user);
 
@@ -43,6 +56,13 @@ export const AdvancedPlansSuccess: FC = () => {
   refetchRef.current = refetch;
   const attempts = useRef(0);
   const finished = useRef(false);
+  const trialKey = useRef('this-browser');
+
+  // S98 G48: the Stripe session_id is never kept in the address bar.
+  useEffect(() => {
+    if (location.search) navigate(location.pathname, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on mount only
+  }, []);
 
   // One /me check. Returns true (and applies the entitlement flip to the store)
   // when has_tier2 is now true.
@@ -58,6 +78,7 @@ export const AdvancedPlansSuccess: FC = () => {
         user: { ...(prev.user ?? {}), ...(me.user ?? {}) },
       };
       dispatch(setUser(merged));
+      trialKey.current = trialKeyOf(me);
       return true;
     }
     return false;
@@ -73,6 +94,8 @@ export const AdvancedPlansSuccess: FC = () => {
       if (ok) {
         finished.current = true;
         clearInterval(id);
+        ensureAdsTag();
+        reportTrialStarted(trialKey.current);
         navigate('/onboarding');
         return;
       }

@@ -60,6 +60,7 @@ import { SubscriptionBanner } from '@/components/accounting/SubscriptionBanner';
 import { SubscriptionRouteRedirect } from '@/components/accounting/SubscriptionRouteRedirect';
 import { FAQ } from '@/views/faq';
 import { NotFound } from '@/views/not-found';
+import { AdsTagRoute } from '@/components/AdsTagRoute';
 // Internal staff console (§15) — own shell + System B guards
 // (GET /api/accounting/staff/me/), separate from the client surfaces.
 import { InternalLayout } from '@/components/internal/InternalLayout';
@@ -143,6 +144,7 @@ const App: FC = () => {
     {/* S98 G15 B6b: the business's Bookkeeping Service status, read only when
         a screen asks (banner, plans page, upload zone, success page). */}
     <SubscriptionStatusProvider>
+    <AdsTagRoute />
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
 
