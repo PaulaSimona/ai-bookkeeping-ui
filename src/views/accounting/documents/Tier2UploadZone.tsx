@@ -26,7 +26,11 @@
 // a 201, reads the status again; if the plan has now stopped, the card swaps
 // in. Only the 403 path's file was stored, so only its line says it was kept
 // (W33); the refused 400 keeps today's words (AM-266 (1)).
-// Nothing about counts (G18): no number, no meter; the 429 words unchanged.
+// Nothing about counts (G18): no number, no meter.
+// S98 G14 (AM-289, AM-290): an extract/ 429 now says what is true. A 429
+// whose body's `code` is exactly 'trial_allowance_reached' gets W51; every
+// other 429 (the daily throttle, the reading ceiling, no body) gets W50. The
+// first 429's kind holds for the rest of the component's life.
 import { type FC, type DragEvent, type ChangeEvent, useRef, useState } from 'react';
 import api from '@/utils/api';
 import { fileSha256 } from '@/utils/fileSha256';
@@ -54,7 +58,9 @@ const toBase64 = (file: File): Promise<string> =>
 const MSG = {
   uploading: 'Uploading…',
   uploaded: 'Uploaded',
-  throttled: 'Uploaded — daily processing limit reached, resumes tomorrow',
+  // S98 G14 (AM-290): the two lines for an extract/ 429, verbatim.
+  w50: 'Uploaded — waiting to be processed. No action needed.',
+  w51: "Uploaded — your trial's document allowance is used. It will be processed when your paid plan starts.",
   delayed: 'Uploaded — processing delayed',
   oversize: 'File exceeds 10 MB',
   errDocs: 'Document limit reached for your plan',
@@ -62,6 +68,13 @@ const MSG = {
   errUnsupported: "This file type isn't supported",
   errUpload: 'Upload failed — please try again',
 } as const;
+
+// S98 G14: the kind of an extract/ 429, which picks its line (W50 or W51).
+type Held = 'w50' | 'w51';
+// The backend's code for the trial allowance's 429 (accounting/quotas.py).
+const TRIAL_ALLOWANCE_CODE = 'trial_allowance_reached';
+// Only the body's `code`, exact match. The body's text is never read or shown.
+const heldKind = (res: any): Held => (res?.data?.code === TRIAL_ALLOWANCE_CODE ? 'w51' : 'w50');
 
 type Tone = 'pending' | 'ok' | 'warn' | 'error' | 'duplicate';
 type CardState = 'uploading' | 'done';
@@ -98,10 +111,10 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   const [portalError, setPortalError] = useState<string | null>(null);
 
   const cardId = useRef(0);
-  // Once the daily extraction limit is hit, suppress ALL further extract calls
-  // for the life of this component — subsequent files still upload and get the
-  // same calm message rather than each re-hitting the throttle.
-  const throttledRef = useRef(false);
+  // Once extract/ answers 429, suppress ALL further extract calls for the life
+  // of this component. Later files still upload and get the same line as the
+  // first 429 (G14: its kind, W50 or W51), rather than each hitting it again.
+  const heldRef = useRef<Held | null>(null);
 
   const addCard = (name: string, state: CardState, message: string, tone: Tone): number => {
     const id = cardId.current++;
@@ -136,19 +149,20 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   };
 
   // POST the Tier 2 extract trigger (empty body). One automatic retry on any
-  // non-2xx that isn't a throttle. 429 → session-wide suppression.
+  // non-2xx that isn't a 429. 429 → session-wide suppression; its kind
+  // (W50 or W51) is remembered and returned for every later file.
   // 'refused': the last answer was a 403 (the plan stopped, or not the owner).
-  const runExtract = async (documentId: number): Promise<'ok' | 'throttled' | 'failed' | 'refused'> => {
-    if (throttledRef.current) return 'throttled';
+  const runExtract = async (documentId: number): Promise<'ok' | Held | 'failed' | 'refused'> => {
+    if (heldRef.current) return heldRef.current;
     const url = `/api/accounting/documents/${documentId}/extract/`;
 
     let res = await post(url, {});
-    if (res?.status === 429) { throttledRef.current = true; return 'throttled'; }
+    if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
 
     // one automatic retry
     res = await post(url, {});
-    if (res?.status === 429) { throttledRef.current = true; return 'throttled'; }
+    if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
     if (res?.status === 403) return 'refused';
     return 'failed';
@@ -211,7 +225,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
 
     const verdict = await runExtract(documentId);
     if (verdict === 'ok') updateCard(id, MSG.uploaded, 'ok');
-    else if (verdict === 'throttled') updateCard(id, MSG.throttled, 'warn');
+    else if (verdict === 'w50' || verdict === 'w51') updateCard(id, MSG[verdict], 'warn');
     else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, SUB_TEXT.w33, 'warn');
     else updateCard(id, MSG.delayed, 'warn'); // upload is never rolled back on extract failure
 

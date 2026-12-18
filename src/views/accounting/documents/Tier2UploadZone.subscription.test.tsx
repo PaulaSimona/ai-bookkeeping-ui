@@ -217,9 +217,9 @@ describe('the race: the plan stops while the page is open (W33)', () => {
     expect(statusCalls(get)).toBe(1);
   });
 
-  it('the 429 words are unchanged, byte for byte', async () => {
+  it('G14: a 429 without a code shows W50, byte for byte', async () => {
     await race(CREATED, { status: 429, data: {} }, ok(STATE.paused));
-    expect(await screen.findByText('Uploaded — daily processing limit reached, resumes tomorrow')).toBeInTheDocument();
+    expect(await screen.findByText('Uploaded — waiting to be processed. No action needed.')).toBeInTheDocument();
     expect(statusCalls(get)).toBe(1);
   });
 });
