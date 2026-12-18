@@ -1,12 +1,12 @@
-// S98 G48 T6: the Privacy Policy's advertising words, verbatim (W60 AM-294;
-// W61, W62 AM-295).
+// S98 G48 T6: the Privacy Policy's advertising words, verbatim (W60b AM-303,
+// which replaced W60 in G48-FU; W61, W62 AM-295).
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { PrivacyPolicy } from './PrivacyPolicy';
 
-const W60 =
-  "Advertising measurement. When you reach our website from one of our Google ads, we use Google's advertising tag and its cookies to measure whether the visit led to a sign-up or a free trial. Google receives an identifier for the ad click, the public pages you visit and whether a trial started. It does not receive your documents, your books or your bank data. For visitors in Quebec, these cookies are off. You can block or delete them in your browser settings, and you can manage your Google ad settings at https://myadcenter.google.com.";
+const W60b =
+  "Advertising measurement. Our website uses Google's advertising tag and its cookies to measure whether visits from our Google ads lead to a sign-up or a free trial. Google may receive the information every browser sends with a request (such as your IP address and browser type), an identifier for an ad click, the public pages you visit and whether a trial started. It does not receive your documents, your books or your bank data. For visitors in Quebec, these cookies are off. You can block or delete them in your browser settings, and you can manage your Google ad settings at https://myadcenter.google.com.";
 const W61 =
   "We do not use analytics services. The only advertising technology we use is Google's advertising tag, to measure our own ads, as described below.";
 const TOKENS =
@@ -29,12 +29,12 @@ const sectionOf = (title: string): HTMLElement => {
 const texts = (els: Iterable<Element>) => Array.from(els).map((e) => e.textContent);
 
 describe('T6 §11 Cookies and tracking', () => {
-  it('W61 replaces the first sentence; the sign-in tokens sentence stays; W60 follows', () => {
+  it('W61 replaces the first sentence; the sign-in tokens sentence stays; W60b follows', () => {
     renderPolicy();
-    expect(texts(sectionOf('11. Cookies and tracking').querySelectorAll('p'))).toEqual([`${W61} ${TOKENS}`, W60]);
+    expect(texts(sectionOf('11. Cookies and tracking').querySelectorAll('p'))).toEqual([`${W61} ${TOKENS}`, W60b]);
   });
 
-  it('W60 leads with "Advertising measurement." in bold', () => {
+  it('W60b leads with "Advertising measurement." in bold', () => {
     renderPolicy();
     const p = sectionOf('11. Cookies and tracking').querySelectorAll('p')[1];
     expect(p.firstElementChild?.tagName).toBe('STRONG');

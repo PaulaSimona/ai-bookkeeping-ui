@@ -67,8 +67,26 @@ export function ensureAdsTag(): void {
   document.head.appendChild(script);
 }
 
+// S98 G48-FU (G48 review F-4, AM-302): the conversion's page and referrer are
+// fixed, not left to gtag.js. The page is always the success page's address
+// with no query or hash, whatever page the visitor is on when gtag.js
+// arrives. The referrer (Stripe Checkout, whose path holds the session id) is
+// reduced to its origin, and left out when it is not an http(s) address.
+const SUCCESS_PATH = '/accounting/subscription/success';
+
+const referrerOrigin = (): string | null => {
+  try {
+    const url = new URL(document.referrer);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return `${url.origin}/`;
+  } catch {
+    return null;
+  }
+};
+
 // Sends the "trial started" conversion at most once per localKey in this
-// browser. Only send_to, value and currency are passed; localKey never is.
+// browser. Only send_to, value, currency, the fixed page address and the
+// referrer's origin are passed; localKey never is.
 export function reportTrialStarted(localKey: string): void {
   if (!hasDom()) return;
   const gtag = window.gtag;
@@ -80,5 +98,12 @@ export function reportTrialStarted(localKey: string): void {
   } catch {
     // Storage unavailable: no flag can be kept; the page flips only once.
   }
-  gtag('event', 'conversion', { send_to: TRIAL_CONVERSION, value: 1.0, currency: 'CAD' });
+  const referrer = referrerOrigin();
+  gtag('event', 'conversion', {
+    send_to: TRIAL_CONVERSION,
+    value: 1.0,
+    currency: 'CAD',
+    page_location: window.location.origin + SUCCESS_PATH,
+    ...(referrer ? { page_referrer: referrer } : {}),
+  });
 }

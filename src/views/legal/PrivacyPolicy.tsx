@@ -177,11 +177,12 @@ export const PrivacyPolicy: FC = () => (
           tag, to measure our own ads, as described below. When you sign in,
           the service uses authentication tokens stored on your device solely to keep you signed in; they are
           removed when you sign out.</p>
-          <p><strong>Advertising measurement.</strong> When you reach our website from one of our Google ads, we
-          use Google's advertising tag and its cookies to measure whether the visit led to a sign-up or a free
-          trial. Google receives an identifier for the ad click, the public pages you visit and whether a trial
-          started. It does not receive your documents, your books or your bank data. For visitors in Quebec,
-          these cookies are off. You can block or delete them in your browser settings, and you can manage your
+          <p><strong>Advertising measurement.</strong> Our website uses Google's advertising tag and its cookies to
+          measure whether visits from our Google ads lead to a sign-up or a free trial. Google may receive the
+          information every browser sends with a request (such as your IP address and browser type), an identifier for
+          an ad click, the public pages you visit and whether a trial started. It does not receive your documents,
+          your books or your bank data. For visitors in Quebec, these cookies are off. You can block or delete them in
+          your browser settings, and you can manage your
           Google ad settings at <a href="https://myadcenter.google.com" target="_blank" rel="noopener noreferrer"
           className="text-[#0066FF] hover:underline">https://myadcenter.google.com</a>.</p>
         </Section>

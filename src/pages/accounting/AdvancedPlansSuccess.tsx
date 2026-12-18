@@ -18,6 +18,14 @@
 // the Google Ads tag is loaded and the "trial started" conversion is sent once
 // per business in this browser, then /onboarding as before. The timeout and
 // payment-failed paths send nothing.
+//
+// S98 G48-FU (G48 review F-1, AM-302): the flip is has_tier2 turning true,
+// which a returning business's paid re-subscription also causes (the same
+// success_url). So at the flip the page goes to /onboarding at once, without
+// waiting, and a fresh subscription read decides: the tag and the conversion
+// only when it answers 'trialing'. Any other status, an unknown answer, an
+// error or no answer sends nothing. The send sets no React state, so it is
+// safe after this page has unmounted.
 import { type FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -94,8 +102,15 @@ export const AdvancedPlansSuccess: FC = () => {
       if (ok) {
         finished.current = true;
         clearInterval(id);
-        ensureAdsTag();
-        reportTrialStarted(trialKey.current);
+        const key = trialKey.current;
+        void refetchRef
+          .current()
+          .then((answer) => {
+            if (answer?.status !== 'trialing') return;
+            ensureAdsTag();
+            reportTrialStarted(key);
+          })
+          .catch(() => undefined);
         navigate('/onboarding');
         return;
       }
