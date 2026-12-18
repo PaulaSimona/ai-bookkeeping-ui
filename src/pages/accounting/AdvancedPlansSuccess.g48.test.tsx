@@ -15,10 +15,16 @@ vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 
 const get = api.get as unknown as Mock;
 const PATH = '/accounting/subscription/success';
+// G48-FU (F-4): the page address is fixed; jsdom's referrer is empty, so no page_referrer key.
 const CONVERSION = [
   'event',
   'conversion',
-  { send_to: 'AW-18642798802/pFBHCM6PsM8dENKRyrlF', value: 1.0, currency: 'CAD' },
+  {
+    send_to: 'AW-18642798802/pFBHCM6PsM8dENKRyrlF',
+    value: 1.0,
+    currency: 'CAD',
+    page_location: window.location.origin + PATH,
+  },
 ];
 const meOf = (hasTier2: boolean, orgs: string[] = ['org-77'], id: string | undefined = 'user-42') => ({
   status: 200,

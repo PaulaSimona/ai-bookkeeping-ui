@@ -47,12 +47,22 @@ describe('T1 ensureAdsTag', () => {
 });
 
 describe('reportTrialStarted', () => {
-  it('sends exactly { send_to, value 1.0, currency CAD }, once per key', () => {
+  it('sends exactly { send_to, value 1.0, currency CAD, page_location }, once per key', () => {
     ensureAdsTag();
     reportTrialStarted('org-77');
     reportTrialStarted('org-77');
     expect(conversions()).toEqual([
-      ['event', 'conversion', { send_to: 'AW-18642798802/pFBHCM6PsM8dENKRyrlF', value: 1.0, currency: 'CAD' }],
+      [
+        'event',
+        'conversion',
+        {
+          send_to: 'AW-18642798802/pFBHCM6PsM8dENKRyrlF',
+          value: 1.0,
+          currency: 'CAD',
+          // G48-FU (F-4): fixed page; jsdom's referrer is empty, so no page_referrer key.
+          page_location: window.location.origin + '/accounting/subscription/success',
+        },
+      ],
     ]);
     expect(JSON.stringify(window.dataLayer)).not.toContain('org-77');
   });
