@@ -31,7 +31,7 @@ export const PrivacyPolicy: FC = () => (
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-8 py-10 mb-6">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Privacy Policy</h1>
-        <p className="text-sm text-gray-400">Effective date: July 14, 2026 · Time2Win Inc.</p>
+        <p className="text-sm text-gray-400">Effective date: December 19, 2026 · Time2Win Inc.</p>
       </div>
 
       {/* Body */}

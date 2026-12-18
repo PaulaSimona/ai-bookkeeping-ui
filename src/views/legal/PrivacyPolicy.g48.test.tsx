@@ -13,6 +13,8 @@ const TOKENS =
   'When you sign in, the service uses authentication tokens stored on your device solely to keep you signed in; they are removed when you sign out.';
 const W62 = 'Advertising measurement: Google (Google Ads)';
 const OLD = 'We do not use advertising cookies, analytics services, or tracking technologies.';
+// W63 (AM-295): its own last commit, replaceable on the release day.
+const W63 = 'Effective date: December 19, 2026 · Time2Win Inc.';
 
 const renderPolicy = () =>
   render(
@@ -71,5 +73,12 @@ describe('T6 §6 Third-party service providers', () => {
     expect(sectionOf('6. Third-party service providers').querySelectorAll('li strong')[7].textContent).toBe(
       'Advertising measurement:',
     );
+  });
+});
+
+describe('T6 W63 the effective date', () => {
+  it('the effective date line', () => {
+    renderPolicy();
+    expect(screen.getByText(/^Effective date:/).textContent).toBe(W63);
   });
 });
