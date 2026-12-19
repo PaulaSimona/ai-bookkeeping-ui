@@ -476,10 +476,36 @@ const ReceiptAutomationSubscriptionCard: FC<{ showError: (m: string) => void }> 
 };
 
 // S98 G49 (AM-339 (3), E10): a Bookkeeping Service business (the same hasTier2
-// the tabs use) sees its Bookkeeping Service plan, read only from the Tier 2
-// status; everyone else sees the Receipt Automation card above, unchanged.
-const SubscriptionSection: FC<{ showError: (m: string) => void; hasTier2: boolean }> = ({ showError, hasTier2 }) =>
-  hasTier2 ? <BookkeepingSubscriptionCard /> : <ReceiptAutomationSubscriptionCard showError={showError} />;
+// the tabs use) sees its Bookkeeping Service plan, read from the Tier 2 status;
+// everyone else sees the Receipt Automation card above, unchanged.
+// AM-342 (F-1): below it, the Receipt Automation card, unchanged, only when
+// /api/packages/user_package answers has_subscription true (the plans page's
+// W29 rule), so a Receipt Automation plan can still be managed and cancelled.
+const SubscriptionSection: FC<{ showError: (m: string) => void; hasTier2: boolean }> = ({ showError, hasTier2 }) => {
+  const [hasReceiptPlan, setHasReceiptPlan] = useState(false);
+  useEffect(() => {
+    if (!hasTier2) return;
+    let cancelled = false;
+    api
+      .get('/api/packages/user_package')
+      .then((res) => {
+        if (!cancelled) setHasReceiptPlan(res?.status === 200 && res.data?.has_subscription === true);
+      })
+      .catch(() => {
+        if (!cancelled) setHasReceiptPlan(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTier2]);
+  if (!hasTier2) return <ReceiptAutomationSubscriptionCard showError={showError} />;
+  return (
+    <div className="space-y-6">
+      <BookkeepingSubscriptionCard />
+      {hasReceiptPlan && <ReceiptAutomationSubscriptionCard showError={showError} />}
+    </div>
+  );
+};
 
 // ─── Security ─────────────────────────────────────────────────────────────────
 // PUT /api/user/password  ← {old_password, new_password, new_password2}  (byte-preserved)

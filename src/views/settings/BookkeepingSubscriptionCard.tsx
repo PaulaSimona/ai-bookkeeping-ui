@@ -24,7 +24,10 @@ export const BookkeepingSubscriptionCard: FC = () => {
   const s = phase === 'ready' ? data : null;
 
   let shown: PlanLine = { text: SETTINGS_PLAN_TEXT.fallback, pct: null };
-  if (s?.complimentary) {
+  // AM-342 (LOW-3): access switched off by staff: T5, whatever the status.
+  if (s?.has_access === false) {
+    // T5.
+  } else if (s?.complimentary) {
     shown = {
       text: SETTINGS_PLAN_TEXT.complimentary(s.plan_documents ?? SETTINGS_PLAN_TEXT.complimentaryDefaultDocuments),
       pct: null,
@@ -33,10 +36,11 @@ export const BookkeepingSubscriptionCard: FC = () => {
     const days = s.trial?.days_left ?? null;
     const used = s.trial?.documents_used ?? null;
     const allowed = s.trial?.documents_allowed ?? null;
-    if (days != null && used != null && allowed != null) {
+    // AM-342 (LOW-2): no allowance (null or <= 0): T5.
+    if (days != null && used != null && allowed != null && allowed > 0) {
       shown = {
         text: SETTINGS_PLAN_TEXT.trial(days, used, allowed),
-        pct: allowed > 0 ? Math.max(0, Math.min(100, Math.round((used / allowed) * 100))) : 0,
+        pct: Math.max(0, Math.min(100, Math.round((used / allowed) * 100))),
       };
     }
   } else if (s?.status === 'active' || s?.status === 'past_due') {

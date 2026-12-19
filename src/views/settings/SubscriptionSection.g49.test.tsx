@@ -45,10 +45,11 @@ const trial = (o: Record<string, unknown>) =>
 
 // A Bookkeeping Service business: the Tier 2 status answers; the Tier 1
 // endpoint answers too, so a stray read of it would show.
-const renderTier2 = async (statusAnswer: unknown, role = 'owner') => {
+const RA_PACKAGE = { plan_name: 'Free Trial', number_of_documents_to_upload_total: 5, number_of_documents_uploaded: 0 };
+const renderTier2 = async (statusAnswer: unknown, role = 'owner', packageAnswer: unknown = ok(RA_PACKAGE)) => {
   serveGet(get, {
     [STATUS_URL]: statusAnswer,
-    [PACKAGE_URL]: ok({ plan_name: 'Free Trial', number_of_documents_to_upload_total: 5, number_of_documents_uploaded: 0 }),
+    [PACKAGE_URL]: packageAnswer,
   });
   renderWithStatus(<Settings />, { path: PATH, hasTier2: true, role });
   await waitFor(() => expect(statusCalls(get)).toBe(1));
@@ -76,13 +77,15 @@ beforeEach(() => {
 });
 
 describe('G6 hasTier2, trialing 13 days, 1 of 150: its own plan, no Receipt Automation card', () => {
-  it('the exact line, the bar, the link; no user_package read; no RA words or buttons', async () => {
+  it('the exact line, the bar, the link; user_package read for has_subscription only; no RA words or buttons', async () => {
     await renderTier2(ok(trial({})));
     expect(planLine()).toBe('Free trial · 13 days left · 1 of 150 documents used');
     const bar = screen.getByTestId('bookkeeping-usage-bar');
     expect((bar.firstElementChild as HTMLElement).style.width).toBe('1%');
     expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
-    expect(packageCalls()).toBe(0);
+    // AM-342 (F-1): one read of user_package, for has_subscription only; no Receipt Automation card.
+    expect(packageCalls()).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
     const card = subscriptionCard().textContent ?? '';
     for (const w of ['Manage billing', 'Upgrade plan', 'documents remaining', 'Free Trial', 'No active plan', 'View plans']) {
       expect(card).not.toContain(w);
@@ -107,7 +110,9 @@ describe('G6 hasTier2, trialing 13 days, 1 of 150: its own plan, no Receipt Auto
     await renderTier2(ok({ ...trial({}), can_manage: false }), 'accountant');
     expect(planLine()).toBe('Free trial · 13 days left · 1 of 150 documents used');
     expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
-    expect(packageCalls()).toBe(0);
+    // AM-342 (F-1): one read of user_package, for has_subscription only; no Receipt Automation card.
+    expect(packageCalls()).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
   });
 });
 
@@ -134,7 +139,9 @@ describe('G8 paid and complimentary', () => {
     expect(screen.queryByTestId('bookkeeping-usage-bar')).not.toBeInTheDocument();
     expect(subscriptionCard().textContent).not.toMatch(/used|remaining/);
     expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
-    expect(packageCalls()).toBe(0);
+    // AM-342 (F-1): one read of user_package, for has_subscription only; no Receipt Automation card.
+    expect(packageCalls()).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -163,7 +170,9 @@ describe('G9 any other status, unknown, a failed read, loading', () => {
     expect(screen.queryByTestId('bookkeeping-usage-bar')).not.toBeInTheDocument();
     expect(subscriptionCard().textContent).not.toMatch(/\d/);
     expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
-    expect(packageCalls()).toBe(0);
+    // AM-342 (F-1): one read of user_package, for has_subscription only; no Receipt Automation card.
+    expect(packageCalls()).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
   });
 
   it('loading: the spinner only', async () => {
@@ -172,7 +181,9 @@ describe('G9 any other status, unknown, a failed read, loading', () => {
     await waitFor(() => expect(statusCalls(get)).toBe(1));
     expect(subscriptionCard().querySelector('.animate-spin')).not.toBeNull();
     expect(screen.queryByTestId('bookkeeping-plan-line')).not.toBeInTheDocument();
-    expect(packageCalls()).toBe(0);
+    // AM-342 (F-1): one read of user_package, for has_subscription only; no Receipt Automation card.
+    expect(packageCalls()).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
   });
 });
 
@@ -209,5 +220,96 @@ describe('G5 hasTier2 false: today\'s Receipt Automation card exactly', () => {
     await user.click(screen.getByRole('button', { name: 'Manage billing' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]).toEqual([RA_PORTAL_URL]);
+  });
+});
+
+// ── AM-342 (review F-1, LOW-2, LOW-3) ──────────────────────────────────────
+const RA_CARD_TEXT =
+  'SubscriptionYour current plan and document quota.Free Trial5 documents remaining · 0 usedManage billingUpgrade plan';
+const cardsOf = () =>
+  screen
+    .getAllByRole('heading', { name: 'Subscription' })
+    .map((h) => (h.parentElement!.parentElement as HTMLElement).textContent);
+
+describe('AM-342 F-1: a Bookkeeping Service business with a Receipt Automation plan', () => {
+  it('has_subscription true: the Bookkeeping Service card, and below it today\'s Receipt Automation card', async () => {
+    await renderTier2(ok(trial({})), 'owner', ok({ ...RA_PACKAGE, has_subscription: true }));
+    await waitFor(() => expect(screen.getAllByRole('heading', { name: 'Subscription' })).toHaveLength(2));
+    const cards = cardsOf();
+    expect(cards[0]).toBe(
+      'SubscriptionYour current plan and document quota.Free trial · 13 days left · 1 of 150 documents usedManage subscription',
+    );
+    expect(cards[1]).toBe(RA_CARD_TEXT);
+    expect(screen.getByRole('link', { name: 'Upgrade plan' })).toHaveAttribute('href', '/subscription');
+    expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
+    // The gate's read and the Receipt Automation card's own read.
+    expect(packageCalls()).toBe(2);
+  });
+
+  it('"Manage billing" posts to the Receipt Automation portal route', async () => {
+    const user = userEvent.setup();
+    await renderTier2(ok(body({ status: 'active', plan: 'growth', plan_documents: 250 })), 'owner', ok({ ...RA_PACKAGE, has_subscription: true }));
+    await user.click(await screen.findByRole('button', { name: 'Manage billing' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0]).toEqual([RA_PORTAL_URL]);
+  });
+
+  it.each([
+    ['has_subscription false', ok({ ...RA_PACKAGE, has_subscription: false })],
+    ['has_subscription absent', ok(RA_PACKAGE)],
+    ['has_subscription "true" (not a boolean)', ok({ ...RA_PACKAGE, has_subscription: 'true' })],
+    ['a 200 with no body', ok(null)],
+    ['a failed read (500 with has_subscription true)', { status: 500, data: { has_subscription: true } }],
+    ['a rejected read', new Error('network')],
+  ])('%s: only the Bookkeeping Service card', async (_label, answer) => {
+    await renderTier2(ok(trial({})), 'owner', answer);
+    expect(screen.getAllByRole('heading', { name: 'Subscription' })).toHaveLength(1);
+    expect(planLine()).toBe('Free trial · 13 days left · 1 of 150 documents used');
+    expect(text()).not.toContain('documents remaining');
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Upgrade plan' })).not.toBeInTheDocument();
+    expect(packageCalls()).toBe(1);
+  });
+
+  it('hasTier2 false with has_subscription true: one Receipt Automation card, one read (unchanged)', async () => {
+    await renderTier1(ok({ ...RA_PACKAGE, has_subscription: true }));
+    expect(cardsOf()).toEqual([RA_CARD_TEXT]);
+    expect(packageCalls()).toBe(1);
+    expect(statusCalls(get)).toBe(0);
+    expect(screen.queryByTestId('bookkeeping-plan-line')).not.toBeInTheDocument();
+  });
+});
+
+describe('AM-342 LOW-2: no trial allowance → "Bookkeeping Service"', () => {
+  it.each([
+    ['documents_allowed 0', { documents_allowed: 0, documents_used: 0 }],
+    ['documents_allowed null', { documents_allowed: null }],
+    ['documents_allowed negative', { documents_allowed: -5 }],
+  ])('%s: T5, no counter, no bar', async (_label, o) => {
+    await renderTier2(ok(trial(o)));
+    expect(planLine()).toBe('Bookkeeping Service');
+    expect(screen.queryByTestId('bookkeeping-usage-bar')).not.toBeInTheDocument();
+    expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
+  });
+});
+
+describe('AM-342 LOW-3: access switched off (has_access false) → "Bookkeeping Service", whatever the status', () => {
+  it.each([
+    ['trialing', trial({})],
+    ['active Growth', body({ status: 'active', plan: 'growth', plan_documents: 250 })],
+    ['past_due Growth', body({ status: 'past_due', plan: 'growth', plan_documents: 250 })],
+    ['complimentary', body({ status: 'active', complimentary: true, plan: null, plan_documents: 300 })],
+  ])('%s with has_access false: T5, no counter, no bar', async (_label, b) => {
+    await renderTier2(ok({ ...b, has_access: false }));
+    expect(planLine()).toBe('Bookkeeping Service');
+    expect(screen.queryByTestId('bookkeeping-usage-bar')).not.toBeInTheDocument();
+    expect(manageLink()).toHaveAttribute('href', '/accounting/subscription');
+  });
+
+  it('has_access absent: the trial line as before (absent is unknown, not off)', async () => {
+    const { has_access: _drop, ...rest } = trial({});
+    void _drop;
+    await renderTier2(ok(rest));
+    expect(planLine()).toBe('Free trial · 13 days left · 1 of 150 documents used');
   });
 });
