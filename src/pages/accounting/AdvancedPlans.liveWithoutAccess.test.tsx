@@ -215,16 +215,18 @@ describe('isLiveWithoutAccess: live status AND has_access exactly false', () => 
 // ── With has_access true or absent: exactly today ─────────────────────────
 // Measured at a7f4736 (S98 G15 B6c), the same capture as above.
 const TODAY: Record<string, Capture> = {
+  // re-measured at G49 (AM-339): a trial shows Choose this plan on all three cards
   'trialing|true|owner|plain': {
     state: 'Free trial ends on 31 December 2026.A smaller plan chosen during the trial starts when the trial ends.Your Receipt Automation plan will be set to end when your paid Bookkeeping Service plan starts. You can check it in Settings → Subscription → Manage billing.',
-    buttons: ['Change plan', 'Change plan', 'Open billing portal'],
-    manage: true, current: 1, waiting: false, packageRead: true,
+    buttons: ['Choose this plan', 'Choose this plan', 'Choose this plan', 'Open billing portal'],
+    manage: true, current: 0, waiting: false, packageRead: true,
     banner: 'Free trial: ends on 31 December 2026. Your plan starts then if a card is on file.Manage billing',
   },
+  // re-measured at G49 (AM-339): a trial shows Choose this plan on all three cards
   'trialing|true|owner|rich': {
     state: 'Free trial ends on 31 December 2026.A smaller plan chosen during the trial starts when the trial ends.Your plan ends on 31 December 2026 and will not renew.Your Receipt Automation plan will be set to end when your paid Bookkeeping Service plan starts. You can check it in Settings → Subscription → Manage billing.',
-    buttons: ['Change plan', 'Change plan', 'Open billing portal'],
-    manage: true, current: 1, waiting: true, packageRead: true,
+    buttons: ['Choose this plan', 'Choose this plan', 'Choose this plan', 'Open billing portal'],
+    manage: true, current: 0, waiting: true, packageRead: true,
     banner: 'Free trial: ends on 31 December 2026. Your plan starts then if a card is on file.Manage billing',
   },
   'trialing|true|accountant|plain': {
@@ -239,16 +241,18 @@ const TODAY: Record<string, Capture> = {
     manage: false, current: 0, waiting: false, packageRead: false,
     banner: 'Free trial: ends on 31 December 2026. The plan starts then if the owner has a card on file.',
   },
+  // re-measured at G49 (AM-339): a trial shows Choose this plan on all three cards
   'trialing|absent|owner|plain': {
     state: 'Free trial ends on 31 December 2026.A smaller plan chosen during the trial starts when the trial ends.Your Receipt Automation plan will be set to end when your paid Bookkeeping Service plan starts. You can check it in Settings → Subscription → Manage billing.',
-    buttons: ['Change plan', 'Change plan', 'Open billing portal'],
-    manage: true, current: 1, waiting: false, packageRead: true,
+    buttons: ['Choose this plan', 'Choose this plan', 'Choose this plan', 'Open billing portal'],
+    manage: true, current: 0, waiting: false, packageRead: true,
     banner: 'Free trial: ends on 31 December 2026. Your plan starts then if a card is on file.Manage billing',
   },
+  // re-measured at G49 (AM-339): a trial shows Choose this plan on all three cards
   'trialing|absent|owner|rich': {
     state: 'Free trial ends on 31 December 2026.A smaller plan chosen during the trial starts when the trial ends.Your plan ends on 31 December 2026 and will not renew.Your Receipt Automation plan will be set to end when your paid Bookkeeping Service plan starts. You can check it in Settings → Subscription → Manage billing.',
-    buttons: ['Change plan', 'Change plan', 'Open billing portal'],
-    manage: true, current: 1, waiting: true, packageRead: true,
+    buttons: ['Choose this plan', 'Choose this plan', 'Choose this plan', 'Open billing portal'],
+    manage: true, current: 0, waiting: true, packageRead: true,
     banner: 'Free trial: ends on 31 December 2026. Your plan starts then if a card is on file.Manage billing',
   },
   'trialing|absent|accountant|plain': {

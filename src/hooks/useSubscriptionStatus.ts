@@ -186,6 +186,28 @@ export const SUB_TEXT = {
   tryAgain: 'Try again',
   checkAgain: 'Check again',
   goToPlans: 'Go to plans',
+  // AM-339 (2): every card's button while the business is in its free trial.
+  chooseThisPlan: 'Choose this plan',
+} as const;
+
+// AM-339 (3) (G49): Settings → Subscription for a Bookkeeping Service
+// business. T1 is Paula's text; T3, T4, T5 and the 1-day / 0-day forms are the
+// Manager's defaults. One source each.
+export const SETTINGS_PLAN_TEXT = {
+  // T1: N = trial.days_left, X = trial.documents_used, M = trial.documents_allowed.
+  trial: (daysLeft: number, used: number, allowed: number): string => {
+    const days = daysLeft <= 0 ? 'ends today' : daysLeft === 1 ? '1 day left' : `${daysLeft} days left`;
+    return `Free trial · ${days} · ${used} of ${allowed} documents used`;
+  },
+  // T3: active or past_due, not complimentary.
+  paid: (plan: string, documents: number): string => `${plan} · ${documents} documents per billing period`,
+  // T4.
+  complimentary: (documents: number): string => `Complimentary · ${documents} documents per calendar month`,
+  // T4 when the status read gives no plan_documents.
+  complimentaryDefaultDocuments: 150,
+  // T5: any other or unknown status.
+  fallback: 'Bookkeeping Service',
+  manageSubscription: 'Manage subscription',
 } as const;
 
 // Paused, unpaid or incomplete: the service is stopped for this business and

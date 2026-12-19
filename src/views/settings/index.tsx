@@ -34,6 +34,7 @@ import { ProjectsSettingsTab } from './ProjectsSettingsTab';
 import { TeamAccessTab } from './TeamAccessTab';
 import { UnifiedBusinessProfile } from './UnifiedBusinessProfile';
 import { DeleteAccountSection } from './DeleteAccountSection';
+import { BookkeepingSubscriptionCard } from './BookkeepingSubscriptionCard';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -393,7 +394,7 @@ interface PkgStatus {
   plan_name: string;
 }
 
-const SubscriptionSection: FC<{ showError: (m: string) => void }> = ({ showError }) => {
+const ReceiptAutomationSubscriptionCard: FC<{ showError: (m: string) => void }> = ({ showError }) => {
   const [status, setStatus]     = useState<PkgStatus | null>(null);
   const [loading, setLoading]   = useState(true);
   const [managing, setManaging] = useState(false);
@@ -473,6 +474,12 @@ const SubscriptionSection: FC<{ showError: (m: string) => void }> = ({ showError
     </Section>
   );
 };
+
+// S98 G49 (AM-339 (3), E10): a Bookkeeping Service business (the same hasTier2
+// the tabs use) sees its Bookkeeping Service plan, read only from the Tier 2
+// status; everyone else sees the Receipt Automation card above, unchanged.
+const SubscriptionSection: FC<{ showError: (m: string) => void; hasTier2: boolean }> = ({ showError, hasTier2 }) =>
+  hasTier2 ? <BookkeepingSubscriptionCard /> : <ReceiptAutomationSubscriptionCard showError={showError} />;
 
 // ─── Security ─────────────────────────────────────────────────────────────────
 // PUT /api/user/password  ← {old_password, new_password, new_password2}  (byte-preserved)
@@ -616,7 +623,7 @@ export const Settings: FC = () => {
           )}
           {active === 'chart'        && hasTier2 && <ChartOfAccountsPanel />}
           {active === 'projects'     && hasTier2 && <ProjectsSettingsTab />}
-          {active === 'subscription' && <SubscriptionSection showError={showError} />}
+          {active === 'subscription' && <SubscriptionSection showError={showError} hasTier2={hasTier2} />}
           {active === 'security'     && <div className="space-y-6"><SecuritySection showSuccess={showSuccess} showError={showError} /><DeleteAccountSection /></div>}
           {active === 'team'         && hasTier2 && <TeamAccessTab showSuccess={showSuccess} showError={showError} />}
         </div>
