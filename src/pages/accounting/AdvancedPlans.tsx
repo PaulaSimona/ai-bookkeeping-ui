@@ -124,7 +124,7 @@ export const PORTAL_REREAD_MS = 3000;
 const LIVE_STATUSES = ['trialing', 'active', 'past_due'];
 const STOPPED_STATUSES = ['paused', 'unpaid', 'incomplete'];
 const PLAN_KEYS = T2_PLANS.map((p) => p.key);
-const planNameOf = (key: string | null): string | null =>
+export const planNameOf = (key: string | null): string | null =>
   T2_PLANS.find((p) => p.key === key)?.name ?? null;
 
 const PlanCard: FC<{
@@ -372,6 +372,13 @@ export const AdvancedPlans: FC = () => {
       s.billed_plan !== s.plan
         ? SUB_TEXT.w16(planNameOf(s.plan) as string)
         : null;
+    // AM-339 (2): during the free trial no card is "Current plan"; an owner who
+    // may press sees "Choose this plan" on all three (the same portal as
+    // "Change plan"), a reader who may not press sees no button.
+    if (s.status === 'trialing') {
+      if (!mayPress) return { action: null, current: false, waiting };
+      return { action: { kind: 'portal', label: SUB_TEXT.chooseThisPlan }, current: false, waiting };
+    }
     if (!mayPress) return { action: null, current, waiting };
     if (s.status === 'none' && s.can_start_checkout && !s.had_trial) {
       return {

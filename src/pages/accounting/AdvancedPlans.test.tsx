@@ -159,7 +159,9 @@ describe('DENY 3: a paused, unpaid or incomplete business is never offered a tri
 describe('DENY 4: a subscribed business never sees "Start Free Trial"', () => {
   it.each(['trialing', 'active', 'past_due'])('%s', async (status) => {
     await renderPlans(ok(STATE[status]));
-    expect(await screen.findByText(SUB_TEXT.currentPlan)).toBeInTheDocument();
+    // AM-339 (2): a trial shows "Choose this plan" on each card, no "Current plan".
+    if (status === 'trialing') expect(await screen.findAllByRole('button', { name: SUB_TEXT.chooseThisPlan })).toHaveLength(3);
+    else expect(await screen.findByText(SUB_TEXT.currentPlan)).toBeInTheDocument();
     expect(text()).not.toContain('Start Free Trial');
     expect(text()).not.toContain(SUB_TEXT.subscribe);
     expect(text()).not.toContain('15-day free trial');
@@ -227,7 +229,7 @@ describe('DENY 6 and has_access: OD-1 only for a paused business with access', (
 describe('DENY 7: nothing in G18’s scope', () => {
   it('a trialing answer with its counts shows no number used or left', async () => {
     await renderPlans(ok(STATE.trialing));
-    await screen.findByText(SUB_TEXT.currentPlan);
+    await screen.findAllByRole('button', { name: SUB_TEXT.chooseThisPlan });
     const t = text();
     expect(t).not.toMatch(/\b7\b/);
     expect(t).not.toContain('143');
@@ -262,7 +264,8 @@ describe('DENY 8: "Open billing portal" only with a billing account, for the own
 describe('DENY 9: a paying customer is never told they are paused or must pay', () => {
   it.each(['trialing', 'active'])('%s: no payment sentence and no OD-1', async (status) => {
     await renderPlans(ok(STATE[status]));
-    await screen.findByText(SUB_TEXT.currentPlan);
+    if (status === 'trialing') await screen.findAllByRole('button', { name: SUB_TEXT.chooseThisPlan });
+    else await screen.findByText(SUB_TEXT.currentPlan);
     for (const w of PAYMENT_WORDS) expect(text()).not.toContain(w);
     expect(text()).not.toContain(SUB_TEXT.updateCard);
   });
@@ -337,14 +340,13 @@ describe('the states (trace 3.1)', () => {
     expect(screen.queryByTestId('plan-state')).not.toBeInTheDocument();
   });
 
-  it('trialing: W9 on the plan\'s card, W10 on the others, W13 with the date, W14', async () => {
+  it('trialing: "Choose this plan" on all three cards, no "Current plan" (AM-339), W13 with the date, W14', async () => {
     await renderPlans(ok(STATE.trialing));
-    const starter = await screen.findByTestId('plan-card-starter');
-    expect(within(starter).getByText('Current plan')).toBeInTheDocument();
-    expect(within(starter).queryByRole('button')).not.toBeInTheDocument();
-    for (const key of ['growth', 'pro']) {
-      expect(within(screen.getByTestId(`plan-card-${key}`)).getByRole('button', { name: 'Change plan' })).toBeInTheDocument();
+    await screen.findByTestId('plan-card-starter');
+    for (const key of ['starter', 'growth', 'pro']) {
+      expect(within(screen.getByTestId(`plan-card-${key}`)).getByRole('button', { name: 'Choose this plan' })).toBeInTheDocument();
     }
+    expect(screen.queryByText('Current plan')).not.toBeInTheDocument();
     expect(screen.getByText('Free trial ends on 31 December 2026.')).toBeInTheDocument();
     expect(screen.getByText('A smaller plan chosen during the trial starts when the trial ends.')).toBeInTheDocument();
     expect(text()).not.toContain(SUB_TEXT.w15);
