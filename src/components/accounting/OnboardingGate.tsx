@@ -12,6 +12,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@/store/store';
 import { useOrgMe } from '@/hooks/useAccounts';
+import {
+  HELP_LEAD,
+  ONBOARDING_NO_OPENING_BALANCE,
+  ONBOARDING_NO_TAX_PROFILE,
+  SUPPORT_EMAIL,
+  SUPPORT_MAILTO,
+} from './onboardingTexts';
 
 const REDIRECT_FLAG = 'onboarding_redirect_done';
 
@@ -61,9 +68,17 @@ const GatedLayer: FC<PropsWithChildren> = ({ children }) => {
   return (
     <>
       {showBanner && (
-        <div className="flex items-center gap-3 bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-sm text-amber-800">
+        <div
+          className="flex items-center gap-3 bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-sm text-amber-800"
+          data-testid="onboarding-banner"
+        >
           <span className="flex-1">
-            Finish setting up your books — the accounting agent can't post documents until setup is complete.
+            {hasTaxProfile === false ? ONBOARDING_NO_TAX_PROFILE : ONBOARDING_NO_OPENING_BALANCE}{' '}
+            {HELP_LEAD}
+            <a href={SUPPORT_MAILTO} className="font-semibold text-amber-900 underline hover:text-amber-700">
+              {SUPPORT_EMAIL}
+            </a>
+            .
           </span>
           <Link
             to="/onboarding"
