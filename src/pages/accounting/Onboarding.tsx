@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import api from '@/utils/api';
 import { PageLoader } from '@/components/Loader';
 import { TaxProfileForm } from '@/components/accounting/TaxProfileForm';
+import { HELP_LEAD, SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/components/accounting/onboardingTexts';
 import { AccountPicker } from '@/components/AccountPicker';
 import { useOrgContext } from '@/context/OrgContext';
 import { useOrgMe } from '@/hooks/useAccounts';
@@ -347,6 +348,13 @@ export const Onboarding: FC = () => {
           <h1 className="text-2xl font-bold text-gray-900">Set up your books</h1>
           <p className="mt-1 text-sm text-gray-500">
             Three quick steps so the accounting agent can treat every document correctly.
+          </p>
+          <p className="mt-1 text-sm text-gray-500" data-testid="onboarding-help">
+            {HELP_LEAD}
+            <a href={SUPPORT_MAILTO} className="text-[#0066FF] hover:underline">
+              {SUPPORT_EMAIL}
+            </a>
+            .
           </p>
         </div>
 
