@@ -101,6 +101,11 @@ export interface BankRow {
   reported_direction: string | null; // money_in | money_out
   reported_date: string | null;
   reported_at: string | null; // when the report was recorded
+  // S98 G35c-UI (backend G35c-2, AM-383 / AM-390): which bank report is open
+  // on the row's LINE, whatever the reason on its ticket — a card hold's
+  // report sits beside it. Optional because a list read before G35c-2 does
+  // not carry it; missing is read as 'none'.
+  open_bank_report?: 'none' | 'change' | 'removal' | 'both';
   // Where the ticket stood before a report sent it to review.
   routed_from_status: string | null;
   routed_from_reason: string | null;
@@ -134,6 +139,15 @@ export const POSSIBLE_DUPLICATE_REASON = 'possible_duplicate_bank_row';
 // and REASON_POSTED_REMOVAL). A row always shows the server's label for them.
 export const BANK_CHANGE_REASON = 'plaid_modified_after_posting';
 export const BANK_REMOVAL_REASON = 'plaid_posted_removal_reported';
+
+// The routing reasons of a card payment held for staff (S98 G35c-UI, AM-390):
+// accounting/card_settlement.py REASON_UNREGISTERED, REASON_AMBIGUOUS and
+// REASON_CLEARING_CONFLICT (= plaid_sync_service._REMOVAL_KEEPS_REASONS).
+export const CARD_HOLD_REASONS: readonly string[] = [
+  'card_unregistered',
+  'card_ambiguous',
+  'card_clearing_conflict',
+];
 
 // The ticket statuses the list filters on — mirrors the server's own set
 // (accounting/models.py BankTransactionAccountingState.Status, in its
@@ -485,22 +499,59 @@ const hasOpenReport = (row: BankRow, reason: string): boolean =>
   !row.pending &&
   !row.excluded;
 
+// Whether the open bank report on the row's line (open_bank_report, S98
+// G35c-UI) includes that half: 'both' includes each. Missing is 'none'.
+export const openReportIncludes = (row: BankRow, half: 'change' | 'removal'): boolean => {
+  const open = row.open_bank_report ?? 'none';
+  return open === half || open === 'both';
+};
+
+// A report BESIDE the ticket (S98 G35c-UI, AM-390 #2): the ticket is in review
+// for another reason — a card payment, a re-routed or merged draft — and the
+// server says that half is open on the line. The payload does not say whether
+// the ticket's own draft is in review (AM-390 #4): where it is not, the server
+// refuses in its own words.
+const beside = (row: BankRow, half: 'change' | 'removal'): boolean =>
+  row.ticket_status === 'needs_review' &&
+  !row.pending &&
+  !row.excluded &&
+  row.routing_reason !== BANK_CHANGE_REASON &&
+  row.routing_reason !== BANK_REMOVAL_REASON &&
+  openReportIncludes(row, half);
+
 // Any open bank report (DEFAULT 7): while one is open, confirm, manual match
 // and unmatch are not offered — the server refuses them (bank_report_open),
 // because they would settle or unsettle the row and drop the report unread.
-// Reject still is: it takes a suggestion off and leaves the report alone.
+// Reject still is: it takes a suggestion off and leaves the report alone. A
+// card hold with a report open beside it is refused the same way; a row held
+// for any other reason keeps its match actions (AM-390 #2, the server's rule).
 export const hasOpenBankReport = (row: BankRow): boolean =>
-  row.routing_reason === BANK_CHANGE_REASON || row.routing_reason === BANK_REMOVAL_REASON;
+  row.routing_reason === BANK_CHANGE_REASON ||
+  row.routing_reason === BANK_REMOVAL_REASON ||
+  (row.routing_reason != null &&
+    CARD_HOLD_REASONS.includes(row.routing_reason) &&
+    (row.open_bank_report ?? 'none') !== 'none');
 
 // A change the bank reported: accept it, or keep the row as posted. Assigned
-// reviewers and super users alike.
-export const canAcceptBankChange = (row: BankRow): boolean => hasOpenReport(row, BANK_CHANGE_REASON);
-export const canKeepAsPosted = (row: BankRow): boolean => hasOpenReport(row, BANK_CHANGE_REASON);
+// reviewers and super users alike. Accepting needs the bank's values: a merged
+// row's survivor may have none (AM-390 #2, F-4).
+export const canAcceptBankChange = (row: BankRow): boolean =>
+  (hasOpenReport(row, BANK_CHANGE_REASON) || beside(row, 'change')) && row.reported_amount != null;
+export const canKeepAsPosted = (row: BankRow): boolean =>
+  hasOpenReport(row, BANK_CHANGE_REASON) || beside(row, 'change');
 
 // A removal the bank reported: accept it — a super user's action, so whether
-// the viewer may is the caller's question (useStaffMe) — or keep the row.
-export const canMarkBankRemoved = (row: BankRow): boolean => hasOpenReport(row, BANK_REMOVAL_REASON);
-export const canKeepBankRow = (row: BankRow): boolean => hasOpenReport(row, BANK_REMOVAL_REASON);
+// the viewer may is the caller's question (useStaffMe) — or keep the row. The
+// 'both' gate applies to a report BESIDE the ticket: there "keep row" would
+// decide the open change unread, while "Keep as posted" decides it first and
+// then Keep row appears (AM-390 #2, F-2 / D-3). Under the removal reason Keep
+// row is offered as at 9cef2cf, 'both' too: the server refuses the change exits
+// there, so it is the only way to keep the row; it also decides a stored change
+// (AM-397, until G35d).
+export const canMarkBankRemoved = (row: BankRow): boolean =>
+  hasOpenReport(row, BANK_REMOVAL_REASON) || beside(row, 'removal');
+export const canKeepBankRow = (row: BankRow): boolean =>
+  hasOpenReport(row, BANK_REMOVAL_REASON) || (beside(row, 'removal') && row.open_bank_report !== 'both');
 
 // Confirm the row's suggested match. 409 {code, detail} — no_suggestion,
 // not_suggested, line_not_live, row_pending, row_excluded.
