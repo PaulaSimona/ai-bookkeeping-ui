@@ -2,7 +2,9 @@
 // and the "Bank reported" panel read open_bank_report — what the server says is
 // open on the row's LINE — as well as the ticket's reason. A report beside a
 // ticket in review for another reason offers its buttons and shows in the
-// panel; both open shows both sections, the change first, and no "Keep row";
+// panel (beside, the removal part only while the ticket is in review: AM-397);
+// both open shows both sections, the change first, and no "Keep row" beside the
+// ticket (under the removal reason Keep row shows, as at 9cef2cf: AM-397);
 // a card hold with an open report loses confirm, manual match and unmatch
 // (reject stays); a row under another reason keeps them. Existing texts only.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
@@ -301,6 +303,51 @@ describe('T6: the "Bank reported" panel', () => {
     expect(parts(panel() as HTMLElement)).toEqual([`label: ${REMOVAL_LABEL}`, 'removal sentence']);
   });
 
+  it('a removal beside a ticket not in review shows no removal part; under the removal reason it does (AM-397, F-2)', async () => {
+    const user = userEvent.setup();
+    const waiting = { ticket_status: 'waiting_document', ticket_status_label: 'Waiting for Document' };
+    serve([
+      card('WAITING CARD REMOVAL', { ...waiting, open_bank_report: 'removal' }),
+      card('WAITING CARD BOTH', { ...waiting, open_bank_report: 'both', ...VALUES }),
+      bankRow('WAITING OTHER REMOVAL', { ...waiting, routing_reason: 'possible_transfer', open_bank_report: 'removal' }),
+      bankRow('WAITING OTHER BOTH', { ...waiting, routing_reason: 'possible_transfer', open_bank_report: 'both', ...VALUES }),
+      bankRow('WAITING NO REASON STORED', { ...waiting, open_bank_report: 'removal', ...VALUES }),
+      bankRow('WAITING REMOVAL REASON', { ...waiting, routing_reason: REMOVAL, routing_reason_label: REMOVAL_LABEL, open_bank_report: 'removal' }),
+      card('REVIEW CARD REMOVAL', { open_bank_report: 'removal' }),
+    ]);
+    render(<InternalBankRows />);
+
+    // Removal only: no panel at all, and no button.
+    await openRow(user, 'WAITING CARD REMOVAL');
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.queryByText(REMOVAL_SENTENCE)).not.toBeInTheDocument();
+    expect(actions()).toEqual([]);
+
+    await openRow(user, 'WAITING OTHER REMOVAL');
+    expect(panel()).not.toBeInTheDocument();
+
+    // Both: the change values only, no removal sentence.
+    await openRow(user, 'WAITING CARD BOTH');
+    expect(parts(panel() as HTMLElement)).toEqual(['change']);
+    expect(screen.queryByText(REMOVAL_SENTENCE)).not.toBeInTheDocument();
+
+    await openRow(user, 'WAITING OTHER BOTH');
+    expect(parts(panel() as HTMLElement)).toEqual(['change']);
+
+    // A stored (decided) change beside an open removal still stays hidden there:
+    // the change part reads what is open, as at c1c880c.
+    await openRow(user, 'WAITING NO REASON STORED');
+    expect(panel()).not.toBeInTheDocument();
+
+    // Under the removal reason the panel shows whatever the status, as at 9cef2cf.
+    await openRow(user, 'WAITING REMOVAL REASON');
+    expect(parts(panel() as HTMLElement)).toEqual([`label: ${REMOVAL_LABEL}`, 'removal sentence']);
+
+    // The same removal beside a ticket in review shows.
+    await openRow(user, 'REVIEW CARD REMOVAL');
+    expect(parts(panel() as HTMLElement)).toEqual(['removal sentence']);
+  });
+
   it("the merge marker's survivor shows — for the bank's amount and date", async () => {
     const user = userEvent.setup();
     serve([bankRow('SURVIVOR', { routing_reason: 'stale_match', open_bank_report: 'change' })]);
@@ -314,6 +361,26 @@ describe('T6: the "Bank reported" panel', () => {
     expect(value(p, 'Bank date')).toBe('—');
     expect(value(p, 'Reported')).toBe('—');
   });
+
+  // The server's own marker (F-4): reported_at set, the bank's amount, direction
+  // and date null.
+  it("the survivor as the server marks it: — for the bank's amount and date, Reported the time, Keep as posted only", async () => {
+    const user = userEvent.setup();
+    serve([
+      bankRow('SURVIVOR MARKED', { routing_reason: 'stale_match', open_bank_report: 'change', reported_at: '2026-09-22T14:05:00Z' }),
+    ]);
+    render(<InternalBankRows />);
+
+    await openRow(user, 'SURVIVOR MARKED');
+    const p = panel() as HTMLElement;
+    expect(parts(p)).toEqual(['change']);
+    expect(value(p, 'Books amount')).toBe('156.80 CAD');
+    expect(value(p, 'Bank amount')).toBe('—');
+    expect(value(p, 'Bank date')).toBe('—');
+    expect(value(p, 'Reported')).toBe('2026-09-22T14:05:00Z');
+    // Of the report buttons, Keep as posted only (the match action is the row's own).
+    await waitFor(() => expect(actions()).toEqual(['Match to a line…', 'Keep as posted']));
+  });
 });
 
 // ─── T7: one render, the review's §12 cases the payload can express ───────────────
@@ -325,8 +392,9 @@ describe("T7: each button's visibility on the review's §12 cases", () => {
       // The 11 under a report reason: their buttons as before (s18, s19).
       ['ON REMOVAL', old(bankRow('ON REMOVAL', { routing_reason: REMOVAL, routing_reason_label: REMOVAL_LABEL, row_kind: 'matched' })), ['Bank removed it', 'Keep row']],
       ['ON CHANGE', old(bankRow('ON CHANGE', { routing_reason: CHANGE, routing_reason_label: CHANGE_LABEL, row_kind: 'matched', ...VALUES })), ['Accept bank change', 'Keep as posted']],
-      // A report reason with both open (s20, s21): that reason's buttons, no Keep row.
-      ['ON REMOVAL BOTH', bankRow('ON REMOVAL BOTH', { routing_reason: REMOVAL, routing_reason_label: REMOVAL_LABEL, row_kind: 'matched', open_bank_report: 'both', ...VALUES }), ['Bank removed it']],
+      // A report reason with both open (s20, s21): that reason's buttons, Keep row
+      // included under the removal reason, as at 9cef2cf (AM-397, until G35d).
+      ['ON REMOVAL BOTH', bankRow('ON REMOVAL BOTH', { routing_reason: REMOVAL, routing_reason_label: REMOVAL_LABEL, row_kind: 'matched', open_bank_report: 'both', ...VALUES }), ['Bank removed it', 'Keep row']],
       ['ON CHANGE BOTH', bankRow('ON CHANGE BOTH', { routing_reason: CHANGE, routing_reason_label: CHANGE_LABEL, row_kind: 'matched', open_bank_report: 'both', ...VALUES }), ['Accept bank change', 'Keep as posted']],
       // A card hold with a report beside it (c06–c08 show the removal pair; the server decides).
       ['CARD CHANGE', card('CARD CHANGE', { open_bank_report: 'change', ...VALUES }), ['Accept bank change', 'Keep as posted']],
@@ -360,6 +428,7 @@ describe("T7: each button's visibility on the review's §12 cases", () => {
       [
         card('CARD BOTH', { open_bank_report: 'both', ...VALUES }),
         card('CARD REMOVAL', { open_bank_report: 'removal' }),
+        bankRow('ON REMOVAL BOTH', { routing_reason: REMOVAL, routing_reason_label: REMOVAL_LABEL, row_kind: 'matched', open_bank_report: 'both', ...VALUES }),
       ],
       'reviewer',
     );
@@ -370,5 +439,8 @@ describe("T7: each button's visibility on the review's §12 cases", () => {
     await waitFor(() => expect(actions()).toEqual(['Keep row']));
     await openRow(user, 'CARD BOTH');
     await waitFor(() => expect(actions()).toEqual(['Accept bank change', 'Keep as posted']));
+    // Under the removal reason with both open: Keep row, as at 9cef2cf (AM-397).
+    await openRow(user, 'ON REMOVAL BOTH');
+    await waitFor(() => expect(actions()).toEqual(['Keep row']));
   });
 });

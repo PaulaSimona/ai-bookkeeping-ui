@@ -541,13 +541,17 @@ export const canKeepAsPosted = (row: BankRow): boolean =>
   hasOpenReport(row, BANK_CHANGE_REASON) || beside(row, 'change');
 
 // A removal the bank reported: accept it — a super user's action, so whether
-// the viewer may is the caller's question (useStaffMe) — or keep the row. Not
-// "keep row" while a change is open too: it would decide that change unread
-// (AM-390 #2, F-2 / D-3).
+// the viewer may is the caller's question (useStaffMe) — or keep the row. The
+// 'both' gate applies to a report BESIDE the ticket: there "keep row" would
+// decide the open change unread, while "Keep as posted" decides it first and
+// then Keep row appears (AM-390 #2, F-2 / D-3). Under the removal reason Keep
+// row is offered as at 9cef2cf, 'both' too: the server refuses the change exits
+// there, so it is the only way to keep the row; it also decides a stored change
+// (AM-397, until G35d).
 export const canMarkBankRemoved = (row: BankRow): boolean =>
   hasOpenReport(row, BANK_REMOVAL_REASON) || beside(row, 'removal');
 export const canKeepBankRow = (row: BankRow): boolean =>
-  (hasOpenReport(row, BANK_REMOVAL_REASON) || beside(row, 'removal')) && row.open_bank_report !== 'both';
+  hasOpenReport(row, BANK_REMOVAL_REASON) || (beside(row, 'removal') && row.open_bank_report !== 'both');
 
 // Confirm the row's suggested match. 409 {code, detail} — no_suggestion,
 // not_suggested, line_not_live, row_pending, row_excluded.

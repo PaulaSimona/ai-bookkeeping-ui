@@ -1,8 +1,9 @@
 // S98 G35c-UI (AM-390, AM-392): the bank-report predicates read what the server
 // says about the LINE (open_bank_report), not only the ticket's reason. A report
 // beside a ticket in review for another reason (a card hold, a re-routed or
-// merged draft) offers its two buttons; "Keep row" is not offered while both a
-// change and a removal are open; accepting needs the bank's values; a card hold
+// merged draft) offers its two buttons; "Keep row" is not offered beside the
+// ticket while both a change and a removal are open (under the removal reason it
+// is, as at 9cef2cf: AM-397); accepting needs the bank's values; a card hold
 // with a report open beside it loses its match actions, as the server refuses
 // them. A list read before G35c-2 (no open_bank_report) answers as at 9cef2cf,
 // except accept on a change-reason row with no stored amount (AM-392).
@@ -191,14 +192,14 @@ describe('T2: the predicates over reason × open_bank_report', () => {
     }
   });
 
-  it('under the removal reason: its two buttons, no Keep row on both, never the change ones', () => {
+  it('under the removal reason: its two buttons whatever the value (Keep row on both too, AM-397), never the change ones', () => {
     for (const v of VALUES) {
       expect({ v, ...answer(row({ routing_reason: BANK_REMOVAL_REASON, open_bank_report: v })) }).toEqual({
         v,
         accept: false,
         keepPosted: false,
         removed: true,
-        keepRow: v !== 'both',
+        keepRow: true,
         blocks: true,
       });
     }
@@ -280,11 +281,11 @@ describe('T2: the predicates over reason × open_bank_report', () => {
   });
 });
 
-// ─── T3: no Keep row while both are open ──────────────────────────────────────────
+// ─── T3: no Keep row beside the ticket while both are open ────────────────────────
 
 describe('T3: both open', () => {
-  it('Keep row is not offered, Bank removed it still is — on the removal reason and beside', () => {
-    for (const reason of [BANK_REMOVAL_REASON, CARD, 'stale_match']) {
+  it('beside the ticket: Keep row is not offered, Bank removed it still is', () => {
+    for (const reason of [CARD, 'stale_match']) {
       const both = row({ routing_reason: reason, open_bank_report: 'both' });
       expect({ reason, keepRow: canKeepBankRow(both), removed: canMarkBankRemoved(both) }).toEqual({
         reason,
@@ -294,6 +295,15 @@ describe('T3: both open', () => {
       // The same row with only the removal open offers Keep row.
       expect(canKeepBankRow({ ...both, open_bank_report: 'removal' })).toBe(true);
     }
+  });
+
+  it('under the removal reason: Keep row and Bank removed it are both offered, as at 9cef2cf (AM-397)', () => {
+    const both = row({ routing_reason: BANK_REMOVAL_REASON, open_bank_report: 'both' });
+    expect({ keepRow: canKeepBankRow(both), removed: canMarkBankRemoved(both) }).toEqual({
+      keepRow: true,
+      removed: true,
+    });
+    expect(canKeepBankRow({ ...both, open_bank_report: 'removal' })).toBe(true);
   });
 });
 
@@ -314,6 +324,13 @@ describe("T4: the merge marker's survivor", () => {
     expect(canKeepAsPosted(survivor)).toBe(true);
     // The same row with the bank's values offers both.
     expect(canAcceptBankChange({ ...survivor, reported_amount: '160.10' })).toBe(true);
+  });
+
+  // The server's own marker (F-4): reported_at set, the bank's values null.
+  it('the same with reported_at set, as the server marks it', () => {
+    const marked = { ...survivor, reported_at: '2026-09-22T14:05:00Z' };
+    expect(canAcceptBankChange(marked)).toBe(false);
+    expect(canKeepAsPosted(marked)).toBe(true);
   });
 
   it('the same on a card hold and under the change reason', () => {

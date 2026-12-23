@@ -241,13 +241,19 @@ const Detail: FC<{ label: string; children: ReactNode }> = ({ label, children })
 // says a change is open as well; then both show, the change first. A removal
 // beside the ticket shows no label line: the ticket's reason is not the
 // report's (it is in the Routing reason field above).
+// AM-397 (F-2): a removal beside the ticket shows only while the ticket is in
+// review, where its buttons can act; under the removal reason it shows whatever
+// the status, as at 9cef2cf. A stored change stays hidden beside an open removal
+// either way.
 const BankReportPanel: FC<{ row: BankRow }> = ({ row }) => {
   const removalReason = row.routing_reason === BANK_REMOVAL_REASON;
-  const removal = removalReason || openReportIncludes(row, 'removal');
+  const removalOpen = removalReason || openReportIncludes(row, 'removal');
+  const removal =
+    removalReason || (openReportIncludes(row, 'removal') && row.ticket_status === 'needs_review');
   const change =
     openReportIncludes(row, 'change') ||
     row.routing_reason === BANK_CHANGE_REASON ||
-    (row.reported_at != null && !removal);
+    (row.reported_at != null && !removalOpen);
   if (!removal && !change) return null;
   const removalNote = removal && (
     <>
