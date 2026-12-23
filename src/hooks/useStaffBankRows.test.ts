@@ -777,8 +777,12 @@ describe('bank reports: which rows offer which action', () => {
 
   it('change actions only on an open change report in the books', () => {
     const open = report(BANK_CHANGE_REASON);
+    // AM-392 (S98 G35c-UI): accepting needs the bank's values; keeping the
+    // row as posted does not.
+    expect(canAcceptBankChange(open)).toBe(false);
+    expect(canKeepAsPosted(open)).toBe(true);
+    expect(canAcceptBankChange({ ...open, reported_amount: '160.10' })).toBe(true);
     for (const can of [canAcceptBankChange, canKeepAsPosted]) {
-      expect(can(open)).toBe(true);
       expect(can(report(BANK_REMOVAL_REASON))).toBe(false);
       expect(can(report('unmatched_by_staff'))).toBe(false);
       expect(can(row({ routing_reason: BANK_CHANGE_REASON, ticket_status: 'waiting_document' }))).toBe(false);
