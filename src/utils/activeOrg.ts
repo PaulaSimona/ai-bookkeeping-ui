@@ -117,7 +117,11 @@ export const isInternalStaffOf = (payload: any): boolean =>
 // itself is unchanged, so the internal guards' deny-bounce (R-S27-D) is untouched.
 export const staffAwareHomePath = (payload: any, tier1Fallback: string): string => {
   if (isInternalStaffOf(payload)) return '/internal/queue';
-  if (!hasTier2Of(payload) && signupChoice.readFresh(userKeyOf(payload), Date.now())) return signupChoice.DESTINATION;
+  // S98 G60 (AM-444): with a stored size, that size's constant destination.
+  if (!hasTier2Of(payload)) {
+    const destination = signupChoice.freshDestination(userKeyOf(payload), Date.now());
+    if (destination) return destination;
+  }
   return authedHomePath(payload, tier1Fallback);
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */

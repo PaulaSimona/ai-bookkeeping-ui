@@ -24,6 +24,9 @@ export interface RegisterPayload {
   // S98 G56 (AM-425): sent only for a visitor who came with the Bookkeeping
   // Service marker; the server accepts this one word and drops anything else.
   plan?: 'bookkeeping';
+  // S98 G60 (AM-444): sent only beside plan, one of three words; the server
+  // drops anything else.
+  size?: 'starter' | 'growth' | 'pro';
 }
 
 const EMPTY_ERRORS = {

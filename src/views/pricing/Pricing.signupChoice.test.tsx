@@ -2,6 +2,8 @@
 // the three Bookkeeping Service buttons on /pricing go to
 // /register?plan=bookkeeping; signed in, to /accounting/subscription (as
 // today). The three Receipt Automation buttons go to the bare /register.
+// S98 G60 (AM-444): restated — each Bookkeeping Service button carries its
+// own size (Starter, Growth, Pro in page order), signed out and signed in.
 // Invented fixtures only.
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
@@ -43,21 +45,21 @@ const targetsOf = (name: string) =>
   });
 
 describe('/pricing buttons', () => {
-  it('signed out: the three Bookkeeping Service buttons → /register?plan=bookkeeping', () => {
+  it('signed out: the three Bookkeeping Service buttons → /register?plan=bookkeeping with their own size', () => {
     renderPricing(false);
     expect(targetsOf('Start 15-Day Free Trial')).toEqual([
-      '/register?plan=bookkeeping',
-      '/register?plan=bookkeeping',
-      '/register?plan=bookkeeping',
+      '/register?plan=bookkeeping&size=starter',
+      '/register?plan=bookkeeping&size=growth',
+      '/register?plan=bookkeeping&size=pro',
     ]);
   });
 
-  it('signed in: the three Bookkeeping Service buttons → /accounting/subscription, as today', () => {
+  it('signed in: the three Bookkeeping Service buttons → /accounting/subscription with their own size', () => {
     renderPricing(true);
     expect(targetsOf('Start 15-Day Free Trial')).toEqual([
-      '/accounting/subscription',
-      '/accounting/subscription',
-      '/accounting/subscription',
+      '/accounting/subscription?size=starter',
+      '/accounting/subscription?size=growth',
+      '/accounting/subscription?size=pro',
     ]);
   });
 

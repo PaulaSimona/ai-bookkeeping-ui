@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import { type RootState } from '@/store/store';
 import logoSvg from '@/assets/logo.svg';
 import SiteFooter from '@/components/Layout/SiteFooter';
+import { DESTINATIONS, REGISTER_PATHS, type Size } from '@/utils/signupChoice';
 
 // ─── Plan data ────────────────────────────────────────────────────────────────
 
@@ -77,9 +78,9 @@ const PLANS = [
 // say "documents per month" (O-S96-2): that quota genuinely is monthly and counts
 // every uploaded document (billing/plans.py _PLAN_QUOTA). Matches the landing page.
 const BOOKKEEPING_SERVICE_PLANS = [
-  { id: 'bs-starter', name: 'Starter', price: 99, docs: '150 docs', highlight: false },
-  { id: 'bs-growth', name: 'Growth', price: 199, docs: '250 docs', highlight: true, badge: 'Most chosen' },
-  { id: 'bs-pro', name: 'Pro', price: 399, docs: '500 docs', highlight: false },
+  { id: 'bs-starter', size: 'starter', name: 'Starter', price: 99, docs: '150 docs', highlight: false },
+  { id: 'bs-growth', size: 'growth', name: 'Growth', price: 199, docs: '250 docs', highlight: true, badge: 'Most chosen' },
+  { id: 'bs-pro', size: 'pro', name: 'Pro', price: 399, docs: '500 docs', highlight: false },
 ] as const;
 
 export const Pricing: FC = () => {
@@ -87,8 +88,9 @@ export const Pricing: FC = () => {
   const { user } = useSelector((s: RootState) => s.auth);
   // Logged-out → create an account first; logged-in → the in-app
   // Bookkeeping Service plans page (live checkout).
-  const bookkeepingCta = () =>
-    navigate(user ? '/accounting/subscription' : '/register?plan=bookkeeping');
+  // S98 G60 (AM-444): each card carries its own size, as a constant.
+  const bookkeepingCta = (size: Size) =>
+    navigate(user ? DESTINATIONS[size] : REGISTER_PATHS[size]);
 
   const CheckIcon = () => (
     <svg className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
@@ -234,7 +236,7 @@ export const Pricing: FC = () => {
 
                   <div className="px-6 pb-6">
                     <button
-                      onClick={bookkeepingCta}
+                      onClick={() => bookkeepingCta(plan.size)}
                       className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#0A1628] hover:bg-[#112040] py-3 text-sm font-semibold text-white transition-colors"
                     >
                       Start 15-Day Free Trial

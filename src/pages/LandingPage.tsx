@@ -31,6 +31,7 @@ import logoSvg from '@/assets/logo.svg';
 import dashboardPreview from '@/assets/dashboard-illustrative.webp';
 import { LightboxImage } from '@/components/Lightbox';
 import { FOOTER_SERVICE_LINKS } from '@/constants/footerLinks';
+import { REGISTER_PATHS } from '@/utils/signupChoice';
 
 // ─── Tokens (lifted from the prototype) ──────────────────────────────────────
 
@@ -173,10 +174,12 @@ const SECURITY = [
 
 // DR-8 / mini copy gate B: audience-fit descriptors, zero count or time-period
 // claims. The counts live in `docs` and stay unit-free.
+// S98 G60 (AM-444): each card's button carries its own size (a constant of
+// signupChoice.ts); the other sign-up buttons keep plan=bookkeeping alone.
 const T2_PLANS = [
-  { name: 'Starter', price: '$99', docs: '150 docs', note: 'For owner-operated businesses with steady, modest volume.', tag: '', dark: false },
-  { name: 'Growth', price: '$199', docs: '250 docs', note: 'For growing businesses with suppliers, clients, and regular invoicing.', tag: 'Most chosen', dark: true },
-  { name: 'Pro', price: '$399', docs: '500 docs', note: 'For higher-volume businesses that want everything maintained.', tag: '', dark: false },
+  { name: 'Starter', price: '$99', docs: '150 docs', note: 'For owner-operated businesses with steady, modest volume.', tag: '', dark: false, register: REGISTER_PATHS.starter },
+  { name: 'Growth', price: '$199', docs: '250 docs', note: 'For growing businesses with suppliers, clients, and regular invoicing.', tag: 'Most chosen', dark: true, register: REGISTER_PATHS.growth },
+  { name: 'Pro', price: '$399', docs: '500 docs', note: 'For higher-volume businesses that want everything maintained.', tag: '', dark: false, register: REGISTER_PATHS.pro },
 ];
 
 const T1_PLANS = [
@@ -937,7 +940,7 @@ export const LandingPage: FC = () => {
                 <div className="text-[15px] font-medium">{p.docs}</div>
                 <div className="text-[14px] leading-[1.55]" style={{ color: p.dark ? '#9CA3AF' : '#6B7280' }}>{p.note}</div>
                 <Link
-                  to="/register?plan=bookkeeping"
+                  to={p.register}
                   className="mt-auto inline-flex justify-center rounded-[11px] px-5 py-3.5 text-[15px] font-semibold transition hover:opacity-90"
                   style={
                     p.dark

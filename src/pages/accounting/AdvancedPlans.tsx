@@ -19,7 +19,7 @@
 // billing portal the page re-reads at most 5 times, 3 seconds apart.
 // Words: G15_B6_TEXTS_APPROVED ([B6] items), through SUB_TEXT.
 import { type FC, type ReactElement, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '@/utils/api';
 import {
   differsFromMarker,
@@ -35,6 +35,7 @@ import {
   type SubscriptionStatus,
 } from '@/hooks/useSubscriptionStatus';
 import { useClearSignupChoice } from '@/hooks/useSignupChoice';
+import * as signupChoice from '@/utils/signupChoice';
 
 interface PlanDef {
   key: string;
@@ -121,6 +122,13 @@ interface Refusal {
 export const PORTAL_REREADS = 5;
 export const PORTAL_REREAD_MS = 3000;
 
+// The line under a first trial's button (the cards' and the chosen plan's box).
+const FIRST_TRIAL_LABEL = 'Start Free Trial';
+const FIRST_TRIAL_BELOW = '15-day free trial · no card needed · cancel anytime';
+// S98 G60 (AM-444): the words of the chosen plan's box.
+const CHOSEN_BADGE = 'Your choice';
+const CHOSEN_OTHER = 'Want another plan? Choose it below.';
+
 const LIVE_STATUSES = ['trialing', 'active', 'past_due'];
 const STOPPED_STATUSES = ['paused', 'unpaid', 'incomplete'];
 const PLAN_KEYS = T2_PLANS.map((p) => p.key);
@@ -132,9 +140,10 @@ const PlanCard: FC<{
   view: CardView;
   busy: boolean;
   portalBusy: boolean;
+  chosen: boolean;
   onCheckout: (p: PlanDef) => void;
   onPortal: () => void;
-}> = ({ plan, view, busy, portalBusy, onCheckout, onPortal }) => {
+}> = ({ plan, view, busy, portalBusy, chosen, onCheckout, onPortal }) => {
   const cardCls = plan.highlight
     ? 'bg-gray-900 text-white border border-gray-900'
     : 'bg-white text-gray-900 border border-gray-200';
@@ -144,14 +153,21 @@ const PlanCard: FC<{
     : 'bg-white text-gray-900 border border-gray-300 hover:bg-gray-50';
   const btnCls = `inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${ctaCls}`;
   const { action } = view;
+  // S98 G60 (AM-444): the chosen plan's card says so, in place of its own badge.
+  const tag = chosen ? CHOSEN_BADGE : plan.tag;
 
   return (
     <div data-testid={`plan-card-${plan.key}`} className={`flex flex-col rounded-2xl p-6 shadow-sm ${cardCls}`}>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-lg font-semibold">{plan.name}</h3>
-        {plan.tag && (
-          <span className="rounded-full bg-[var(--color-primary)]/20 px-3 py-1 text-xs font-semibold text-blue-300">
-            {plan.tag}
+        {tag && (
+          <span
+            data-testid={`plan-badge-${plan.key}`}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              plan.highlight ? 'bg-[var(--color-primary)]/20 text-blue-300' : 'bg-[var(--color-primary)]/10 text-[var(--color-primary)]'
+            }`}
+          >
+            {tag}
           </span>
         )}
       </div>
@@ -204,6 +220,12 @@ export const AdvancedPlans: FC = () => {
   const { createCheckout, openPortal } = useTier2Billing();
   const { phase, data, refetch } = useSubscriptionStatus();
   useClearSignupChoice();
+  // S98 G60 (AM-444): the size pressed on the website, as one of the three
+  // constants; the plan shown is T2_PLANS's, never anything from the address.
+  const [searchParams] = useSearchParams();
+  const chosenSize = signupChoice.sizeOf(searchParams.get(signupChoice.SIZE_NAME));
+  const chosenPlanDef = chosenSize ? T2_PLANS.find((p) => p.key === chosenSize) ?? null : null;
+  const checkoutInFlight = useRef(false);
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
 
@@ -225,6 +247,17 @@ export const AdvancedPlans: FC = () => {
   const mayPress = s != null && owner && !deletion && !s.complimentary && refusal === null;
   // AM-267 (3): a live plan without access: W21 only, no buttons, no portal.
   const switchedOffLive = s != null && isLiveWithoutAccess(s);
+  // The one state in which the cards say "Start Free Trial": this owner may
+  // start the business's first trial.
+  const firstTrialPossible =
+    s != null &&
+    mayPress &&
+    !switchedOffLive &&
+    s.status === 'none' &&
+    s.can_start_checkout === true &&
+    !s.had_trial;
+  // S98 G60 (AM-444): the box above the cards, ONLY in that state.
+  const chosenPlan = firstTrialPossible ? chosenPlanDef : null;
 
   // ── The portal return (trace 7.3) ──────────────────────────────────────────
   // The marker is taken (and removed) FIRST, once per mount; then at most 5
@@ -307,6 +340,10 @@ export const AdvancedPlans: FC = () => {
   // ── Actions ────────────────────────────────────────────────────────────────
   const handleCheckout = async (plan: PlanDef) => {
     if (!plan.priceId || !mayPress) return;
+    // S98 G60 (AM-444): one press, one call, even for two presses before a
+    // render (the chosen plan's box and its card share this busy state).
+    if (checkoutInFlight.current) return;
+    checkoutInFlight.current = true;
     setNotice(null);
     setBusyKey(plan.key);
     try {
@@ -323,6 +360,7 @@ export const AdvancedPlans: FC = () => {
       }
       // 'redirect' → the page is navigating to Stripe; nothing to do.
     } finally {
+      checkoutInFlight.current = false;
       setBusyKey(null);
     }
   };
@@ -380,9 +418,9 @@ export const AdvancedPlans: FC = () => {
       return { action: { kind: 'portal', label: SUB_TEXT.chooseThisPlan }, current: false, waiting };
     }
     if (!mayPress) return { action: null, current, waiting };
-    if (s.status === 'none' && s.can_start_checkout && !s.had_trial) {
+    if (firstTrialPossible) {
       return {
-        action: { kind: 'checkout', label: 'Start Free Trial', below: '15-day free trial · no card needed · cancel anytime' },
+        action: { kind: 'checkout', label: FIRST_TRIAL_LABEL, below: FIRST_TRIAL_BELOW },
         current,
         waiting,
       };
@@ -575,7 +613,29 @@ export const AdvancedPlans: FC = () => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        {chosenPlan && (
+          <div
+            data-testid="plan-chosen"
+            className="mb-6 rounded-2xl border-2 border-[var(--color-primary)] bg-white p-6 shadow-sm"
+          >
+            <h2 className="text-lg font-semibold text-gray-900">You chose {chosenPlan.name}</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              {chosenPlan.price} after the free trial. {chosenPlan.docs}.
+            </p>
+            <button
+              type="button"
+              disabled={!chosenPlan.priceId || busyKey === chosenPlan.key}
+              onClick={() => void handleCheckout(chosenPlan)}
+              className="mt-4 inline-flex h-11 items-center justify-center rounded-lg bg-[var(--color-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busyKey === chosenPlan.key ? 'Starting…' : FIRST_TRIAL_LABEL}
+            </button>
+            <p className="mt-2 text-xs text-gray-500">{FIRST_TRIAL_BELOW}</p>
+            <p className="mt-3 text-sm text-gray-700">{CHOSEN_OTHER}</p>
+          </div>
+        )}
+
+        <div data-testid="plan-cards" className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {T2_PLANS.map((plan) => (
             <PlanCard
               key={plan.key}
@@ -583,6 +643,7 @@ export const AdvancedPlans: FC = () => {
               view={cardViewOf(plan)}
               busy={busyKey === plan.key}
               portalBusy={opening}
+              chosen={chosenPlan?.key === plan.key}
               onCheckout={handleCheckout}
               onPortal={handleStatePortal}
             />

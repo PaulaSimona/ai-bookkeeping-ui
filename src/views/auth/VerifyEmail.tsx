@@ -31,8 +31,12 @@ export const VerifyEmail: FC = () => {
   // S98 G56 (AM-425): the e-mail link of a Bookkeeping Service sign-up ends
   // with &plan=bookkeeping. The destination is the constant of signupChoice.ts,
   // never anything read from the URL; the verify call still sends only the token.
-  const choicePath = signupChoice.isMarker(params.get(signupChoice.MARKER_NAME))
-    ? `/login?next=${encodeURIComponent(signupChoice.DESTINATION)}`
+  // S98 G60 (AM-444): with &size= one of the three words, the destination is
+  // that size's constant (signupChoice.DESTINATIONS); else the plain one.
+  const marked = signupChoice.isMarker(params.get(signupChoice.MARKER_NAME));
+  const size = marked ? signupChoice.sizeOf(params.get(signupChoice.SIZE_NAME)) : null;
+  const choicePath = marked
+    ? `/login?next=${encodeURIComponent(signupChoice.destinationFor(size))}`
     : '/login';
 
   const [state, setState] = useState<'loading' | 'success' | 'already' | 'error'>('loading');

@@ -11,6 +11,8 @@ export const CheckEmail: FC = () => {
   // S98 G56 (AM-425): set by Register.tsx for a marker visitor only.
   const statePlan = (location.state as any)?.plan;
   const bookkeepingChoice = signupChoice.isMarker(typeof statePlan === 'string' ? statePlan : null);
+  // S98 G60 (AM-444): the size, as one of the three constants, beside the choice only.
+  const size = bookkeepingChoice ? signupChoice.sizeOf((location.state as any)?.size) : null;
 
   const [resending, setResending] = useState(false);
   const [resent, setResent]       = useState(false);
@@ -23,7 +25,9 @@ export const CheckEmail: FC = () => {
     try {
       await axios.post(
         `${API_DOMAIN}/api/auth/resend-verification/`,
-        bookkeepingChoice ? { email, plan: signupChoice.MARKER_VALUE } : { email },
+        bookkeepingChoice
+          ? { email, plan: signupChoice.MARKER_VALUE, ...(size ? { size } : {}) }
+          : { email },
       );
       setResent(true);
     } catch {
