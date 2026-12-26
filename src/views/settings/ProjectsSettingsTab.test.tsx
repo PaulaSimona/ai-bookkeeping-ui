@@ -158,8 +158,12 @@ describe('Settings → Projects: what is on the page', () => {
       'Other direct cost',
     ]);
     expect(screen.getByLabelText('Job cost category for 6100 Office supplies')).toHaveValue('');
-    // Release 2, not this one.
-    expect(screen.queryByText(/apply to existing/i)).not.toBeInTheDocument();
+    // J1c-2 (R-J1C-7): offered on an account with a category only.
+    expect(
+      screen.getAllByRole('button', { name: /to existing lines of/ }).map(
+        (b) => b.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Apply Materials to existing lines of 5000 Materials from a date']);
   });
 
   it('gives an accountant the same write controls as an owner', async () => {

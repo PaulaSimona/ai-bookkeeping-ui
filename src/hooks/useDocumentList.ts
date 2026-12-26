@@ -32,6 +32,10 @@ export interface DocumentRow {
   currency: string | null;
   document_type: string | null;
   duplicate_of: { id: number; name: string } | null;
+  // J1c-2 (AM-427): the document's project, or null when it has none. A row
+  // WITHOUT the key comes from a server that does not send it yet: the page
+  // then shows no project and no control for that row — never "No project".
+  project?: { id: string; name: string } | null;
 }
 
 export const DOCUMENTS_STATUS_URL = '/api/accounting/documents/status/';

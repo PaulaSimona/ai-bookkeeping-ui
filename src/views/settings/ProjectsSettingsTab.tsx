@@ -7,7 +7,7 @@
 // error under its field (R-J1C-2/3). Nothing is shown as changed until the
 // server has answered. Client lane only; presentational pieces from
 // components/t2.
-import { useId, useState, type FC, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { Card } from '@/components/t2/Card';
 import { StatusBadge } from '@/components/t2/StatusBadge';
 import { TableRow, TableShell, type T2Column } from '@/components/t2/TableShell';
@@ -32,6 +32,11 @@ import {
   useProjectTypes,
   type ProjectTypeRow,
 } from '@/hooks/useProjectTypes';
+import {
+  APPLY_MAX_LINES,
+  applyCategoryFromDate,
+  type AssignResult,
+} from '@/hooks/useUnassignedLines';
 import { readRefusal } from '@/utils/projectRefusal';
 import {
   attempt,
@@ -465,6 +470,124 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
   );
 };
 
+// ── c2. Apply a category to existing lines from a date (J1c-2, R-J1C-7) ──────
+// The account's category goes onto its posted lines from the date on, through
+// the server's assignment path. At most 2,000 lines per call: a 409 carries
+// the count and the form asks for a later date. A reason is asked for only
+// when the server answers reason_required. The server's count is shown.
+const lineWord = (n: number) => `${n.toLocaleString('en-CA')} ${n === 1 ? 'line' : 'lines'}`;
+
+const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = ({ row, onClose }) => {
+  const { refetch: refetchSettings } = useProjectSettings();
+  const [fromDate, setFromDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [needReason, setNeedReason] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // A second click of the same tick must not send again.
+  const sending = useRef(false);
+  const dateId = useId();
+  const dateErrorId = useId();
+  const reasonId = useId();
+  const label = jobCostCategoryLabel(row.job_cost_category);
+  const ready = fromDate !== '' && (!needReason || reason.trim() !== '');
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sending.current || !ready) return;
+    sending.current = true;
+    setBusy(true);
+    setNotice(null);
+    setDateError(null);
+    setDone(null);
+    const body = needReason ? { from_date: fromDate, reason: reason.trim() } : { from_date: fromDate };
+    const res = await attempt(() => applyCategoryFromDate(row.account_id, body));
+    sending.current = false;
+    setBusy(false);
+    if (res?.status === 200) {
+      const result = res.data as AssignResult;
+      setNeedReason(false);
+      setReason('');
+      setDone(`${row.code} ${row.name}: ${lineWord(result.changed ?? 0)} changed.`);
+      return;
+    }
+    const refusal = readRefusal(res, 'Could not apply the category.', ['from_date']);
+    if (refusal.fields.from_date) setDateError(refusal.fields.from_date);
+    if (refusal.code === 'too_many_lines') {
+      const counted = (res?.data as { count?: unknown } | undefined)?.count;
+      const many = typeof counted === 'number' ? lineWord(counted) : 'Too many lines';
+      setNotice({
+        kind: 'error',
+        text: `${many} would change, more than the ${APPLY_MAX_LINES.toLocaleString('en-CA')} that can change at once. Choose a later date.`,
+      });
+      return;
+    }
+    if (refusal.code === 'reason_required') setNeedReason(true);
+    if (refusal.code === 'projects_off') refetchSettings();
+    setNotice(noticeOf(refusal));
+  };
+
+  return (
+    <form
+      aria-label={`Apply ${label} to existing lines of ${row.code}`}
+      className="mt-4 space-y-3 rounded-lg border border-gray-100 p-4"
+      onSubmit={(e) => void submit(e)}
+    >
+      <p className="text-sm text-gray-700">
+        Apply {label} to the posted lines of {row.code} {row.name} from a date. Lines before that
+        date keep what they have.
+      </p>
+      <NoticeBanner notice={notice} />
+      {done && (
+        <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {done}
+        </p>
+      )}
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor={dateId} className={labelCls}>
+            From date
+          </label>
+          <input
+            id={dateId}
+            type="date"
+            className={`mt-1 ${inputCls}`}
+            value={fromDate}
+            disabled={busy}
+            aria-describedby={dateError ? dateErrorId : undefined}
+            onChange={(e) => setFromDate(e.target.value)}
+          />
+          {dateError && <FieldError id={dateErrorId}>{dateError}</FieldError>}
+        </div>
+        {needReason && (
+          <div className="min-w-0 flex-1">
+            <label htmlFor={reasonId} className={labelCls}>
+              Reason
+            </label>
+            <input
+              id={reasonId}
+              type="text"
+              maxLength={500}
+              className={`mt-1 w-full ${inputCls}`}
+              value={reason}
+              disabled={busy}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+        )}
+        <button type="submit" className={primaryButtonCls} disabled={busy || !ready}>
+          Apply
+        </button>
+        <button type="button" className={secondaryButtonCls} disabled={busy} onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </form>
+  );
+};
+
 // ── c. Job cost category by account ──────────────────────────────────────────
 const CATEGORY_COLUMNS: T2Column[] = [
   { label: 'Account', fr: 3 },
@@ -478,6 +601,8 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
   const [notice, setNotice] = useState<Notice>(null);
   // The server's answer to the last accepted change.
   const [saved, setSaved] = useState<string | null>(null);
+  // The account whose "apply from a date" form is open.
+  const [applying, setApplying] = useState<AccountCategoryRow | null>(null);
 
   const change = async (row: AccountCategoryRow, value: string) => {
     if (busy || locked) return;
@@ -511,7 +636,7 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
     if (!canWrite) return <span>{jobCostCategoryLabel(row.job_cost_category)}</span>;
     const stored = row.job_cost_category;
     const known = stored === null || JOB_COST_CATEGORIES.some((c) => c.value === stored);
-    return (
+    const select = (
       // The row shows the server's value; it changes when the list is read again.
       <select
         aria-label={`Job cost category for ${row.code} ${row.name}`}
@@ -528,6 +653,21 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
         ))}
         {!known && <option value={stored}>{stored}</option>}
       </select>
+    );
+    if (!stored || locked) return select;
+    return (
+      <div className="flex flex-col items-start gap-1.5">
+        {select}
+        <button
+          type="button"
+          aria-label={`Apply ${jobCostCategoryLabel(stored)} to existing lines of ${row.code} ${row.name} from a date`}
+          className="text-left text-[13px] font-medium text-[var(--color-primary)] underline underline-offset-2 disabled:opacity-40"
+          disabled={busy}
+          onClick={() => setApplying(row)}
+        >
+          Apply to existing lines from a date
+        </button>
+      </div>
     );
   };
 
@@ -566,6 +706,13 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
         </TableShell>
       </div>
       <Pager page={page} pageSize={pageSize} count={count} setPage={setPage} />
+      {canWrite && !locked && applying && (
+        <ApplyFromDateForm
+          key={applying.account_id}
+          row={applying}
+          onClose={() => setApplying(null)}
+        />
+      )}
     </SectionCard>
   );
 };

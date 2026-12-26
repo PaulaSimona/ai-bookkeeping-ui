@@ -34,6 +34,7 @@ import { FilterChip } from '@/components/t2/FilterChip';
 import { Tier2UploadZone } from './documents/Tier2UploadZone';
 import { DocumentStatusList, badgeFor } from './documents/DocumentStatusList';
 import { DocumentFilters } from './documents/DocumentFilters';
+import { DocumentProject } from './documents/DocumentProject';
 import {
   useDocumentStatusCounts,
   type DocumentStatusCounts,
@@ -146,7 +147,9 @@ const Detail: FC<{ label: string; children: ReactNode }> = ({ label, children })
 const DocumentDrawer: FC<{
   row: DocumentRow;
   onOpen: (documentId: number | null) => void;
-}> = ({ row, onOpen }) => {
+  // J1c-2: the owner may change the document's project; others read it.
+  role: string | null;
+}> = ({ row, onOpen, role }) => {
   const { showToast } = useToast();
   const openFile = async () => {
     const tab = window.open('about:blank', '_blank');
@@ -190,6 +193,9 @@ const DocumentDrawer: FC<{
         <Detail label="Type">{documentTypeLabel(row.document_type)}</Detail>
         <Detail label="Total">{row.total != null ? `${row.total} ${row.currency ?? ''}`.trim() : '—'}</Detail>
         <Detail label="Status">{badgeFor(row).label}</Detail>
+        {/* J1c-2 (D-J1C-4, AM-427): shown only while Projects is on and only
+            when the server sends the row's project key. */}
+        <DocumentProject key={row.document_id} row={row} role={role} />
         {row.duplicate_of && (
           <Detail label="Duplicate of">
             {duplicateWording}{' '}
@@ -392,7 +398,9 @@ export const DocumentsPage: FC = () => {
         {/* The open row (O-S89-E7): the URL names it; the row comes from the
             page the list is showing. A row the page does not hold (another
             page, deleted) shows nothing. */}
-        {openRow && <DocumentDrawer row={openRow} onOpen={(id) => update({ open: id })} />}
+        {openRow && (
+          <DocumentDrawer row={openRow} onOpen={(id) => update({ open: id })} role={role ?? null} />
+        )}
 
       </div>
     </div>

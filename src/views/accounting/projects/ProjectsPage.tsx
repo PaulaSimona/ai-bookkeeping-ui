@@ -8,6 +8,7 @@
 // to Settings → Projects, and reads no project (R-J1C-4). Client lane only;
 // presentational pieces from components/t2.
 import { useId, useState, type FC, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { FilterChip } from '@/components/t2/FilterChip';
 import { PageHeader } from '@/components/t2/PageHeader';
@@ -425,18 +426,24 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
         title="Projects"
         subtitle="Your jobs, each with its customer, job type and status."
         right={
-          canWrite ? (
-            <button
-              type="button"
-              className={primaryButtonCls}
-              onClick={() => {
-                setNotice(null);
-                setForm({ project: null });
-              }}
-            >
-              New project
-            </button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {/* J1c-2 (R-J1C-7): the lines that still need a project. */}
+            <Link to="/accounting/projects/unassigned" className={secondaryButtonCls}>
+              Lines with no project
+            </Link>
+            {canWrite && (
+              <button
+                type="button"
+                className={primaryButtonCls}
+                onClick={() => {
+                  setNotice(null);
+                  setForm({ project: null });
+                }}
+              >
+                New project
+              </button>
+            )}
+          </div>
         }
       />
 

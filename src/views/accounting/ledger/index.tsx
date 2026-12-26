@@ -11,6 +11,10 @@ import {
 import { useCounterparties } from '@/hooks/useCounterparties';
 import { useAllAccounts } from '@/hooks/useAllAccounts';
 import { useOptionalOrgContext } from '@/context/OrgContext';
+import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { type AssignResult } from '@/hooks/useUnassignedLines';
+import { AssignControls, assignResultText, lineCategoryLabel } from '@/views/accounting/projects/AssignControls';
+import { canWriteProjects } from '@/views/accounting/projects/shared';
 import { Card } from '@/components/t2/Card';
 import { PageHeader } from '@/components/t2/PageHeader';
 import { FilterChip } from '@/components/t2/FilterChip';
@@ -23,6 +27,7 @@ import {
   REGISTRY_STATUS_OPTIONS,
   canAct,
   effectiveTotals,
+  isLiveEntry,
   entryDisplayStatus,
   entryStatusLabel,
   nonLiveNote,
@@ -99,7 +104,8 @@ const Chevron: FC<{ open: boolean }> = ({ open }) => (
 // shapes satisfy it.
 type PanelLine = Pick<
   LedgerEntryLine,
-  'id' | 'account_code' | 'account_name' | 'debit' | 'credit' | 'line_order'
+  | 'id' | 'account_code' | 'account_name' | 'debit' | 'credit' | 'line_order'
+  | 'reverses_line_id' | 'project_id' | 'project_name' | 'job_cost_category'
 >;
 
 interface PanelEntry extends EntryLinkSource {
@@ -110,18 +116,37 @@ interface PanelEntry extends EntryLinkSource {
 }
 
 // Nested debit/credit sub-table (ACCT · ACCOUNT · DEBIT · CREDIT header band,
-// mono figures). Presentational; ordering by line_order preserved.
-const LineDetail: FC<{ lines: PanelLine[] }> = ({ lines }) => {
+// mono figures). Ordering by line_order preserved.
+// J1c-2 (D-J1C-4, R-J1C-7): while Projects is on, each line also shows its
+// project and job cost category; the owner and the accountant may change them
+// for one line of a live posted entry with the Unassigned page's picker. A
+// reversing line is never offered (it carries its original's values, R9). Any
+// other member reads. While Projects is off nothing of it shows (R-J1C-4).
+// The table scrolls sideways at phone width.
+const LineDetail: FC<{
+  lines: PanelLine[];
+  showProjects: boolean;
+  canChange: (line: PanelLine) => boolean;
+  onChanged: () => void;
+}> = ({ lines, showProjects, canChange, onChanged }) => {
   const ordered = [...lines].sort((a, b) => a.line_order - b.line_order);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const editingLine = showProjects ? ordered.find((l) => l.id === editing && canChange(l)) ?? null : null;
+  const anyChangeable = showProjects && ordered.some(canChange);
   return (
     <div className="border-t border-gray-100 bg-gray-50 px-4 py-3">
-      <table className="w-full text-xs">
+      <div className="overflow-x-auto">
+      <table className={`w-full text-xs ${showProjects ? 'min-w-[36rem]' : ''}`}>
         <thead>
           <tr className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
             <th className="py-1 pr-3 text-left">Acct</th>
             <th className="py-1 pr-3 text-left">Account</th>
             <th className="py-1 pl-3 text-right">Debit</th>
             <th className="py-1 pl-3 text-right">Credit</th>
+            {showProjects && <th className="py-1 pl-3 text-left">Project</th>}
+            {showProjects && <th className="py-1 pl-3 text-left">Job cost category</th>}
+            {anyChangeable && <th className="py-1 pl-3"><span className="sr-only">Change</span></th>}
           </tr>
         </thead>
         <tbody>
@@ -131,10 +156,58 @@ const LineDetail: FC<{ lines: PanelLine[] }> = ({ lines }) => {
               <td className="py-1 pr-3">{l.account_name ?? ''}</td>
               <td className={`whitespace-nowrap py-1 pl-3 text-right tabular-nums ${MONO}`}>{fmtMoney(l.debit)}</td>
               <td className={`whitespace-nowrap py-1 pl-3 text-right tabular-nums ${MONO}`}>{fmtMoney(l.credit)}</td>
+              {showProjects && <td className="py-1 pl-3">{l.project_name ?? 'No project'}</td>}
+              {showProjects && <td className="py-1 pl-3">{lineCategoryLabel(l.job_cost_category)}</td>}
+              {anyChangeable && (
+                <td className="py-1 pl-3 text-right">
+                  {canChange(l) && (
+                    <button
+                      type="button"
+                      aria-label={`Change the project of ${l.account_code ?? ''} ${l.account_name ?? ''}`.replace(/\s+/g, ' ').trim()}
+                      className="font-medium text-[var(--color-primary)] hover:underline"
+                      onClick={() => { setSaved(null); setEditing(l.id); }}
+                    >
+                      Change
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
+      {saved && (
+        <p role="status" className="mt-2 text-xs text-emerald-700">{saved}</p>
+      )}
+      {editingLine && (
+        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
+          <AssignControls
+            key={editingLine.id}
+            mode="line"
+            label={`Project and category of ${editingLine.account_code ?? ''} ${editingLine.account_name ?? ''}`.replace(/\s+/g, ' ').trim()}
+            lineIds={[editingLine.id]}
+            current={{
+              project_id: editingLine.project_id ?? null,
+              project_name: editingLine.project_name ?? null,
+              job_cost_category: editingLine.job_cost_category ?? null,
+            }}
+            onDone={(result: AssignResult) => {
+              setSaved(assignResultText(result));
+              setEditing(null);
+              onChanged();
+            }}
+            onGone={onChanged}
+          />
+          <button
+            type="button"
+            className="mt-2 text-xs font-medium text-gray-500 hover:underline"
+            onClick={() => setEditing(null)}
+          >
+            Close
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -222,8 +295,16 @@ const EntryPanel: FC<{
   entry: PanelEntry;
   onAssigned: () => void;
   onOpenEntry: (ref: EntryRef) => void;
-}> = ({ entry, onAssigned, onOpenEntry }) => {
+  // J1c-2: a line's project or category changed — read the entry again, the
+  // panel stays open.
+  onLinesChanged: () => void;
+}> = ({ entry, onAssigned, onOpenEntry, onLinesChanged }) => {
   const note = nonLiveNote(entry);
+  const { projectsOn } = useProjectSettings();
+  const role = useOptionalOrgContext()?.activeRole ?? null;
+  // Hidden for comfort only: the server decides every change (R-J1C-2).
+  const mayChange = projectsOn && canWriteProjects(role) && entry.status === 'posted' && isLiveEntry(entry);
+  const canChange = (line: PanelLine) => mayChange && !line.reverses_line_id;
   return (
     <>
       <div className="space-y-2 bg-gray-50 px-4 py-3">
@@ -239,7 +320,13 @@ const EntryPanel: FC<{
         )}
         {note && <p className="text-xs text-gray-500">{note}</p>}
       </div>
-      <LineDetail lines={entry.lines} />
+      <LineDetail
+        key={entry.id}
+        lines={entry.lines}
+        showProjects={projectsOn}
+        canChange={canChange}
+        onChanged={onLinesChanged}
+      />
       <EntryChain
         className="mx-4 my-3"
         chain={entry.chain}
@@ -323,7 +410,7 @@ export const LedgerRegister: FC = () => {
   // shows that entry, read by id from the detail endpoint (O-S84-1). Expanding
   // or collapsing a row goes back to the row's own entry.
   const [targetId, setTargetId] = useState<string | null>(null);
-  const { entry: target } = useEntryDetail(targetId);
+  const { entry: target, refetch: refetchTarget } = useEntryDetail(targetId);
   const setExpandedId = (id: string | null) => { setExpandedRowId(id); setTargetId(null); };
   // Column sort (O-S30-2). null = the server's default order (date-desc),
   // rendered byte-unchanged from today.
@@ -567,6 +654,7 @@ export const LedgerRegister: FC = () => {
                                   entry={row}
                                   onAssigned={() => { setExpandedId(null); refetch(); }}
                                   onOpenEntry={(ref) => setTargetId(ref.id)}
+                                  onLinesChanged={refetch}
                                 />
                               ) : (
                                 <>
@@ -599,6 +687,7 @@ export const LedgerRegister: FC = () => {
                                       entry={target.row}
                                       onAssigned={() => { setExpandedId(null); refetch(); }}
                                       onOpenEntry={(ref) => setTargetId(ref.id)}
+                                      onLinesChanged={() => { refetchTarget(); refetch(); }}
                                     />
                                   )}
                                 </>

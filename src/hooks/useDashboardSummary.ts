@@ -23,6 +23,9 @@ export interface DashboardAttention {
   entries_needs_review: number;
   documents_processing: number;
   entries_unassigned: number;
+  // J1b-2 (R-J1B-7): the lines with no project — a count while Projects is on,
+  // null while it is off. Optional: an older server does not send it.
+  project_lines_unassigned?: number | null;
 }
 
 export interface RecentActivityRow {
