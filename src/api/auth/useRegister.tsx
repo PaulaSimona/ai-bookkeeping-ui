@@ -21,6 +21,9 @@ export interface RegisterPayload {
   province: string;
   country: CountryCode;
   phone_number?: string;
+  // S98 G56 (AM-425): sent only for a visitor who came with the Bookkeeping
+  // Service marker; the server accepts this one word and drops anything else.
+  plan?: 'bookkeeping';
 }
 
 const EMPTY_ERRORS = {

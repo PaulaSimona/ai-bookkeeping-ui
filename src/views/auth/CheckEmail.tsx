@@ -3,10 +3,14 @@ import { useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { API_DOMAIN } from '@/utils';
 import logoSvg from '@/assets/logo.svg';
+import * as signupChoice from '@/utils/signupChoice';
 
 export const CheckEmail: FC = () => {
   const location = useLocation();
   const email: string = (location.state as any)?.email ?? '';
+  // S98 G56 (AM-425): set by Register.tsx for a marker visitor only.
+  const statePlan = (location.state as any)?.plan;
+  const bookkeepingChoice = signupChoice.isMarker(typeof statePlan === 'string' ? statePlan : null);
 
   const [resending, setResending] = useState(false);
   const [resent, setResent]       = useState(false);
@@ -17,7 +21,10 @@ export const CheckEmail: FC = () => {
     setResent(false);
     setResendErr('');
     try {
-      await axios.post(`${API_DOMAIN}/api/auth/resend-verification/`, { email });
+      await axios.post(
+        `${API_DOMAIN}/api/auth/resend-verification/`,
+        bookkeepingChoice ? { email, plan: signupChoice.MARKER_VALUE } : { email },
+      );
       setResent(true);
     } catch {
       setResendErr('Could not resend. Please try again.');

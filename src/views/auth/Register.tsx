@@ -2,6 +2,7 @@ import { type FC, type FormEvent, useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useRegister } from '@/api/auth/useRegister';
 import { useSignupChoiceOnRegister } from '@/hooks/useSignupChoice';
+import * as signupChoice from '@/utils/signupChoice';
 import { Loader } from '@/components/Loader';
 import logoSvg from '@/assets/logo.svg';
 import {
@@ -98,9 +99,13 @@ export const Register: FC<Props> = () => {
 
   useEffect(() => {
     if (requiresVerification && registeredEmail) {
-      navigate('/check-email', { state: { email: registeredEmail }, replace: true });
+      // S98 G56 (AM-425): the choice rides along so the resend carries it too.
+      const state = bookkeepingChoice
+        ? { email: registeredEmail, plan: signupChoice.MARKER_VALUE }
+        : { email: registeredEmail };
+      navigate('/check-email', { state, replace: true });
     }
-  }, [requiresVerification, registeredEmail, navigate]);
+  }, [requiresVerification, registeredEmail, bookkeepingChoice, navigate]);
 
   useEffect(() => {
     if (success) navigate('/dashboard');
@@ -121,7 +126,9 @@ export const Register: FC<Props> = () => {
       return;
     }
     setProvinceError(false);
-    register(form);
+    // S98 G56 (AM-425): with the marker the server is told the choice, so the
+    // e-mail's link can carry it to another browser. Without it: today's body.
+    register(bookkeepingChoice ? { ...form, plan: signupChoice.MARKER_VALUE } : form);
   };
 
   // `confirm_email` is a CLIENT-ONLY field — the server never reports an
@@ -141,8 +148,8 @@ export const Register: FC<Props> = () => {
             Start organizing<br />your finances today.
           </h1>
           <p className="mt-4 text-white/60 text-base leading-relaxed">
-            Join thousands of freelancers and small businesses who let AI handle
-            their bookkeeping.
+            For freelancers and small businesses who want AI to handle their
+            bookkeeping.
           </p>
         </div>
         <div className="text-white/30 text-xs space-y-1">
