@@ -428,3 +428,36 @@ describe('ledger lines: J1c-3a F5, F7 and F11', () => {
     await waitFor(() => expect(status).toHaveFocus());
   });
 });
+
+// J1c-3a (F11, found in this build): the list was read again with the loading
+// state, which took the panel — and the message after the change — off the
+// screen for the length of the read. It is now read again in place.
+describe('ledger lines: the message stays while the list is read again (F11)', () => {
+  it('keeps the panel and the focused message on screen during and after the re-read', async () => {
+    post.mockResolvedValue({ status: 200, data: { changed: 1, unchanged: 0, period_closed_changed: 0 } });
+    renderLedger();
+    await expand();
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    await within(group).findByRole('option', { name: '2 · Deck' });
+
+    let release: () => void = () => {};
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url, config) =>
+      url === ENTRIES_URL ? new Promise<void>((r) => { release = r; }).then(() => base(url, config)) : base(url, config));
+
+    await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Project' }), '2 · Deck');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save' }));
+
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(get.mock.calls.filter(([u]) => u === ENTRIES_URL).length).toBeGreaterThan(1));
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveFocus();
+    expect(screen.getByText('Accounts Payable')).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(get.mock.calls.filter(([u]) => u === ENTRIES_URL)).toHaveLength(2));
+    await waitFor(() => expect(screen.getByText('Accounts Payable')).toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('1 line changed.');
+  });
+});

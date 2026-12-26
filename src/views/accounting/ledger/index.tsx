@@ -1,4 +1,4 @@
-import { CSSProperties, FC, Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { FC, Fragment, ReactNode, useEffect, useMemo, useState } from 'react';
 import { formatIsoDate } from '@/utils/dates';
 import {
   useLedgerEntries,
@@ -11,20 +11,17 @@ import {
 import { useCounterparties } from '@/hooks/useCounterparties';
 import { useAllAccounts } from '@/hooks/useAllAccounts';
 import { useOptionalOrgContext } from '@/context/OrgContext';
-import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { type AssignResult } from '@/hooks/useUnassignedLines';
 import { assignResultText, lineCategoryLabel } from '@/views/accounting/projects/AssignControls';
 import { LineProjectEditor, lineName } from '@/views/accounting/projects/LineProjectEditor';
-import {
-  mayCarryCostCategory,
-  mayChangeLineProject,
-  type LineAccount,
-} from '@/views/accounting/projects/lineRules';
-import { canWriteProjects, SuccessMessage } from '@/views/accounting/projects/shared';
+import { type LineAccount } from '@/views/accounting/projects/lineRules';
+import { SuccessMessage } from '@/views/accounting/projects/shared';
+import { accountsIndex, useLineProjectRules } from '@/views/accounting/projects/useLineProjectRules';
 import { Card } from '@/components/t2/Card';
 import { PageHeader } from '@/components/t2/PageHeader';
 import { FilterChip } from '@/components/t2/FilterChip';
 import { EntryChain } from '@/components/ledger/EntryChain';
+import { PINNED_PANEL_CLS, useVisibleWidth } from '@/components/ledger/useVisibleWidth';
 import { GeneralLedgerExport } from '@/components/ledger/GeneralLedgerExport';
 import { LedgerAccountFilter } from '@/components/ledger/LedgerAccountFilter';
 import { INVALID_ACCOUNT_DETAIL } from '@/utils/ledgerFilters';
@@ -33,7 +30,6 @@ import {
   REGISTRY_STATUS_OPTIONS,
   canAct,
   effectiveTotals,
-  isLiveEntry,
   entryDisplayStatus,
   entryStatusLabel,
   nonLiveNote,
@@ -298,13 +294,8 @@ const EntryPanel: FC<{
   accountOf: (accountId: string) => LineAccount | undefined;
 }> = ({ entry, onAssigned, onOpenEntry, onLinesChanged, accountOf }) => {
   const note = nonLiveNote(entry);
-  const { projectsOn } = useProjectSettings();
-  const role = useOptionalOrgContext()?.activeRole ?? null;
-  // Hidden for comfort only: the server decides every change (R-J1C-2).
-  const mayChange = projectsOn && canWriteProjects(role) && entry.status === 'posted' && isLiveEntry(entry);
-  const canChange = (line: PanelLine) =>
-    mayChange && !line.reverses_line_id && mayChangeLineProject(accountOf(line.account_id));
-  const categoriesFor = (line: PanelLine) => mayCarryCostCategory(accountOf(line.account_id));
+  // One rule for both ledgers (J1c-3a F9): projects/useLineProjectRules.
+  const { showProjects, canChange, categoriesFor } = useLineProjectRules(entry, accountOf);
   return (
     <>
       <div className="space-y-2 bg-gray-50 px-4 py-3">
@@ -323,7 +314,7 @@ const EntryPanel: FC<{
       <LineDetail
         key={entry.id}
         lines={entry.lines}
-        showProjects={projectsOn}
+        showProjects={showProjects}
         canChange={canChange}
         categoriesFor={categoriesFor}
         onChanged={onLinesChanged}
@@ -407,23 +398,20 @@ export const LedgerRegister: FC = () => {
   const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;
   const accountList = useAllAccounts('owner', activeOrgId, { includeInactive: true });
   // J1c-3a F8: the same list says which lines may be given a project.
-  const accountsById = useMemo(
-    () => new Map(accountList.accounts.map((a) => [a.id, { type: a.type, code: a.code }])),
-    [accountList.accounts],
-  );
+  const accountsById = useMemo(() => accountsIndex(accountList.accounts), [accountList.accounts]);
   const accountOf = (accountId: string): LineAccount | undefined => accountsById.get(accountId);
   const [expandedId, setExpandedRowId] = useState<string | null>(null);
   // "Open JE-xxxx" in the chain panel re-targets the expanded panel: it then
   // shows that entry, read by id from the detail endpoint (O-S84-1). Expanding
   // or collapsing a row goes back to the row's own entry.
   const [targetId, setTargetId] = useState<string | null>(null);
-  const { entry: target, refetch: refetchTarget } = useEntryDetail(targetId);
+  const { entry: target, reload: reloadTarget } = useEntryDetail(targetId);
   const setExpandedId = (id: string | null) => { setExpandedRowId(id); setTargetId(null); };
   // Column sort (O-S30-2). null = the server's default order (date-desc),
   // rendered byte-unchanged from today.
   const [sort, setSort] = useState<{ key: 'date' | 'entry_number'; dir: 'asc' | 'desc' } | null>(null);
 
-  const { items, count, page, setPage, pageSize, isLoading, error, refetch } =
+  const { items, count, page, setPage, pageSize, isLoading, error, refetch, reload } =
     useLedgerEntries({
       tab: activeTab ?? undefined,
       status: statusFilter ?? undefined,
@@ -435,18 +423,7 @@ export const LedgerRegister: FC = () => {
 
   // J1c-3a F5: the width of the table's visible part, so the open entry's panel
   // stays pinned in view while the table scrolls sideways at phone width.
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const [visibleWidth, setVisibleWidth] = useState<number | null>(null);
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setVisibleWidth(el.clientWidth));
-    observer.observe(el);
-    setVisibleWidth(el.clientWidth);
-    return () => observer.disconnect();
-    // The table (and so the scroller) exists only once a non-empty list is in.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoading, error, count]);
+  const { scrollerRef, style: visibleStyle } = useVisibleWidth([isLoading, error, count]);
 
   // The server refused the account id (400 "Invalid account."): clear the
   // filter and say so beside it. Until the unfiltered list has loaded the
@@ -610,7 +587,7 @@ export const LedgerRegister: FC = () => {
             <div
               ref={scrollerRef}
               className="overflow-x-auto"
-              style={visibleWidth ? ({ '--ledger-visible': `${visibleWidth}px` } as CSSProperties) : undefined}
+              style={visibleStyle}
             >
               <table className="w-full text-sm">
                 <thead>
@@ -677,13 +654,13 @@ export const LedgerRegister: FC = () => {
                             <td colSpan={7} className="p-0">
                               {/* J1c-3a F5: pinned to the visible width, so the
                                   lines, the editor and Save stay in view. */}
-                              <div data-pinned-panel className="sticky left-0 max-w-[var(--ledger-visible,100%)]">
+                              <div data-pinned-panel className={PINNED_PANEL_CLS}>
                               {targetId === null ? (
                                 <EntryPanel
                                   entry={row}
                                   onAssigned={() => { setExpandedId(null); refetch(); }}
                                   onOpenEntry={(ref) => setTargetId(ref.id)}
-                                  onLinesChanged={refetch}
+                                  onLinesChanged={reload}
                                   accountOf={accountOf}
                                 />
                               ) : (
@@ -717,7 +694,7 @@ export const LedgerRegister: FC = () => {
                                       entry={target.row}
                                       onAssigned={() => { setExpandedId(null); refetch(); }}
                                       onOpenEntry={(ref) => setTargetId(ref.id)}
-                                      onLinesChanged={() => { refetchTarget(); refetch(); }}
+                                      onLinesChanged={() => { reloadTarget(); reload(); }}
                                       accountOf={accountOf}
                                     />
                                   )}

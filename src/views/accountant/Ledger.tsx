@@ -4,7 +4,7 @@
 // (posted entries are immutable — corrections post as new adjusting entries).
 // Own data layer (useAccountantLedger / useAccountantChart); t2 primitives +
 // design tokens only, no hex literals.
-import { type FC, type ReactNode, Fragment, useState } from 'react';
+import { type FC, type ReactNode, Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useOrgContext } from '@/context/OrgContext';
 import { Card } from '@/components/t2/Card';
@@ -17,7 +17,10 @@ import {
 } from './hooks/useAccountantLedger';
 import { useAccountantChart } from './hooks/useAccountantChart';
 import { useAllAccounts } from '@/hooks/useAllAccounts';
+import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { accountsIndex } from '@/views/accounting/projects/useLineProjectRules';
 import { EntryDrawer } from '@/components/ledger/EntryDrawer';
+import { PINNED_PANEL_CLS, useVisibleWidth } from '@/components/ledger/useVisibleWidth';
 import { GeneralLedgerExport } from '@/components/ledger/GeneralLedgerExport';
 import { LedgerAccountFilter } from '@/components/ledger/LedgerAccountFilter';
 import { INVALID_ACCOUNT_DETAIL } from '@/utils/ledgerFilters';
@@ -94,7 +97,7 @@ const LedgerInner: FC = () => {
   const [dateTo, setDateTo] = useState('');
   const [accountId, setAccountId] = useState<string | null>(null);
   const [accountNotice, setAccountNotice] = useState<string | null>(null);
-  const { items, count, page, setPage, pageSize, isLoading, error, refetch } =
+  const { items, count, page, setPage, pageSize, isLoading, error, refetch, reload } =
     useAccountantLedger(statusFilter, {
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
@@ -103,6 +106,16 @@ const LedgerInner: FC = () => {
   const { revenueExpenseIds } = useAccountantChart();
   // Every account of the client, inactive ones included (the filter's options).
   const accountList = useAllAccounts('accountant', activeOrgId, { includeInactive: true });
+  // J1c-3a (F9): the same list says which lines may be given a project — the
+  // client ledger's rule (projects/useLineProjectRules), in the shared drawer.
+  const accountsById = useMemo(() => accountsIndex(accountList.accounts), [accountList.accounts]);
+  const accountOf = (id: string) => accountsById.get(id);
+  // Off means invisible (R-J1C-4): nothing of it reaches the drawer.
+  const { projectsOn } = useProjectSettings();
+  // J1c-3a: at phone width the rows scroll sideways (every column, "Adjust"
+  // included, stays reachable); the open entry is pinned to the visible width
+  // so its lines and the line editor stay in view (as the client ledger, F5).
+  const { scrollerRef, style: visibleStyle } = useVisibleWidth([isLoading, error, count]);
   const anyFilterSet = statusFilter !== '' || dateFrom !== '' || dateTo !== '' || accountId !== null;
 
   const clientName = activeOrg?.org_name ?? 'This client';
@@ -122,7 +135,7 @@ const LedgerInner: FC = () => {
   // then shows that entry, read by id from the detail endpoint (O-S84-1).
   // Toggling a row goes back to the row's own entry.
   const [targetId, setTargetId] = useState<string | null>(null);
-  const { entry: target } = useEntryDetail(targetId);
+  const { entry: target, reload: reloadTarget } = useEntryDetail(targetId);
 
   const toggleRow = (id: string) => {
     setTargetId(null);
@@ -188,6 +201,7 @@ const LedgerInner: FC = () => {
       <PageHeader
         title="Ledger"
         subtitle={`${clientName} · already posted & clean. Post adjustments where needed.`}
+        wrap
         right={
           <div className="flex items-center gap-2">
             <select
@@ -249,6 +263,8 @@ const LedgerInner: FC = () => {
           </Card>
         ) : (
           <Card>
+            <div ref={scrollerRef} className="overflow-x-auto" style={visibleStyle}>
+            <div className="min-w-[48rem]">
             {/* Header row */}
             <div className={`${GRID} border-b border-gray-100 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-gray-500`}>
               <span>Date</span>
@@ -318,7 +334,9 @@ const LedgerInner: FC = () => {
                         )}
                       </span>
                     </div>
-                    {expandedId === row.id && (targetId === null ? (
+                    {expandedId === row.id && (
+                    <div data-pinned-panel className={PINNED_PANEL_CLS}>
+                    {targetId === null ? (
                       <EntryDrawer
                         key={row.id}
                         row={row}
@@ -327,6 +345,7 @@ const LedgerInner: FC = () => {
                         onPosted={onPosted}
                         onVoided={refetch}
                         onOpenEntry={(ref) => openChainEntry(ref.id)}
+                        lineProjects={projectsOn ? { accountOf, onChanged: reload } : undefined}
                       />
                     ) : target?.kind === 'ready' && target.row.id === targetId ? (
                       // Re-targeted: the same drawer, on the entry read by id.
@@ -338,6 +357,7 @@ const LedgerInner: FC = () => {
                         onPosted={onPosted}
                         onVoided={refetch}
                         onOpenEntry={(ref) => openChainEntry(ref.id)}
+                        lineProjects={projectsOn ? { accountOf, onChanged: () => { reloadTarget(); reload(); } } : undefined}
                       />
                     ) : target?.kind === 'error' ? (
                       <div className="border-b border-gray-100 bg-gray-50 px-5 py-3 text-[13px] text-red-600">
@@ -347,10 +367,14 @@ const LedgerInner: FC = () => {
                       <div className="border-b border-gray-100 bg-gray-50 px-5 py-4 text-[13px] text-gray-400">
                         Loading entry…
                       </div>
-                    ))}
+                    )}
+                    </div>
+                    )}
                   </Fragment>
                 );
               })}
+            </div>
+            </div>
             </div>
 
             {showPager && (

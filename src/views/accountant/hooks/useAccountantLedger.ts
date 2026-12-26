@@ -7,7 +7,7 @@
 // only, never arithmetic. The list is POSTED entries only (the register is the
 // already-clean book the accountant adjusts); an optional registry status
 // narrows it (D-S84-4).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
 import { type RegistryFields } from '@/utils/entryStatus';
 
@@ -29,6 +29,12 @@ export interface AccountantLedgerLine {
   // the reversing half of a one-entry correction and on every line of a
   // reversal entry. Read-only: never sent back.
   reverses_line_id: string | null;
+  // J1c-3a (F9): the line's project and job cost category
+  // (JournalLineSerializer). Shown only where the page wires them in and
+  // Projects is on; optional so older fixtures type-check.
+  project_id?: string | null;
+  project_name?: string | null;
+  job_cost_category?: string | null;
 }
 
 // The registry fields (display_status, corrected_by, live_entry, chain_root,
@@ -123,6 +129,10 @@ export const toLedgerRow = (d: any): AccountantLedgerRow => ({
     // Passed through as sent — NOT defaulted to null: a read that lacks the
     // field must not make a reversing line look like the entry's own.
     reverses_line_id: l.reverses_line_id,
+    // J1c-3a (F9): kept, so a re-targeted drawer shows them as a list row does.
+    project_id: l.project_id ?? null,
+    project_name: l.project_name ?? null,
+    job_cost_category: l.job_cost_category ?? null,
   })),
 });
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -141,15 +151,20 @@ export type EntryDetailState =
 
 export const useEntryDetail = (
   entryId: string | null,
-): { entry: EntryDetailState | null; refetch: () => void } => {
+): { entry: EntryDetailState | null; refetch: () => void; reload: () => void } => {
   const [state, setState] = useState<EntryDetailState | null>(null);
   const [revision, setRevision] = useState(0);
   const refetch = useCallback(() => setRevision((r) => r + 1), []);
+  // J1c-3a (F11): read again keeping the entry shown until the answer.
+  const quiet = useRef(false);
+  const reload = useCallback(() => { quiet.current = true; setRevision((r) => r + 1); }, []);
 
   useEffect(() => {
     if (!entryId) { setState(null); return; }
     let cancelled = false;
-    setState({ kind: 'loading' });
+    const isQuiet = quiet.current;
+    quiet.current = false;
+    if (!isQuiet) setState({ kind: 'loading' });
     api.get(`/api/accounting/entries/${encodeURIComponent(entryId)}/`)
       .then((res) => {
         if (cancelled) return;
@@ -165,7 +180,7 @@ export const useEntryDetail = (
     return () => { cancelled = true; };
   }, [entryId, revision]);
 
-  return { entry: state, refetch };
+  return { entry: state, refetch, reload };
 };
 
 interface Envelope {
@@ -200,10 +215,17 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
   const [revision, setRevision] = useState(0);
 
   const refetch = useCallback(() => setRevision((r) => r + 1), []);
+  // J1c-3a (F11): read again WITHOUT the loading state — the list stays on
+  // screen, so an open panel and the message after a change stay where they
+  // are. Used after a line's project changed.
+  const quiet = useRef(false);
+  const reload = useCallback(() => { quiet.current = true; setRevision((r) => r + 1); }, []);
 
   useEffect(() => {
     let cancelled = false;
-    setIsLoading(true);
+    const isQuiet = quiet.current;
+    quiet.current = false;
+    if (!isQuiet) setIsLoading(true);
     setError(null);
 
     // ?status= goes out only when one is chosen: the list is posted entries by
@@ -237,5 +259,5 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
     return () => { cancelled = true; };
   }, [page, revision, status, dateFrom, dateTo, account]);
 
-  return { items, count, page, setPage, pageSize: PAGE_SIZE, isLoading, error, refetch };
+  return { items, count, page, setPage, pageSize: PAGE_SIZE, isLoading, error, refetch, reload };
 };

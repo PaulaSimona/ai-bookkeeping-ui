@@ -15,6 +15,11 @@ import { voidAdjustment } from '@/views/accountant/hooks/adjustmentApi';
 import { type AccountantLedgerRow } from '@/views/accountant/hooks/useAccountantLedger';
 import { formatIsoDate } from '@/utils/dates';
 import { EntryChain } from '@/components/ledger/EntryChain';
+import { type AssignResult } from '@/hooks/useUnassignedLines';
+import { assignResultText, lineCategoryLabel } from '@/views/accounting/projects/AssignControls';
+import { LineProjectEditor, lineName } from '@/views/accounting/projects/LineProjectEditor';
+import { SuccessMessage } from '@/views/accounting/projects/shared';
+import { type AccountOf, useLineProjectRules } from '@/views/accounting/projects/useLineProjectRules';
 import {
   canAct,
   effectiveTotals,
@@ -70,14 +75,171 @@ interface EntryDrawerProps {
   // S98 P1d (P-7): how the source badge names a staff source. Absent → the
   // customer label ("Correction"); a staff surface passes "staff".
   lane?: SourceLane;
+  // J1c-3a (AM-431 F9): the accountant's ledger wires in each line's project
+  // and job cost category, with "Change" under the client ledger's rules
+  // (projects/useLineProjectRules). Absent — the staff ledgers, the owner's
+  // report drill-down — none of it shows. Present, it shows only while
+  // Projects is on. `accountOf` gives a line's account (type and code) from
+  // the org's account list, undefined while it is not known; `onChanged`
+  // reads the entry again after a change or a line gone.
+  lineProjects?: LineProjectsWiring;
 }
+
+type DrawerLine = AccountantLedgerRow['lines'][number];
+type DrawerTotals = ReturnType<typeof effectiveTotals>;
+type LineProjectsWiring = { accountOf: AccountOf; onChanged: () => void };
+
+// The lines box as it has always been (every drawer without the projects).
+const PlainLines: FC<{ orderedLines: DrawerLine[]; totals: DrawerTotals }> = ({ orderedLines, totals }) => (
+  <div className="mt-3 overflow-hidden rounded-xl border border-gray-100 bg-white">
+    <div className="grid grid-cols-[1fr_140px_140px] gap-3 border-b border-gray-100 px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+      <span>Account</span>
+      <span className="justify-self-end">Debit</span>
+      <span className="justify-self-end">Credit</span>
+    </div>
+    <div className="divide-y divide-gray-50">
+      {orderedLines.map((l) => (
+        <div key={l.id} className="grid grid-cols-[1fr_140px_140px] items-start gap-3 px-4 py-2.5">
+          <span className="text-[13px] text-gray-800">
+            <span className={`text-gray-500 ${MONO}`}>{l.account_code ?? ''}</span>
+            {l.account_code ? ' · ' : ''}
+            {l.account_name ?? ''}
+            {/* A line that reverses a line of the corrected entry — not
+                part of this entry's own total. */}
+            {isReversingLine(l) && (
+              <span className="ml-2 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10.5px] font-medium text-gray-500">
+                reversing
+              </span>
+            )}
+            {l.description ? (
+              <span className="mt-0.5 block text-[11.5px] text-gray-400">{l.description}</span>
+            ) : null}
+          </span>
+          <span className={`justify-self-end text-[13px] text-gray-800 ${MONO}`}>{fmtMoney(l.debit)}</span>
+          <span className={`justify-self-end text-[13px] text-gray-800 ${MONO}`}>{fmtMoney(l.credit)}</span>
+        </div>
+      ))}
+    </div>
+    {/* Totals row — is_balanced is a backend invariant; not recomputed here.
+        A correction shows the totals of its corrected lines (D-S85-18). */}
+    <div className="grid grid-cols-[1fr_140px_140px] gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[12px] font-semibold text-gray-600">
+      <span className="justify-self-start">
+        {totals.effective ? 'Total (excluding reversing lines)' : 'Total'}
+      </span>
+      <span className={`justify-self-end text-gray-900 ${MONO}`}>{fmtMoney(totals.debits)}</span>
+      <span className={`justify-self-end text-gray-900 ${MONO}`}>{fmtMoney(totals.credits)}</span>
+    </div>
+  </div>
+);
+
+// J1c-3a (F9): the accountant's ledger. While Projects is on, the lines as a
+// table with each line's project and job cost category, in their own sideways
+// scroller, and "Change" under the client ledger's rules
+// (projects/useLineProjectRules). The one-line editor sits below the scroller
+// (F5); the message after a success takes the focus (F11). While Projects is
+// off, the plain lines box.
+const ProjectAwareLines: FC<{
+  row: AccountantLedgerRow;
+  orderedLines: DrawerLine[];
+  totals: DrawerTotals;
+  lineProjects: LineProjectsWiring;
+}> = ({ row, orderedLines, totals, lineProjects }) => {
+  const projectRules = useLineProjectRules(row, lineProjects.accountOf);
+  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [lineSaved, setLineSaved] = useState<string | null>(null);
+  if (!projectRules.showProjects) return <PlainLines orderedLines={orderedLines} totals={totals} />;
+  const editingLine = orderedLines.find((l) => l.id === editingLineId && projectRules.canChange(l)) ?? null;
+  const anyChangeable = orderedLines.some(projectRules.canChange);
+  return (
+    <>
+      <div className="mt-3 rounded-xl border border-gray-100 bg-white">
+        <div data-lines-scroller className="overflow-x-auto">
+          <table className="w-full min-w-[42rem] text-[13px]">
+            <thead>
+              <tr className="border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                <th className="px-4 py-2 text-left font-semibold">Account</th>
+                <th className="px-3 py-2 text-right font-semibold">Debit</th>
+                <th className="px-3 py-2 text-right font-semibold">Credit</th>
+                <th className="px-3 py-2 text-left font-semibold">Project</th>
+                <th className="px-3 py-2 text-left font-semibold">Job cost category</th>
+                {anyChangeable && <th className="px-4 py-2"><span className="sr-only">Change</span></th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {orderedLines.map((l) => (
+                <tr key={l.id} data-testid={`entry-line-${l.account_name ?? ''}`} className="align-top">
+                  <td className="px-4 py-2.5 text-gray-800">
+                    <span className={`text-gray-500 ${MONO}`}>{l.account_code ?? ''}</span>
+                    {l.account_code ? ' · ' : ''}
+                    <span>{l.account_name ?? ''}</span>
+                    {isReversingLine(l) && (
+                      <span className="ml-2 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10.5px] font-medium text-gray-500">
+                        reversing
+                      </span>
+                    )}
+                    {l.description ? (
+                      <span className="mt-0.5 block text-[11.5px] text-gray-400">{l.description}</span>
+                    ) : null}
+                  </td>
+                  <td className={`whitespace-nowrap px-3 py-2.5 text-right text-gray-800 ${MONO}`}>{fmtMoney(l.debit)}</td>
+                  <td className={`whitespace-nowrap px-3 py-2.5 text-right text-gray-800 ${MONO}`}>{fmtMoney(l.credit)}</td>
+                  <td className="px-3 py-2.5 text-gray-700">{l.project_name ?? 'No project'}</td>
+                  <td className="px-3 py-2.5 text-gray-700" data-cell="category">{lineCategoryLabel(l.job_cost_category)}</td>
+                  {anyChangeable && (
+                    <td className="px-4 py-2.5 text-right">
+                      {projectRules.canChange(l) && (
+                        <button
+                          type="button"
+                          aria-label={`Change the project of ${lineName(l)}`}
+                          className="font-medium text-[var(--color-primary)] hover:underline"
+                          onClick={() => { setLineSaved(null); setEditingLineId(l.id); }}
+                        >
+                          Change
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-gray-100 bg-gray-50 text-[12px] font-semibold text-gray-600">
+                <td className="px-4 py-2.5">
+                  {totals.effective ? 'Total (excluding reversing lines)' : 'Total'}
+                </td>
+                <td className={`whitespace-nowrap px-3 py-2.5 text-right text-gray-900 ${MONO}`}>{fmtMoney(totals.debits)}</td>
+                <td className={`whitespace-nowrap px-3 py-2.5 text-right text-gray-900 ${MONO}`}>{fmtMoney(totals.credits)}</td>
+                <td colSpan={anyChangeable ? 3 : 2} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+      {lineSaved && <SuccessMessage className="mt-2 px-3 py-2 text-xs">{lineSaved}</SuccessMessage>}
+      {editingLine && (
+        <LineProjectEditor
+          className="mt-3"
+          line={editingLine}
+          categories={projectRules.categoriesFor(editingLine)}
+          onDone={(result: AssignResult) => {
+            setLineSaved(assignResultText(result));
+            setEditingLineId(null);
+            lineProjects.onChanged();
+          }}
+          onGone={() => lineProjects.onChanged()}
+          onClose={() => setEditingLineId(null)}
+        />
+      )}
+    </>
+  );
+};
 
 const defaultDocumentUrl = (docId: string): string =>
   `/api/accounting/documents/${docId}/file-url/`;
 
 export const EntryDrawer: FC<EntryDrawerProps> = ({
   row, adjustOpen, onToggleAdjust, onPosted, onVoided, readOnly = false,
-  documentUrl = defaultDocumentUrl, onOpenEntry, lane = 'customer',
+  documentUrl = defaultDocumentUrl, onOpenEntry, lane = 'customer', lineProjects,
 }) => {
   const docUrl = row.source_document_id == null ? null : documentUrl(String(row.source_document_id));
   const { showToast } = useToast();
@@ -91,6 +253,7 @@ export const EntryDrawer: FC<EntryDrawerProps> = ({
   // correction) is totalled on its corrected lines; any other entry keeps the
   // totals the server sent.
   const totals = effectiveTotals(row);
+
 
   // Void state. voidedInfo is set locally on a successful void so the drawer shows
   // the voided state immediately (the list also refetches via onVoided). A row that
@@ -226,46 +389,14 @@ export const EntryDrawer: FC<EntryDrawerProps> = ({
         </div>
       )}
 
-      {/* Lines table (read-only) */}
-      <div className="mt-3 overflow-hidden rounded-xl border border-gray-100 bg-white">
-        <div className="grid grid-cols-[1fr_140px_140px] gap-3 border-b border-gray-100 px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-          <span>Account</span>
-          <span className="justify-self-end">Debit</span>
-          <span className="justify-self-end">Credit</span>
-        </div>
-        <div className="divide-y divide-gray-50">
-          {orderedLines.map((l) => (
-            <div key={l.id} className="grid grid-cols-[1fr_140px_140px] items-start gap-3 px-4 py-2.5">
-              <span className="text-[13px] text-gray-800">
-                <span className={`text-gray-500 ${MONO}`}>{l.account_code ?? ''}</span>
-                {l.account_code ? ' · ' : ''}
-                {l.account_name ?? ''}
-                {/* A line that reverses a line of the corrected entry — not
-                    part of this entry's own total. */}
-                {isReversingLine(l) && (
-                  <span className="ml-2 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10.5px] font-medium text-gray-500">
-                    reversing
-                  </span>
-                )}
-                {l.description ? (
-                  <span className="mt-0.5 block text-[11.5px] text-gray-400">{l.description}</span>
-                ) : null}
-              </span>
-              <span className={`justify-self-end text-[13px] text-gray-800 ${MONO}`}>{fmtMoney(l.debit)}</span>
-              <span className={`justify-self-end text-[13px] text-gray-800 ${MONO}`}>{fmtMoney(l.credit)}</span>
-            </div>
-          ))}
-        </div>
-        {/* Totals row — is_balanced is a backend invariant; not recomputed here.
-            A correction shows the totals of its corrected lines (D-S85-18). */}
-        <div className="grid grid-cols-[1fr_140px_140px] gap-3 border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-[12px] font-semibold text-gray-600">
-          <span className="justify-self-start">
-            {totals.effective ? 'Total (excluding reversing lines)' : 'Total'}
-          </span>
-          <span className={`justify-self-end text-gray-900 ${MONO}`}>{fmtMoney(totals.debits)}</span>
-          <span className={`justify-self-end text-gray-900 ${MONO}`}>{fmtMoney(totals.credits)}</span>
-        </div>
-      </div>
+      {/* Lines table (read-only). J1c-3a (F9): while the page wires in the
+          projects (and Projects is on), the same lines with the Project and
+          Job cost category columns; otherwise unchanged. */}
+      {lineProjects ? (
+        <ProjectAwareLines row={row} orderedLines={orderedLines} totals={totals} lineProjects={lineProjects} />
+      ) : (
+        <PlainLines orderedLines={orderedLines} totals={totals} />
+      )}
 
       {/* Entry description */}
       {row.description ? (
