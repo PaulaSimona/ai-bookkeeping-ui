@@ -45,14 +45,14 @@ import {
   type Notice,
 } from './shared';
 
-const STATUS_VARIANT: Record<ProjectStatus, 'success' | 'warning' | 'info' | 'neutral'> = {
+export const STATUS_VARIANT: Record<ProjectStatus, 'success' | 'warning' | 'info' | 'neutral'> = {
   active: 'success',
   on_hold: 'warning',
   completed: 'info',
   archived: 'neutral',
 };
 
-const statusLabel = (status: ProjectStatus): string =>
+export const statusLabel = (status: ProjectStatus | string): string =>
   PROJECT_STATUSES.find((s) => s.value === status)?.label ?? status;
 
 const NONE = '—';
@@ -118,7 +118,8 @@ const PickList: FC<PickListProps> = ({
   );
 };
 
-const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose }) => {
+// J1c-3a: also the "Edit" of a project's own page.
+export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose }) => {
   // The pick lists are read when the form opens.
   const options = useProjectFormOptions();
   const [name, setName] = useState(project?.name ?? '');
@@ -373,7 +374,10 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
   const cells = (row: ProjectRow) => {
     const read = [
       row.number,
-      row.name,
+      // J1c-3a (R-J1C-6): a project opens its own page, with its report.
+      <Link key="name" to={`/accounting/projects/${row.id}`} className="font-medium text-[var(--color-primary)] hover:underline">
+        {row.name}
+      </Link>,
       row.reference || NONE,
       row.customer_name ?? NONE,
       row.project_type_name ?? NONE,
@@ -425,11 +429,16 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
       <PageHeader
         title="Projects"
         subtitle="Your jobs, each with its customer, job type and status."
+        wrap
         right={
           <div className="flex flex-wrap items-center gap-2">
             {/* J1c-2 (R-J1C-7): the lines that still need a project. */}
             <Link to="/accounting/projects/unassigned" className={secondaryButtonCls}>
               Lines with no project
+            </Link>
+            {/* J1c-3a (R-J1C-6): revenue and cost by project, job type or customer. */}
+            <Link to="/accounting/projects/summary" className={secondaryButtonCls}>
+              Summary
             </Link>
             {canWrite && (
               <button
@@ -483,6 +492,7 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
       <Card className="mt-4">
         <TableShell
           columns={columns}
+          minWidth="52rem"
           isEmpty={items.length === 0}
           empty={
             isLoading
