@@ -23,10 +23,46 @@ export const isMarker = (value: string | null): boolean => value === MARKER_VALU
 
 export const keyFor = (email: string): string => `${KEY_PREFIX}${email.toLowerCase()}`;
 
-export const store = (email: string | null, now: number): void => {
+// S98 G60 (AM-444): the plan size pressed on the website ($99, $199, $399),
+// a second parameter beside plan=bookkeeping and only together with it. Every
+// place that uses it picks one of the constants below; nothing read from a
+// URL, a request, storage or router state is ever copied into an address, a
+// request body or the page. The backend (authentication/views.py) holds the
+// same three words. The size is no secret and no personal data.
+export const SIZE_NAME = 'size';
+export const SIZES = ['starter', 'growth', 'pro'] as const;
+export type Size = (typeof SIZES)[number];
+
+// Exact (===, no trimming, no case folding); returns the constant itself.
+export const sizeOf = (value: unknown): Size | null => SIZES.find((size) => size === value) ?? null;
+
+// The sign-up address of each website card.
+export const REGISTER_PATHS: Readonly<Record<Size, string>> = {
+  starter: '/register?plan=bookkeeping&size=starter',
+  growth: '/register?plan=bookkeeping&size=growth',
+  pro: '/register?plan=bookkeeping&size=pro',
+};
+
+// The plans page with the size: the three destinations.
+export const DESTINATIONS: Readonly<Record<Size, string>> = {
+  starter: '/accounting/subscription?size=starter',
+  growth: '/accounting/subscription?size=growth',
+  pro: '/accounting/subscription?size=pro',
+};
+
+export const destinationFor = (size: Size | null): string => (size ? DESTINATIONS[size] : DESTINATION);
+
+// The size sits in its own key beside the flag; its value is the word.
+export const SIZE_KEY_PREFIX = 't2.signupChoiceSize.';
+export const sizeKeyFor = (email: string): string => `${SIZE_KEY_PREFIX}${email.toLowerCase()}`;
+
+export const store = (email: string | null, now: number, size: Size | null = null): void => {
   if (!email) return;
   try {
     window.localStorage.setItem(keyFor(email), String(now));
+    // S98 G60: a flag without a size never keeps an older size.
+    if (size) window.localStorage.setItem(sizeKeyFor(email), size);
+    else window.localStorage.removeItem(sizeKeyFor(email));
   } catch {
     /* storage unavailable (private mode / disabled) — no flag, non-fatal */
   }
@@ -43,7 +79,10 @@ export const readFresh = (email: string | null, now: number): boolean => {
     const stored = Number(raw);
     const age = now - stored;
     const fresh = Number.isFinite(stored) && age >= 0 && age <= MAX_AGE_MS;
-    if (!fresh) window.localStorage.removeItem(key);
+    if (!fresh) {
+      window.localStorage.removeItem(key);
+      window.localStorage.removeItem(sizeKeyFor(email)); // S98 G60: with the flag
+    }
     return fresh;
   } catch {
     return false; // storage unavailable — no flag
@@ -54,7 +93,20 @@ export const remove = (email: string | null): void => {
   if (!email) return;
   try {
     window.localStorage.removeItem(keyFor(email));
+    window.localStorage.removeItem(sizeKeyFor(email)); // S98 G60: with the flag
   } catch {
     /* storage unavailable — nothing to remove */
+  }
+};
+
+// S98 G60: where the first sign-in goes when the flag is fresh: the plans page
+// with the stored size's constant, or without a size; null when the flag is
+// not fresh (then the size is never read, and readFresh has removed both).
+export const freshDestination = (email: string | null, now: number): string | null => {
+  if (!readFresh(email, now) || !email) return null;
+  try {
+    return destinationFor(sizeOf(window.localStorage.getItem(sizeKeyFor(email))));
+  } catch {
+    return DESTINATION;
   }
 };

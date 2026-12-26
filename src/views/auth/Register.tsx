@@ -1,7 +1,7 @@
 import { type FC, type FormEvent, useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useRegister } from '@/api/auth/useRegister';
-import { useSignupChoiceOnRegister } from '@/hooks/useSignupChoice';
+import { useSignupChoiceOnRegister, useSignupSize } from '@/hooks/useSignupChoice';
 import * as signupChoice from '@/utils/signupChoice';
 import { Loader } from '@/components/Loader';
 import logoSvg from '@/assets/logo.svg';
@@ -83,6 +83,8 @@ export const Register: FC<Props> = () => {
   const navigate = useNavigate();
   const { register, success, requiresVerification, registeredEmail, error, inProgress, errors } = useRegister();
   const bookkeepingChoice = useSignupChoiceOnRegister(requiresVerification, registeredEmail);
+  // S98 G60 (AM-444): one of three constants, only beside the marker.
+  const size = useSignupSize();
 
   const [form, setForm] = useState({
     first_name: '',
@@ -100,12 +102,13 @@ export const Register: FC<Props> = () => {
   useEffect(() => {
     if (requiresVerification && registeredEmail) {
       // S98 G56 (AM-425): the choice rides along so the resend carries it too.
+      // S98 G60 (AM-444): and the size, so the resend carries it too.
       const state = bookkeepingChoice
-        ? { email: registeredEmail, plan: signupChoice.MARKER_VALUE }
+        ? { email: registeredEmail, plan: signupChoice.MARKER_VALUE, ...(size ? { size } : {}) }
         : { email: registeredEmail };
       navigate('/check-email', { state, replace: true });
     }
-  }, [requiresVerification, registeredEmail, bookkeepingChoice, navigate]);
+  }, [requiresVerification, registeredEmail, bookkeepingChoice, size, navigate]);
 
   useEffect(() => {
     if (success) navigate('/dashboard');
@@ -128,7 +131,12 @@ export const Register: FC<Props> = () => {
     setProvinceError(false);
     // S98 G56 (AM-425): with the marker the server is told the choice, so the
     // e-mail's link can carry it to another browser. Without it: today's body.
-    register(bookkeepingChoice ? { ...form, plan: signupChoice.MARKER_VALUE } : form);
+    // S98 G60 (AM-444): with a size, the server is told it too.
+    register(
+      bookkeepingChoice
+        ? { ...form, plan: signupChoice.MARKER_VALUE, ...(size ? { size } : {}) }
+        : form,
+    );
   };
 
   // `confirm_email` is a CLIENT-ONLY field — the server never reports an
