@@ -232,3 +232,91 @@ describe('the upload picker: switching business', () => {
     await waitFor(() => expect(extractBodies()).toEqual([[extractUrl(41), {}]]));
   });
 });
+
+// ── J1c-3a commit 1 (AM-431 ruling 2): F4, F10, F12 ──────────────────────────
+const BARN = { ...project(7, 'active', 'Barn'), id: '5a1d2f1c-0000-4000-8000-000000000007' };
+const serveProjectsByBusiness = () => {
+  get.mockImplementation(async (url) => {
+    if (url !== PROJECTS_URL) return { status: 404, data: {} };
+    const rows = org.activeOrgId === 'org-2' ? [BARN] : [KITCHEN, SHED];
+    return { status: 200, data: { count: rows.length, next: null, previous: null, results: rows } };
+  });
+};
+const uploadCalls = () => post.mock.calls.filter(([u]) => u === UPLOAD_URL);
+
+describe('the upload picker: J1c-3a F4, the business of a drop', () => {
+  it('offers only the projects of the business that is active now', async () => {
+    serveProjectsByBusiness();
+    const view = render(ui(ON));
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+
+    org.activeOrgId = 'org-2';
+    view.rerender(ui(ON));
+    // Never the first business's list, not even before the new one arrives.
+    expect(screen.queryByRole('option', { name: '1 · Kitchen' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: '7 · Barn' })).toBeInTheDocument();
+    expect(get.mock.calls.filter(([u]) => u === PROJECTS_URL)).toHaveLength(2);
+  });
+
+  it('a switch while a file is uploading: no reading is asked for it, the rest of the drop is not sent, and nothing of it stays shown', async () => {
+    const user = userEvent.setup();
+    let finishUpload: (value: unknown) => void = () => {};
+    post.mockImplementation(async (url, body) => {
+      if (url === PRECHECK_URL) return { status: 200, data: { exists: false } };
+      if (url === UPLOAD_URL) return new Promise((resolve) => { finishUpload = resolve; });
+      if (String(url).endsWith('/extract/')) return extract(body);
+      return { status: 404, data: {} };
+    });
+    const view = render(ui(ON));
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await user.selectOptions(picker(), '1 · Kitchen');
+
+    await drop(user, [file('a.pdf'), file('b.pdf')]);
+    await waitFor(() => expect(uploadCalls()).toHaveLength(1));
+    expect(screen.getByText('a.pdf')).toBeInTheDocument();
+
+    org.activeOrgId = 'org-2';
+    view.rerender(ui(ON));
+    finishUpload({ status: 201, data: { document_id: 41 } });
+
+    // The zone is free again once the drop has stopped.
+    await waitFor(() => expect(screen.queryByText('Uploading and processing…')).not.toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(extractBodies()).toEqual([]);
+    expect(uploadCalls()).toHaveLength(1);
+    expect(screen.queryByText('a.pdf')).not.toBeInTheDocument();
+    expect(screen.queryByText('b.pdf')).not.toBeInTheDocument();
+  });
+});
+
+describe('the upload picker: J1c-3a F12 and F10, a passing failure', () => {
+  it('a 502 with a project chosen is not a project refusal: the one retry keeps the project', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    extract = () => (calls++ === 0 ? { status: 502, data: {} } : { status: 200, data: {} });
+    render(ui(ON));
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await user.selectOptions(picker(), '1 · Kitchen');
+
+    await drop(user, [file('a.pdf')]);
+
+    await waitFor(() => expect(extractBodies()).toHaveLength(2));
+    expect(extractBodies()).toEqual([
+      [extractUrl(41), { project_id: KITCHEN.id }],
+      [extractUrl(41), { project_id: KITCHEN.id }],
+    ]);
+    expect(await screen.findByText('Uploaded — project 1 · Kitchen')).toBeInTheDocument();
+  });
+
+  it('F10: puts a full stop between "processing delayed" and "No project was set."', async () => {
+    const user = userEvent.setup();
+    extract = () => ({ status: 502, data: {} });
+    render(ui(ON));
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await user.selectOptions(picker(), '1 · Kitchen');
+
+    await drop(user, [file('a.pdf')]);
+
+    await waitFor(() => expect(screen.queryByText('Uploaded — processing delayed. No project was set.')).toBeInTheDocument());
+  });
+});

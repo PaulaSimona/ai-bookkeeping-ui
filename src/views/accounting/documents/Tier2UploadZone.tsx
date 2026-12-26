@@ -84,7 +84,10 @@ const MSG = {
 
 // J1c-2: what a file's line says about its project.
 const NO_PROJECT = 'No project';
-const projectNotSet = ' No project was set.';
+// J1c-3a F10: "No project was set." as its own sentence after the file's line,
+// with the full stop the line may lack ("processing delayed").
+const withProjectNotSet = (message: string): string =>
+  `${message}${message.endsWith('.') ? '' : '.'} No project was set.`;
 
 // The extract answers that refuse the project itself, not the reading: the
 // file is then read again with no project.
@@ -143,9 +146,11 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   const orgRef = useRef(activeOrgId);
   orgRef.current = activeOrgId;
   useEffect(() => {
-    // A change of business forgets the choice.
+    // A change of business forgets the choice. J1c-3a F4: and the lines of the
+    // files dropped for the business before — nothing of it stays shown.
     setChoice({ orgId: activeOrgId, projectId: '' });
     setProjectsOff(false);
+    setCards([]);
   }, [activeOrgId]);
   // Derived while rendering, so another business's choice is never shown or
   // sent, not even for the one render before the effect above.
@@ -245,10 +250,19 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     return isStoppedWithCard(answer);
   };
 
-  const processOne = async (file: File, project: { id: string; label: string } | null = null) => {
+  // J1c-3a F4 (AM-431 ruling 2): `moved()` is true once the business the drop
+  // was made for is no longer the active one. It is checked before each file
+  // and again right before the reading: from then on nothing more of that drop
+  // is sent. Returns false when the drop must stop.
+  const processOne = async (
+    file: File,
+    project: { id: string; label: string } | null = null,
+    moved: () => boolean = () => false,
+  ): Promise<boolean> => {
+    if (moved()) return false;
     if (file.size > MAX_BYTES) {
       addCard(file.name, 'done', MSG.oversize, 'error'); // never sent
-      return;
+      return true;
     }
 
     const id = addCard(file.name, 'uploading', MSG.uploading, 'pending');
@@ -266,7 +280,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
           'duplicate',
           { id: answer.document_id, name: answer.name },
         );
-        return; // never sent
+        return true; // never sent
       }
     }
 
@@ -275,7 +289,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
       b64 = await toBase64(file);
     } catch {
       updateCard(id, MSG.errUpload, 'error');
-      return;
+      return true;
     }
 
     const res = await post('/api/documents/upload', { image: b64, type: file.type, name: file.name });
@@ -283,28 +297,32 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     // A refused upload stores nothing: re-read (the card may swap in), but its
     // line keeps today's words.
     if (errMsg === MSG.errDocs) await stoppedNow();
-    if (errMsg) { updateCard(id, errMsg, 'error'); return; }
+    if (errMsg) { updateCard(id, errMsg, 'error'); return true; }
 
     // 201 (incl. "uploaded with extraction failure") — the document row exists.
     const documentId = res?.data?.document_id;
     if (documentId == null) {
       updateCard(id, MSG.delayed, 'warn');
       onUploaded?.();
-      return;
+      return true;
     }
 
+    // The business changed while this file was uploading: no reading is asked
+    // for it under the new one, and the drop stops here.
+    if (moved()) return false;
     const verdict = await runExtract(documentId, project?.id ?? null);
     const refusedProject = projectRefusal.current;
     // J1c-2: a chosen project that did not reach the document is said.
-    const unset = project && verdict !== 'ok' ? projectNotSet : '';
+    const unset = (message: string) => (project && verdict !== 'ok' ? withProjectNotSet(message) : message);
     if (verdict === 'ok' && project && refusedProject) {
       updateCard(id, `Uploaded with no project — ${refusedProject}`, 'warn');
     } else if (verdict === 'ok') updateCard(id, project ? `Uploaded — project ${project.label}` : MSG.uploaded, 'ok');
-    else if (verdict === 'w50' || verdict === 'w51') updateCard(id, MSG[verdict] + unset, 'warn');
-    else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, SUB_TEXT.w33 + unset, 'warn');
-    else updateCard(id, MSG.delayed + unset, 'warn'); // upload is never rolled back on extract failure
+    else if (verdict === 'w50' || verdict === 'w51') updateCard(id, unset(MSG[verdict]), 'warn');
+    else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, unset(SUB_TEXT.w33), 'warn');
+    else updateCard(id, unset(MSG.delayed), 'warn'); // upload is never rolled back on extract failure
 
     onUploaded?.();
+    return true;
   };
 
   const processFiles = async (files: FileList) => {
@@ -313,8 +331,11 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     // the business it was chosen for is still the active one.
     const dropOrg = activeOrgId;
     const dropProject = chosen ? { id: chosen.id, label: projectOptionLabel(chosen) } : null;
+    const moved = () => orgRef.current !== dropOrg;
     for (const file of Array.from(files)) {
-      await processOne(file, orgRef.current === dropOrg ? dropProject : null); // strictly one at a time
+      // Strictly one at a time; J1c-3a F4: the rest of the drop is not sent
+      // once the business has changed.
+      if (!(await processOne(file, dropProject, moved))) break;
     }
     setBusy(false);
   };
@@ -452,10 +473,12 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
           {cards.map((card) => (
             <li
               key={card.id}
-              className="flex items-center justify-between gap-4 rounded-lg border border-gray-100 bg-white px-4 py-3"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-gray-100 bg-white px-4 py-3"
             >
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-800">{card.name}</span>
-              <span className={`flex shrink-0 items-center gap-2 text-xs font-medium ${toneClass[card.tone]}`}>
+              {/* J1c-3a: at phone width a long line goes under the name and
+                  wraps, instead of running past the card. */}
+              <span className="min-w-[8rem] flex-1 truncate text-sm font-medium text-gray-800">{card.name}</span>
+              <span className={`flex min-w-0 items-center gap-2 text-xs font-medium ${toneClass[card.tone]}`}>
                 {card.state === 'uploading' && (
                   <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                 )}

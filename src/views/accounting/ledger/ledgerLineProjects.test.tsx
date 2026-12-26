@@ -78,16 +78,35 @@ const entry = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+// J1c-3a F8: "Change" depends on the line's account type, read from the
+// org's account list (AccountSerializer: id, org_id, code, name, type, is_active).
+const ACCOUNTS_URL = '/api/accounting/accounts/';
+const account = (id: string, code: string, name: string, type: string) => ({
+  id, org_id: 'org-1', code, name, type, is_active: true,
+});
+const ACCOUNTS = [
+  account('acc-l1', '5010', 'Materials', 'expense'),
+  account('acc-l2', '2000', 'Accounts Payable', 'liability'),
+  account('acc-l3', '4000', 'Sales', 'revenue'),
+  account('acc-l4', '5020', 'Labour', 'expense'),
+  account('acc-l5', '1210', 'Work in progress', 'asset'),
+  account('acc-l6', '1010', 'Chequing', 'asset'),
+  account('acc-l7', '2200', 'GST/HST Payable', 'liability'),
+];
+
 let rows: unknown[] = [];
+let accounts: unknown = null;
 const envelope = (results: unknown[]) => ({ status: 200, data: { count: results.length, next: null, previous: null, results } });
 beforeEach(() => {
   org.activeRole = 'owner';
   get.mockReset();
   post.mockReset();
   rows = [entry()];
+  accounts = envelope(ACCOUNTS);
   get.mockImplementation(async (url) => {
     if (url === ENTRIES_URL) return envelope(rows);
     if (url === PROJECTS_URL) return envelope([KITCHEN, DECK]);
+    if (url === ACCOUNTS_URL) return accounts;
     return envelope([]);
   });
 });
@@ -303,5 +322,109 @@ describe('ledger lines: changing one line', () => {
 
     await screen.findByRole('status');
     expect(assignBodies()).toHaveLength(1);
+  });
+});
+
+// ── J1c-3a commit 1 (AM-431 ruling 2) ────────────────────────────────────────
+const SALES = line('l3', { account_code: '4000', account_name: 'Sales', debit: null, credit: '500.00', line_order: 2 });
+const WIP = line('l5', { account_code: '1210', account_name: 'Work in progress', line_order: 3 });
+const BANK = line('l6', { account_code: '1010', account_name: 'Chequing', debit: null, credit: '120.00', line_order: 4 });
+const TAX = line('l7', { account_code: '2200', account_name: 'GST/HST Payable', line_order: 5 });
+
+describe('ledger lines: J1c-3a F8, where "Change" is offered', () => {
+  it('offers "Change" on revenue, expense and 1200 to 1299 lines only', async () => {
+    rows = [entry({ lines: [LUMBER, PAYABLE, SALES, WIP, BANK, TAX] })];
+    renderLedger();
+    await expand();
+    await waitFor(() => expect(changeButton('5010 Materials')).toBeInTheDocument());
+
+    expect(changeButton('4000 Sales')).toBeInTheDocument();
+    expect(changeButton('1210 Work in progress')).toBeInTheDocument();
+    expect(changeButton('2000 Accounts Payable')).not.toBeInTheDocument();
+    expect(changeButton('1010 Chequing')).not.toBeInTheDocument();
+    expect(changeButton('2200 GST/HST Payable')).not.toBeInTheDocument();
+    // The values still show on every line.
+    expect(within(lineRow('GST/HST Payable')).getByText('No project')).toBeInTheDocument();
+  });
+
+  it('offers no "Change" while the account list is not known', async () => {
+    accounts = { status: 500, data: { detail: 'Server error.' } };
+    renderLedger();
+    await expand();
+    expect(screen.getByText('Kitchen')).toBeInTheDocument();
+    await waitFor(() => expect(get.mock.calls.some(([u]) => u === ACCOUNTS_URL)).toBe(true));
+    expect(changeButton('5010 Materials')).not.toBeInTheDocument();
+  });
+
+  it('offers no cost category on an income line, says why, and still offers "Not a job cost"', async () => {
+    rows = [entry({ lines: [LUMBER, SALES] })];
+    renderLedger();
+    await expand();
+    await waitFor(() => expect(changeButton('4000 Sales')).toBeInTheDocument());
+    await userEvent.click(changeButton('4000 Sales')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 4000 Sales' });
+
+    expect(within(group).queryByRole('combobox', { name: 'Job cost category' })).not.toBeInTheDocument();
+    expect(within(group).getByText("Income lines can't have a job cost category.")).toBeInTheDocument();
+    expect(within(group).getByRole('option', { name: 'Not a job cost' })).toBeInTheDocument();
+  });
+
+  it('offers the six cost categories on a 1200 to 1299 line', async () => {
+    rows = [entry({ lines: [WIP, PAYABLE] })];
+    renderLedger();
+    await expand();
+    await waitFor(() => expect(changeButton('1210 Work in progress')).toBeInTheDocument());
+    await userEvent.click(changeButton('1210 Work in progress')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 1210 Work in progress' });
+    expect(within(within(group).getByRole('combobox', { name: 'Job cost category' })).getAllByRole('option')).toHaveLength(7);
+  });
+});
+
+describe('ledger lines: J1c-3a F5, F7 and F11', () => {
+  it('F5: the line editor sits in a panel pinned to the visible width, not in the sideways scroll', async () => {
+    renderLedger();
+    await expand();
+    await waitFor(() => expect(changeButton('5010 Materials')).toBeInTheDocument());
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    const panel = group.closest('[data-pinned-panel]') as HTMLElement;
+    expect(panel).not.toBeNull();
+    expect(panel).toHaveClass('sticky', 'left-0', 'max-w-[var(--ledger-visible,100%)]');
+    // The lines' own table scrolls inside the panel; the editor is outside it.
+    const linesScroller = lineRow('Accounts Payable').closest('.overflow-x-auto') as HTMLElement;
+    expect(panel).toContainElement(linesScroller);
+    expect(linesScroller).not.toContainElement(group);
+  });
+
+  it('F7: the uniform 404 on one line is told in the ruled words, and the entry is read again', async () => {
+    post.mockResolvedValue({ status: 404, data: { detail: 'Not found.' } });
+    renderLedger();
+    await expand();
+    await waitFor(() => expect(changeButton('5010 Materials')).toBeInTheDocument());
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    await within(group).findByRole('option', { name: '2 · Deck' });
+    await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Project' }), '2 · Deck');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save' }));
+
+    expect(await within(group).findByRole('alert')).toHaveTextContent(
+      'Something you chose has changed. The list is up to date now. Please choose again.',
+    );
+    await waitFor(() => expect(get.mock.calls.filter(([u]) => u === ENTRIES_URL)).toHaveLength(2));
+  });
+
+  it('F11: moves focus to the message after a success', async () => {
+    post.mockResolvedValue({ status: 200, data: { changed: 1, unchanged: 0, period_closed_changed: 0 } });
+    renderLedger();
+    await expand();
+    await waitFor(() => expect(changeButton('5010 Materials')).toBeInTheDocument());
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    await within(group).findByRole('option', { name: '2 · Deck' });
+    await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Project' }), '2 · Deck');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save' }));
+
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status).toHaveFocus());
   });
 });

@@ -110,16 +110,21 @@ const ProjectEditor: FC<{
 
 export const DocumentProject: FC<{ row: DocumentRow; role: string | null }> = ({ row, role }) => {
   const { projectsOn } = useProjectSettings();
-  // The answer of the last accepted change, for this document only.
-  const [saved, setSaved] = useState<{ documentId: number; shown: Shown } | null>(null);
+  // The answer of the last accepted change, for this document only, and the
+  // project the row had when it was saved. J1c-3a F16 (AM-431 ruling 2): once
+  // the list's refresh brings another value, the row wins.
+  const [saved, setSaved] = useState<{ documentId: number; base: string | null; shown: Shown } | null>(null);
   const [editing, setEditing] = useState(false);
 
   if (!projectsOn) return null;
   // AM-427 rule 3: no key → nothing at all. Only an explicit null is "No project".
   if (!Object.prototype.hasOwnProperty.call(row, 'project')) return null;
 
+  const rowProject = row.project?.id ?? null;
   const shown: Shown =
-    saved && saved.documentId === row.document_id ? saved.shown : (row.project ?? null);
+    saved && saved.documentId === row.document_id && saved.base === rowProject
+      ? saved.shown
+      : (row.project ?? null);
   const isOwner = role === 'owner';
 
   return (
@@ -142,7 +147,7 @@ export const DocumentProject: FC<{ row: DocumentRow; role: string | null }> = ({
             documentId={row.document_id}
             current={shown}
             onSaved={(next) => {
-              setSaved({ documentId: row.document_id, shown: next });
+              setSaved({ documentId: row.document_id, base: rowProject, shown: next });
               setEditing(false);
             }}
             onClose={() => setEditing(false)}

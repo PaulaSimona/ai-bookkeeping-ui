@@ -11,7 +11,7 @@
 // Settings → Projects and reads nothing (R-J1C-4). A change of business
 // starts the page afresh: no selection and no choice carry over. At phone
 // width the table scrolls sideways inside its card; nothing is clipped.
-import { useEffect, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { Card } from '@/components/t2/Card';
 import { PageHeader } from '@/components/t2/PageHeader';
 import { useOrgContext } from '@/context/OrgContext';
@@ -23,6 +23,7 @@ import {
   type UnassignedLine,
 } from '@/hooks/useUnassignedLines';
 import { AssignControls, assignResultText, lineCategoryLabel } from './AssignControls';
+import { mayCarryCostCategory, type LineAccount } from './lineRules';
 import {
   canWriteProjects,
   ErrorBanner,
@@ -31,6 +32,8 @@ import {
   NoticeBanner,
   Pager,
   ProjectsSettingsLink,
+  secondaryButtonCls,
+  SuccessMessage,
 } from './shared';
 
 const NONE = '—';
@@ -46,6 +49,14 @@ const amountOf = (row: UnassignedLine): string => {
 const rowLabel = (row: UnassignedLine) =>
   `Select line ${row.entry_number ?? NONE}, ${row.account_code} ${row.account_name}`;
 
+// J1c-3a F14: "3 lines selected, 2 on other pages".
+const selectionText = (count: number, elsewhere: number): string => {
+  if (count === 0) return 'Choose the lines to change.';
+  const chosen = `${count} ${count === 1 ? 'line' : 'lines'} selected`;
+  if (elsewhere === 0) return chosen;
+  return `${chosen}, ${elsewhere} on ${elsewhere === 1 ? 'another page' : 'other pages'}`;
+};
+
 const HEADERS = ['Date', 'Entry', 'Description', 'Client or supplier', 'Account', 'Category', 'Amount'];
 const thCls = 'px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-400';
 const tdCls = 'px-3 py-3 align-top text-[13.5px] text-gray-700';
@@ -57,6 +68,10 @@ const UnassignedLines: FC<{ canWrite: boolean }> = ({ canWrite }) => {
   // The chosen lines, in the order they were chosen, across pages.
   const [selected, setSelected] = useState<string[]>([]);
   const [done, setDone] = useState<string | null>(null);
+  // J1c-3a F8: the account of every line seen, so a chosen line on another
+  // page still counts when deciding whether a cost category may be offered.
+  const accountOf = useRef<Record<string, LineAccount>>({});
+  for (const row of items) accountOf.current[row.line_id] = { type: row.account_type, code: row.account_code };
 
   const off = code === 'projects_off';
   useEffect(() => {
@@ -69,6 +84,9 @@ const UnassignedLines: FC<{ canWrite: boolean }> = ({ canWrite }) => {
   const chosen = new Set(selected);
   const pageIds = items.map((row) => row.line_id);
   const pageAllChosen = pageIds.length > 0 && pageIds.every((id) => chosen.has(id));
+  const onPage = new Set(pageIds);
+  const elsewhere = selected.filter((id) => !onPage.has(id)).length;
+  const categories = selected.every((id) => mayCarryCostCategory(accountOf.current[id]));
 
   const toggle = (id: string) => {
     setDone(null);
@@ -95,6 +113,11 @@ const UnassignedLines: FC<{ canWrite: boolean }> = ({ canWrite }) => {
     refetch();
   };
 
+  const clearSelection = () => {
+    setDone(null);
+    setSelected([]);
+  };
+
   const onGone = () => {
     setSelected([]);
     refetch();
@@ -109,20 +132,17 @@ const UnassignedLines: FC<{ canWrite: boolean }> = ({ canWrite }) => {
   return (
     <>
       {error && <ErrorBanner className="mt-6">{error}</ErrorBanner>}
-      {done && (
-        <p role="status" className="mt-6 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {done}
-        </p>
-      )}
+      {done && <SuccessMessage className="mt-6">{done}</SuccessMessage>}
 
       {canWrite && count > 0 && (
         <Card padding className="mt-6">
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-700">
-            <span>
-              {selected.length === 0
-                ? 'Choose the lines to change.'
-                : `${selected.length} ${selected.length === 1 ? 'line' : 'lines'} selected`}
-            </span>
+            <span>{selectionText(selected.length, elsewhere)}</span>
+            {selected.length > 0 && (
+              <button type="button" className={secondaryButtonCls} onClick={clearSelection}>
+                Clear selection
+              </button>
+            )}
             {full && (
               <span className="text-amber-700">
                 At most {MAX_ASSIGN_LINES} lines can be changed at once.
@@ -133,6 +153,7 @@ const UnassignedLines: FC<{ canWrite: boolean }> = ({ canWrite }) => {
             mode="bulk"
             label="Give the chosen lines a project"
             lineIds={selected}
+            categories={categories}
             onDone={onDone}
             onGone={onGone}
           />

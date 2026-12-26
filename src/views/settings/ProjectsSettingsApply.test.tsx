@@ -244,3 +244,39 @@ describe('Apply to existing lines from a date: what it sends and says', () => {
     expect(within(applyForm()).getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 });
+
+// J1c-3a commit 1 (AM-431 rulings 2 and 3): F6, the ruled words; F11, focus.
+describe('Apply to existing lines from a date: J1c-3a fixes', () => {
+  it('F6: says, in the ruled words, that lines from that date with another category or "Not a job cost" get the category too', async () => {
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', {
+      name: 'Apply Materials to existing lines of 5010 Materials from a date',
+    }));
+    const words = within(applyForm()).getByText(/^Apply Materials to the posted lines/);
+    expect(words.textContent?.replace(/\s+/g, ' ')).toBe(
+      'Apply Materials to the posted lines of 5010 Materials from a date. ' +
+        "Lines from that date that already have another category, or 'Not a job cost', get Materials too. " +
+        'Lines before that date keep what they have.',
+    );
+  });
+
+  it('F11: moves focus to the Reason field when it appears, and to the message after a success', async () => {
+    post
+      .mockResolvedValueOnce({
+        status: 400,
+        data: { detail: 'A reason is required to change a line in a closed period.', error_code: 'reason_required' },
+      })
+      .mockResolvedValueOnce({ status: 200, data: { changed: 5, unchanged: 0, period_closed_changed: 2 } });
+    renderTab();
+    expect(await screen.findByText('Office supplies')).toBeInTheDocument();
+    await openAndApply();
+
+    const reason = await within(applyForm()).findByRole('textbox', { name: 'Reason' });
+    await waitFor(() => expect(reason).toHaveFocus());
+    await userEvent.type(reason, 'Year-end review');
+    await userEvent.click(within(applyForm()).getByRole('button', { name: 'Apply' }));
+
+    const status = await screen.findByRole('status');
+    await waitFor(() => expect(status).toHaveFocus());
+  });
+});

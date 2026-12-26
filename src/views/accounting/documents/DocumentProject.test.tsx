@@ -251,3 +251,28 @@ describe('a document\'s project: the owner changes it', () => {
     expect(patch).toHaveBeenCalledTimes(1);
   });
 });
+
+// J1c-3a commit 1 (AM-431 ruling 2), F16: while the drawer stays open, a newer
+// value from the list's refresh wins over the answer of an earlier change.
+describe('a document\'s project: J1c-3a F16', () => {
+  it('shows the refreshed row\'s project once it differs from what the row had when the change was saved', async () => {
+    patch.mockResolvedValue({ status: 200, data: { document_id: 41, project_id: DECK.id, project_name: 'Deck' } });
+    const view = render(ui(ROW_UNDER_AM427_WITH_PROJECT));
+
+    await userEvent.click(changeButton()!);
+    const select = screen.getByRole('combobox', { name: 'Project of this document' });
+    await within(select).findByRole('option', { name: '2 · Deck' });
+    await userEvent.selectOptions(select, '2 · Deck');
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }));
+    await waitFor(() => expect(screen.getByText('Deck')).toBeInTheDocument());
+
+    // The same row read again unchanged: the answer still shows.
+    view.rerender(ui({ ...ROW_UNDER_AM427_WITH_PROJECT }));
+    expect(screen.getByText('Deck')).toBeInTheDocument();
+
+    // Someone else gave the document another project since.
+    view.rerender(ui({ ...ROW_UNDER_AM427_WITH_PROJECT, project: { id: 'p-9', name: 'Garage' } }));
+    expect(screen.queryByText('Garage')).toBeInTheDocument();
+    expect(screen.queryByText('Deck')).not.toBeInTheDocument();
+  });
+});
