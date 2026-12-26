@@ -1,4 +1,4 @@
-import { type FC, useEffect, useState } from 'react';
+import { type FC, useEffect, useRef, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import axios from 'axios';
@@ -26,16 +26,25 @@ export const VerifyEmail: FC = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const user = useSelector((s: RootState) => s.auth.user);
+  const authLoading = useSelector((s: RootState) => s.auth.inProgress);
 
   // S98 G56 (AM-425): the e-mail link of a Bookkeeping Service sign-up ends
   // with &plan=bookkeeping. The destination is the constant of signupChoice.ts,
   // never anything read from the URL; the verify call still sends only the token.
-  const signInPath = signupChoice.isMarker(params.get(signupChoice.MARKER_NAME))
+  const choicePath = signupChoice.isMarker(params.get(signupChoice.MARKER_NAME))
     ? `/login?next=${encodeURIComponent(signupChoice.DESTINATION)}`
     : '/login';
 
   const [state, setState] = useState<'loading' | 'success' | 'already' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
+  // S98 G56-FU (AM-435, F-2/F-7): the sign-out click runs once (the ref holds
+  // even for two clicks before a render; the state disables the button).
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutStarted = useRef(false);
+
+  // S98 G56-FU (AM-435, F-1): "already verified" with an account signed in in
+  // this browser: "Sign in" is the normal sign-in page, never a plans page.
+  const signInPath = state === 'already' && (!!user || hasStoredToken()) ? '/login' : choicePath;
 
   useEffect(() => {
     if (!token) { setState('error'); setErrorMsg('No verification token found.'); return; }
@@ -58,6 +67,9 @@ export const VerifyEmail: FC = () => {
   const otherSession = state === 'success' && (!!user || hasStoredToken());
 
   const signOutThenSignIn = async () => {
+    if (signOutStarted.current || authLoading) return;
+    signOutStarted.current = true;
+    setSigningOut(true);
     try {
       await revokeRefreshToken();
     } catch {
@@ -105,7 +117,14 @@ export const VerifyEmail: FC = () => {
                 <p className="text-sm text-gray-700 mb-6">
                   You are signed in to another account in this browser. Signing in to your new account signs that one out.
                 </p>
-                <button type="button" onClick={signOutThenSignIn} className={signInClass}>
+                {/* S98 G56-FU (AM-435, F-2): off while the other account is
+                    still loading, and after the first click. */}
+                <button
+                  type="button"
+                  onClick={signOutThenSignIn}
+                  disabled={authLoading || signingOut}
+                  className={`${signInClass} disabled:opacity-60 disabled:cursor-not-allowed`}
+                >
                   Sign in →
                 </button>
               </>

@@ -75,7 +75,7 @@ const LocationProbe = () => {
 };
 const location = () => screen.getByTestId('location').textContent;
 
-const renderApp = (path: string, user: unknown = null) => {
+const renderApp = (path: string | { pathname: string; state: unknown }, user: unknown = null) => {
   const store = makeStore();
   store.dispatch(setUser(user));
   store.dispatch(setInProgress(false));
@@ -216,6 +216,16 @@ describe('G56 /check-email: the resend carries the choice', () => {
     const bodies = await resend();
     expect(exactly(bodies[0])).toEqual(exactly({ email: '' }));
   });
+
+  // S98 G60 (G56 F-4, V20): the resend sends the constant, never the state's text.
+  it.each([['evil'], ['Bookkeeping'], [' bookkeeping'], ['bookkeeping&next=//evil.example']])(
+    'a state plan of %j is not the choice: exactly { email }',
+    async (plan) => {
+      renderApp({ pathname: '/check-email', state: { email: EMAIL, plan } });
+      const bodies = await resend();
+      expect(exactly(bodies[0])).toEqual(exactly({ email: EMAIL }));
+    },
+  );
 });
 
 // ─── /verify-email: the link's page ────────────────────────────────────────
@@ -274,6 +284,16 @@ describe('G56 /verify-email: the marker on the link sends sign-in to the plans p
     },
   );
 
+  // S98 G60 (G56 F-4, V10): only the first plan= of the link counts.
+  it.each([
+    ['plan=evil&plan=bookkeeping', '/login'],
+    ['plan=bookkeeping&plan=evil', SIGN_IN_WITH_CHOICE],
+  ])('a link with %s → %s', async (query, href) => {
+    renderApp(`/verify-email?token=tok-3b&${query}`);
+    await screen.findByText('Email verified!');
+    expect(await signInLink()).toHaveAttribute('href', href);
+  });
+
   it.each(['%2F%2Fevil.example', '%2Fsettings', 'https%3A%2F%2Fevil.example'])(
     'a next=%s on the link is never used: the destination is the constant',
     async (next) => {
@@ -316,6 +336,11 @@ describe('G56 /verify-email: another account signed in in this browser', () => {
 
   it('verified just now: the sentence; nothing signed out before the click; the click signs out, then the sign-in form', async () => {
     signedInAsOther();
+    // S98 G60 (G56 F-3): the revoke is held open and a user load starts
+    // meanwhile (inProgress true), so the click's own setInProgress(false)
+    // is what the assertion below sees.
+    let finishRevoke: () => void = () => {};
+    revoke.mockImplementation(() => new Promise<void>((resolve) => { finishRevoke = resolve; }));
     const { store } = renderApp('/verify-email?token=tok-8&plan=bookkeeping', OTHER_USER);
     await screen.findByText('Email verified!');
     expect(screen.getByText(OTHER_SESSION)).toBeInTheDocument();
@@ -326,6 +351,14 @@ describe('G56 /verify-email: another account signed in in this browser', () => {
     expect(store.getState().auth.user).toEqual(OTHER_USER);
 
     await clickSignIn();
+    expect(revoke).toHaveBeenCalledTimes(1);
+    act(() => {
+      store.dispatch(setInProgress(true));
+    });
+    expect(store.getState().auth.inProgress).toBe(true);
+    await act(async () => {
+      finishRevoke();
+    });
     await waitFor(() => expect(location()).toBe(SIGN_IN_WITH_CHOICE));
     expect(revoke).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem('ai-bk-token')).toBeNull();
@@ -398,17 +431,31 @@ describe('G56 /verify-email: another account signed in in this browser', () => {
     expect(store.getState().auth.user).toEqual(OTHER_USER);
   });
 
-  it('"already verified" with the marker: no sign-out either', async () => {
+  // S98 G60 (AM-435, G56 F-1): restated. "Sign in" goes to /login, never to
+  // a plans page: the other account lands on its own home, as before G56.
+  it('"already verified" with the marker: no sign-out; "Sign in" is /login, never the other account\'s plans page', async () => {
     signedInAsOther();
     verifyAnswer = { data: { message: 'Email already verified.', already_verified: true } };
     const { store } = renderApp('/verify-email?token=tok-14&plan=bookkeeping', OTHER_USER);
     await screen.findByText('Already verified');
     expect(screen.queryByText(OTHER_SESSION)).toBeNull();
+    expect(await signInLink()).toHaveAttribute('href', '/login');
     await clickSignIn();
-    await waitFor(() => expect(location()).toBe('/accounting/subscription'));
+    await waitFor(() => expect(location()).toBe('/dashboard'));
     expect(revoke).not.toHaveBeenCalled();
     expect(localStorage.getItem('ai-bk-token')).toBe('other-access');
     expect(store.getState().auth.user).toEqual(OTHER_USER);
+  });
+
+  it.each([
+    ['a stored token only', true, null],
+    ['a loaded user only', false, OTHER_USER],
+  ])('"already verified" with the marker and %s: "Sign in" is /login', async (_label, token, user) => {
+    if (token) signedInAsOther();
+    verifyAnswer = { data: { message: 'Email already verified.', already_verified: true } };
+    renderApp('/verify-email?token=tok-14b&plan=bookkeeping', user);
+    await screen.findByText('Already verified');
+    expect(await signInLink()).toHaveAttribute('href', '/login');
   });
 
   it('a failed verification: no sentence, no sign-out', async () => {
