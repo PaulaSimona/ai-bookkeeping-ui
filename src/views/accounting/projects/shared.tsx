@@ -2,7 +2,7 @@
 // the Projects page. Client lane only — nothing here is used by a Tier 1
 // screen or a staff surface. No data hook lives here: these are the role
 // rule, the one banner a refusal is shown in, and small markup helpers.
-import { type FC, type ReactNode } from 'react';
+import { useEffect, useRef, type FC, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { type Refusal } from '@/utils/projectRefusal';
 
@@ -50,6 +50,29 @@ export const NoticeBanner: FC<{ notice: Notice; className?: string }> = ({ notic
         notice.text
       )}
     </ErrorBanner>
+  );
+};
+
+// J1c-3a F11 (AM-431 ruling 2): the message after a success takes the focus,
+// so a keyboard or screen reader user is not left on a button that has just
+// become disabled or a form that has just closed.
+export const SuccessMessage: FC<{ children: string; className?: string }> = ({
+  children,
+  className = '',
+}) => {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, [children]);
+  return (
+    <p
+      ref={ref}
+      role="status"
+      tabIndex={-1}
+      className={`rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700 focus:outline-none ${className}`}
+    >
+      {children}
+    </p>
   );
 };
 

@@ -11,14 +11,17 @@ import {
 import { useCounterparties } from '@/hooks/useCounterparties';
 import { useAllAccounts } from '@/hooks/useAllAccounts';
 import { useOptionalOrgContext } from '@/context/OrgContext';
-import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { type AssignResult } from '@/hooks/useUnassignedLines';
-import { AssignControls, assignResultText, lineCategoryLabel } from '@/views/accounting/projects/AssignControls';
-import { canWriteProjects } from '@/views/accounting/projects/shared';
+import { assignResultText, lineCategoryLabel } from '@/views/accounting/projects/AssignControls';
+import { LineProjectEditor, lineName } from '@/views/accounting/projects/LineProjectEditor';
+import { type LineAccount } from '@/views/accounting/projects/lineRules';
+import { SuccessMessage } from '@/views/accounting/projects/shared';
+import { accountsIndex, useLineProjectRules } from '@/views/accounting/projects/useLineProjectRules';
 import { Card } from '@/components/t2/Card';
 import { PageHeader } from '@/components/t2/PageHeader';
 import { FilterChip } from '@/components/t2/FilterChip';
 import { EntryChain } from '@/components/ledger/EntryChain';
+import { PINNED_PANEL_CLS, useVisibleWidth } from '@/components/ledger/useVisibleWidth';
 import { GeneralLedgerExport } from '@/components/ledger/GeneralLedgerExport';
 import { LedgerAccountFilter } from '@/components/ledger/LedgerAccountFilter';
 import { INVALID_ACCOUNT_DETAIL } from '@/utils/ledgerFilters';
@@ -27,7 +30,6 @@ import {
   REGISTRY_STATUS_OPTIONS,
   canAct,
   effectiveTotals,
-  isLiveEntry,
   entryDisplayStatus,
   entryStatusLabel,
   nonLiveNote,
@@ -104,7 +106,7 @@ const Chevron: FC<{ open: boolean }> = ({ open }) => (
 // shapes satisfy it.
 type PanelLine = Pick<
   LedgerEntryLine,
-  | 'id' | 'account_code' | 'account_name' | 'debit' | 'credit' | 'line_order'
+  | 'id' | 'account_id' | 'account_code' | 'account_name' | 'debit' | 'credit' | 'line_order'
   | 'reverses_line_id' | 'project_id' | 'project_name' | 'job_cost_category'
 >;
 
@@ -123,12 +125,17 @@ interface PanelEntry extends EntryLinkSource {
 // reversing line is never offered (it carries its original's values, R9). Any
 // other member reads. While Projects is off nothing of it shows (R-J1C-4).
 // The table scrolls sideways at phone width.
+// J1c-3a (AM-431 ruling 2): "Change" only on revenue, expense and 1200–1299
+// lines, the six cost categories only where the account can carry one (F8);
+// the editor sits below the lines' own scroller, in the panel pinned to the
+// visible width (F5); the message after a success takes the focus (F11).
 const LineDetail: FC<{
   lines: PanelLine[];
   showProjects: boolean;
   canChange: (line: PanelLine) => boolean;
+  categoriesFor: (line: PanelLine) => boolean;
   onChanged: () => void;
-}> = ({ lines, showProjects, canChange, onChanged }) => {
+}> = ({ lines, showProjects, canChange, categoriesFor, onChanged }) => {
   const ordered = [...lines].sort((a, b) => a.line_order - b.line_order);
   const [editing, setEditing] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -163,7 +170,7 @@ const LineDetail: FC<{
                   {canChange(l) && (
                     <button
                       type="button"
-                      aria-label={`Change the project of ${l.account_code ?? ''} ${l.account_name ?? ''}`.replace(/\s+/g, ' ').trim()}
+                      aria-label={`Change the project of ${lineName(l)}`}
                       className="font-medium text-[var(--color-primary)] hover:underline"
                       onClick={() => { setSaved(null); setEditing(l.id); }}
                     >
@@ -177,36 +184,20 @@ const LineDetail: FC<{
         </tbody>
       </table>
       </div>
-      {saved && (
-        <p role="status" className="mt-2 text-xs text-emerald-700">{saved}</p>
-      )}
+      {saved && <SuccessMessage className="mt-2 px-3 py-2 text-xs">{saved}</SuccessMessage>}
       {editingLine && (
-        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
-          <AssignControls
-            key={editingLine.id}
-            mode="line"
-            label={`Project and category of ${editingLine.account_code ?? ''} ${editingLine.account_name ?? ''}`.replace(/\s+/g, ' ').trim()}
-            lineIds={[editingLine.id]}
-            current={{
-              project_id: editingLine.project_id ?? null,
-              project_name: editingLine.project_name ?? null,
-              job_cost_category: editingLine.job_cost_category ?? null,
-            }}
-            onDone={(result: AssignResult) => {
-              setSaved(assignResultText(result));
-              setEditing(null);
-              onChanged();
-            }}
-            onGone={onChanged}
-          />
-          <button
-            type="button"
-            className="mt-2 text-xs font-medium text-gray-500 hover:underline"
-            onClick={() => setEditing(null)}
-          >
-            Close
-          </button>
-        </div>
+        <LineProjectEditor
+          className="mt-3"
+          line={editingLine}
+          categories={categoriesFor(editingLine)}
+          onDone={(result: AssignResult) => {
+            setSaved(assignResultText(result));
+            setEditing(null);
+            onChanged();
+          }}
+          onGone={onChanged}
+          onClose={() => setEditing(null)}
+        />
       )}
     </div>
   );
@@ -298,13 +289,13 @@ const EntryPanel: FC<{
   // J1c-2: a line's project or category changed — read the entry again, the
   // panel stays open.
   onLinesChanged: () => void;
-}> = ({ entry, onAssigned, onOpenEntry, onLinesChanged }) => {
+  // J1c-3a F8: the account of a line (type and code), from the org's account
+  // list; undefined while the list is not known — then nothing is offered.
+  accountOf: (accountId: string) => LineAccount | undefined;
+}> = ({ entry, onAssigned, onOpenEntry, onLinesChanged, accountOf }) => {
   const note = nonLiveNote(entry);
-  const { projectsOn } = useProjectSettings();
-  const role = useOptionalOrgContext()?.activeRole ?? null;
-  // Hidden for comfort only: the server decides every change (R-J1C-2).
-  const mayChange = projectsOn && canWriteProjects(role) && entry.status === 'posted' && isLiveEntry(entry);
-  const canChange = (line: PanelLine) => mayChange && !line.reverses_line_id;
+  // One rule for both ledgers (J1c-3a F9): projects/useLineProjectRules.
+  const { showProjects, canChange, categoriesFor } = useLineProjectRules(entry, accountOf);
   return (
     <>
       <div className="space-y-2 bg-gray-50 px-4 py-3">
@@ -323,8 +314,9 @@ const EntryPanel: FC<{
       <LineDetail
         key={entry.id}
         lines={entry.lines}
-        showProjects={projectsOn}
+        showProjects={showProjects}
         canChange={canChange}
+        categoriesFor={categoriesFor}
         onChanged={onLinesChanged}
       />
       <EntryChain
@@ -405,18 +397,21 @@ export const LedgerRegister: FC = () => {
   // that was later deactivated must still be findable.
   const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;
   const accountList = useAllAccounts('owner', activeOrgId, { includeInactive: true });
+  // J1c-3a F8: the same list says which lines may be given a project.
+  const accountsById = useMemo(() => accountsIndex(accountList.accounts), [accountList.accounts]);
+  const accountOf = (accountId: string): LineAccount | undefined => accountsById.get(accountId);
   const [expandedId, setExpandedRowId] = useState<string | null>(null);
   // "Open JE-xxxx" in the chain panel re-targets the expanded panel: it then
   // shows that entry, read by id from the detail endpoint (O-S84-1). Expanding
   // or collapsing a row goes back to the row's own entry.
   const [targetId, setTargetId] = useState<string | null>(null);
-  const { entry: target, refetch: refetchTarget } = useEntryDetail(targetId);
+  const { entry: target, reload: reloadTarget } = useEntryDetail(targetId);
   const setExpandedId = (id: string | null) => { setExpandedRowId(id); setTargetId(null); };
   // Column sort (O-S30-2). null = the server's default order (date-desc),
   // rendered byte-unchanged from today.
   const [sort, setSort] = useState<{ key: 'date' | 'entry_number'; dir: 'asc' | 'desc' } | null>(null);
 
-  const { items, count, page, setPage, pageSize, isLoading, error, refetch } =
+  const { items, count, page, setPage, pageSize, isLoading, error, refetch, reload } =
     useLedgerEntries({
       tab: activeTab ?? undefined,
       status: statusFilter ?? undefined,
@@ -425,6 +420,10 @@ export const LedgerRegister: FC = () => {
       unattributed,
       account: accountId ?? undefined,
     });
+
+  // J1c-3a F5: the width of the table's visible part, so the open entry's panel
+  // stays pinned in view while the table scrolls sideways at phone width.
+  const { scrollerRef, style: visibleStyle } = useVisibleWidth([isLoading, error, count]);
 
   // The server refused the account id (400 "Invalid account."): clear the
   // filter and say so beside it. Until the unfiltered list has loaded the
@@ -585,7 +584,11 @@ export const LedgerRegister: FC = () => {
           <EmptyState filtered={anyFilterSet} onClear={clearFilters} />
         ) : (
           <Card>
-            <div className="overflow-x-auto">
+            <div
+              ref={scrollerRef}
+              className="overflow-x-auto"
+              style={visibleStyle}
+            >
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
@@ -649,12 +652,16 @@ export const LedgerRegister: FC = () => {
                         {open && (
                           <tr>
                             <td colSpan={7} className="p-0">
+                              {/* J1c-3a F5: pinned to the visible width, so the
+                                  lines, the editor and Save stay in view. */}
+                              <div data-pinned-panel className={PINNED_PANEL_CLS}>
                               {targetId === null ? (
                                 <EntryPanel
                                   entry={row}
                                   onAssigned={() => { setExpandedId(null); refetch(); }}
                                   onOpenEntry={(ref) => setTargetId(ref.id)}
-                                  onLinesChanged={refetch}
+                                  onLinesChanged={reload}
+                                  accountOf={accountOf}
                                 />
                               ) : (
                                 <>
@@ -687,11 +694,13 @@ export const LedgerRegister: FC = () => {
                                       entry={target.row}
                                       onAssigned={() => { setExpandedId(null); refetch(); }}
                                       onOpenEntry={(ref) => setTargetId(ref.id)}
-                                      onLinesChanged={() => { refetchTarget(); refetch(); }}
+                                      onLinesChanged={() => { reloadTarget(); reload(); }}
+                                      accountOf={accountOf}
                                     />
                                   )}
                                 </>
                               )}
+                              </div>
                             </td>
                           </tr>
                         )}

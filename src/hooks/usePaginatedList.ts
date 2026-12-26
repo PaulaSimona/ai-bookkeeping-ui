@@ -3,7 +3,7 @@
 // paginated-list reader of the owner and internal-staff screens (document
 // status, ledger entries, counterparties, invoices, cards, the staff client
 // entries and cards).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
 
 // AccountingPagination.max_page_size — the server clamps anyway; we clamp too
@@ -31,6 +31,11 @@ export const usePaginatedList = <T>(
   const [revision, setRevision] = useState(0);
 
   const refetch = useCallback(() => setRevision((r) => r + 1), []);
+  // J1c-3a (F11): read again WITHOUT the loading state — the list stays on
+  // screen, so an open panel and the message after a change stay where they
+  // are. Used after a line's project changed.
+  const quiet = useRef(false);
+  const reload = useCallback(() => { quiet.current = true; setRevision((r) => r + 1); }, []);
 
   const setPageSize = useCallback((n: number) => {
     setRawPageSize(Math.max(1, Math.min(n, SERVER_MAX_PAGE_SIZE)));
@@ -42,7 +47,9 @@ export const usePaginatedList = <T>(
 
   useEffect(() => {
     let cancelled = false;
-    setIsLoading(true);
+    const isQuiet = quiet.current;
+    quiet.current = false;
+    if (!isQuiet) setIsLoading(true);
     setError(null);
 
     api.get(url, { params: { ...(params ?? {}), page, page_size: pageSize } })
@@ -77,5 +84,5 @@ export const usePaginatedList = <T>(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, paramsKey, page, pageSize, revision]);
 
-  return { items, count, page, setPage, pageSize, setPageSize, isLoading, error, refetch };
+  return { items, count, page, setPage, pageSize, setPageSize, isLoading, error, refetch, reload };
 };

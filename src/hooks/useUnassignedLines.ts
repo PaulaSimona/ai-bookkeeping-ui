@@ -89,10 +89,28 @@ export const useUnassignedLines = (enabled = true) => {
     setError(null);
     setCode(null);
 
+    // J1c-3a F2 (AM-431 ruling 2): a page past the end (DRF's 404 "Invalid
+    // page.", after a write emptied the last page) is never shown. The count
+    // is read from page 1, and the list goes to the last page that exists —
+    // strictly before this one, so it cannot loop.
+    const toLastPage = () =>
+      api.get(UNASSIGNED_URL, { params: { page: 1, page_size: pageSize } }).then((first) => {
+        if (cancelled || first == null) return false;
+        if (first.status !== 200) return false;
+        const total = typeof first.data?.count === 'number' ? first.data.count : 0;
+        const last = Math.max(1, Math.ceil(total / pageSize));
+        setPage(Math.max(1, Math.min(last, page - 1)));
+        return true;
+      });
+
     api
       .get(UNASSIGNED_URL, { params: { page, page_size: pageSize } })
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled || res == null) return;
+        if (res.status === 404 && page > 1 && readRefusal(res, LOAD_FAILED).code === null) {
+          if (await toLastPage()) return;
+          if (cancelled) return;
+        }
         if (res.status === 200) {
           const data = res.data as PaginatedEnvelope<UnassignedLine> | null;
           setItems(Array.isArray(data?.results) ? data.results : []);

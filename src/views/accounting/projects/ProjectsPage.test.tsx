@@ -537,3 +537,30 @@ describe('Projects page: the way to the lines with no project', () => {
     expect(screen.queryByRole('link', { name: 'Lines with no project' })).not.toBeInTheDocument();
   });
 });
+
+// J1c-3a commit 2 (R-J1C-6): a project opens its own page; the summary is
+// reached from here.
+describe('Projects page: J1c-3a, the way to the reports', () => {
+  it('links each project\'s name to its page, for every role', async () => {
+    for (const role of ['owner', 'reviewer']) {
+      org.activeRole = role;
+      const view = renderPage();
+      expect(await screen.findByRole('link', { name: 'Kitchen at 12 Elm' })).toHaveAttribute(
+        'href',
+        `/accounting/projects/${KITCHEN.id}`,
+      );
+      expect(screen.getByRole('link', { name: 'Garage' })).toHaveAttribute('href', `/accounting/projects/${GARAGE.id}`);
+      view.unmount();
+    }
+  });
+
+  it('links to the summary from the header', async () => {
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Summary' })).toHaveAttribute('href', '/accounting/projects/summary');
+  });
+
+  it('offers neither link while Projects is off', () => {
+    renderPage(OFF);
+    expect(screen.queryByRole('link', { name: 'Summary' })).not.toBeInTheDocument();
+  });
+});

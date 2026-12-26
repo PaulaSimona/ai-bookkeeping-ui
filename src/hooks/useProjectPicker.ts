@@ -2,8 +2,13 @@
 // a document may be given: active, on hold or completed, never archived. One
 // page of the server's largest size; `truncated` says when there are more.
 // Client lane only. The server still decides every assignment.
+//
+// J1c-3a F4 (AM-431 ruling 2): one list per business. It is read again when
+// the active business changes, and a list read for another business is never
+// returned — not even for the one render before the new answer arrives.
 import { useEffect, useState } from 'react';
 import api from '@/utils/api';
+import { useOptionalOrgContext } from '@/context/OrgContext';
 import { type ProjectRow, type ProjectStatus } from '@/hooks/useProjects';
 
 const PROJECTS_URL = '/api/accounting/projects/';
@@ -37,11 +42,16 @@ export const projectOptionLabel = (p: PickerProject): string => {
 };
 
 const IDLE: PickerState = { projects: [], truncated: false, isLoading: false, error: null };
+const LOADING: PickerState = { ...IDLE, isLoading: true };
 
 export const useProjectPicker = (enabled: boolean): PickerState => {
-  const [state, setState] = useState<PickerState>(
-    enabled ? { ...IDLE, isLoading: true } : IDLE,
-  );
+  const orgId = useOptionalOrgContext()?.activeOrgId ?? null;
+  // The list and the business it was read for.
+  const [held, setHeld] = useState<{ orgId: string | null; state: PickerState }>({
+    orgId,
+    state: enabled ? LOADING : IDLE,
+  });
+  const setState = (state: PickerState) => setHeld({ orgId, state });
 
   useEffect(() => {
     if (!enabled) {
@@ -49,7 +59,7 @@ export const useProjectPicker = (enabled: boolean): PickerState => {
       return;
     }
     let cancelled = false;
-    setState({ ...IDLE, isLoading: true });
+    setState(LOADING);
 
     api
       .get(PROJECTS_URL, { params: { page_size: PICK_LIST_PAGE_SIZE } })
@@ -76,7 +86,10 @@ export const useProjectPicker = (enabled: boolean): PickerState => {
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, orgId]);
 
-  return state;
+  if (!enabled) return IDLE;
+  // Another business's list is never handed out.
+  return held.orgId === orgId ? held.state : LOADING;
 };

@@ -21,6 +21,9 @@ interface TableShellProps {
   children?: ReactNode; // rows (TableRow)
   empty?: ReactNode; // empty-state content
   isEmpty?: boolean;
+  // J1c-3a: below this width the table scrolls sideways instead of clipping
+  // its last columns (phone width). Absent → unchanged.
+  minWidth?: string;
 }
 
 export const TableShell: FC<TableShellProps> = ({
@@ -28,8 +31,10 @@ export const TableShell: FC<TableShellProps> = ({
   children,
   empty,
   isEmpty = false,
+  minWidth,
 }) => (
-  <div className="overflow-hidden">
+  <div className={minWidth ? 'overflow-x-auto' : 'overflow-hidden'}>
+    <div style={minWidth ? { minWidth } : undefined}>
     <div
       className="grid gap-4 px-4 py-2.5 bg-gray-50 border-b border-gray-100"
       style={{ gridTemplateColumns: gridTemplate(columns) }}
@@ -50,6 +55,7 @@ export const TableShell: FC<TableShellProps> = ({
     ) : (
       children
     )}
+    </div>
   </div>
 );
 

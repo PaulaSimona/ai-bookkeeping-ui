@@ -365,8 +365,9 @@ describe('Lines with no project: the action bar', () => {
     await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
     await userEvent.click(assignButton());
 
+    // J1c-3a F7 (AM-431 ruling 4): the ruled words.
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Not found. Some of the chosen lines are no longer here; the list has been read again.',
+      'Something you chose has changed. The list is up to date now. Please choose again.',
     );
     await waitFor(() => expect(queueCalls()).toHaveLength(2));
     expect(screen.queryByText('1 line selected')).not.toBeInTheDocument();
@@ -426,7 +427,8 @@ describe('Lines with no project: at most 200 lines per call', () => {
     expect(box(201)).toBeDisabled();
     await userEvent.click(box(201));
     expect(box(201)).not.toBeChecked();
-    expect(screen.getByText('200 lines selected')).toBeInTheDocument();
+    // J1c-3a F14: the count says the chosen lines are on another page.
+    expect(screen.queryByText('200 lines selected, 200 on other pages')).toBeInTheDocument();
     expect(screen.getByText('At most 200 lines can be changed at once.')).toBeInTheDocument();
 
     await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
@@ -451,7 +453,8 @@ describe('Lines with no project: at most 200 lines per call', () => {
     await screen.findByText('Line 201');
     await userEvent.click(pageBox());
 
-    expect(screen.getByText('200 lines selected')).toBeInTheDocument();
+    // J1c-3a F14: the count says how many of the chosen lines are on another page.
+    expect(screen.queryByText('200 lines selected, 195 on other pages')).toBeInTheDocument();
     expect(screen.getByText('At most 200 lines can be changed at once.')).toBeInTheDocument();
     for (const n of [201, 202, 203, 204, 205]) expect(box(n)).toBeChecked();
     for (const n of [206, 207, 208, 209, 210]) {
@@ -478,5 +481,225 @@ describe('Lines with no project: switching business', () => {
     expect(screen.queryByText('1 line selected')).not.toBeInTheDocument();
     expect(box(1)).not.toBeChecked();
     expect(projectSelect()).toHaveValue('');
+  });
+});
+
+// ── J1c-3a commit 1 (AM-431 ruling 2) ────────────────────────────────────────
+// The queue answers by page with a count that changes after a write; a page
+// past the end answers DRF's 404 "Invalid page." (pagination.py:12-15).
+const serveShrinking = (before: Record<number, unknown[]>, after: Record<number, unknown[]>, countBefore: number, countAfter: number) => {
+  let written = false;
+  post.mockImplementation(async () => {
+    written = true;
+    return { status: 200, data: { changed: 10, unchanged: 0, period_closed_changed: 0 } };
+  });
+  get.mockImplementation((url, config) => {
+    if (url === QUEUE_URL) {
+      const pageNo = Number(config?.params?.page ?? 1);
+      const pages = written ? after : before;
+      const count = written ? countAfter : countBefore;
+      if (!pages[pageNo]) return Promise.resolve({ status: 404, data: { detail: 'Invalid page.' } });
+      return Promise.resolve(envelope(pages[pageNo], count));
+    }
+    if (url === PROJECTS_URL) return Promise.resolve(envelope([KITCHEN, DECK, GARAGE]));
+    return Promise.resolve({ status: 404, data: {} });
+  });
+};
+
+describe('Lines with no project: J1c-3a F2, the last page that exists', () => {
+  it('after every line of the last page is given a project, shows the last page that still exists', async () => {
+    serveShrinking(
+      { 1: lines(1, 50), 2: lines(51, 100), 3: lines(101, 110) },
+      { 1: lines(1, 50), 2: lines(51, 100) },
+      110,
+      100,
+    );
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 101');
+
+    await userEvent.click(pageBox());
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    expect(await screen.findByText('51–100 of 100')).toBeInTheDocument();
+    expect(screen.getByText('Line 51')).toBeInTheDocument();
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+    expect(screen.getByRole('status')).toHaveTextContent('10 lines changed.');
+  });
+
+  it('goes back to page 1 when only one page is left', async () => {
+    serveShrinking({ 1: lines(1, 50), 2: lines(51, 60) }, { 1: lines(1, 50) }, 60, 50);
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+
+    await userEvent.click(pageBox());
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    expect(await screen.findByText('Line 1')).toBeInTheDocument();
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument();
+    expect(queueCalls().at(-1)?.[1]).toEqual({ params: { page: 1, page_size: 50 } });
+  });
+
+  it('goes straight to the last page that exists when several pages went at once, never asking for one in between', async () => {
+    // Page 3 of 3; meanwhile other lines got a project, so one page is left.
+    serveShrinking(
+      { 1: lines(1, 50), 2: lines(51, 100), 3: lines(101, 110) },
+      { 1: lines(1, 40) },
+      110,
+      40,
+    );
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 101');
+    const before = queueCalls().length;
+
+    await userEvent.click(pageBox());
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    expect(await screen.findByText('Line 1')).toBeInTheDocument();
+    const after = queueCalls().slice(before).map(([, config]) => (config as { params: { page: number } }).params.page);
+    expect(after).not.toContain(2);
+    expect(after.at(-1)).toBe(1);
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument();
+  });
+});
+
+describe('Lines with no project: J1c-3a F14, the selection', () => {
+  it('says how many chosen lines are on other pages', async () => {
+    serve({ 1: lines(1, 50), 2: lines(51, 60) }, 60);
+    renderPage();
+    await screen.findByText('Line 1');
+    await userEvent.click(box(1));
+    await userEvent.click(box(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+
+    expect(screen.getByText('2 lines selected, 2 on other pages')).toBeInTheDocument();
+    await userEvent.click(box(51));
+    expect(screen.getByText('3 lines selected, 2 on other pages')).toBeInTheDocument();
+    await userEvent.click(box(2 + 50)); // line 52, on this page
+    expect(screen.getByText('4 lines selected, 2 on other pages')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await screen.findByText('Line 1');
+    expect(screen.getByText('4 lines selected, 2 on other pages')).toBeInTheDocument();
+    await userEvent.click(box(1));
+    expect(screen.getByText('3 lines selected, 2 on other pages')).toBeInTheDocument();
+    await userEvent.click(box(2));
+    expect(screen.getByText('2 lines selected, 2 on other pages')).toBeInTheDocument();
+  });
+
+  it('says "1 on another page" for one', async () => {
+    serve({ 1: lines(1, 50), 2: lines(51, 60) }, 60);
+    renderPage();
+    await screen.findByText('Line 1');
+    await userEvent.click(box(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+    expect(screen.getByText('1 line selected, 1 on another page')).toBeInTheDocument();
+  });
+
+  it('"Clear selection" drops every chosen line, on this page and the others, and sends nothing', async () => {
+    serve({ 1: lines(1, 50), 2: lines(51, 60) }, 60);
+    renderPage();
+    await screen.findByText('Line 1');
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+    await userEvent.click(box(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+    await userEvent.click(box(51));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(screen.queryByText('Choose the lines to change.')).toBeInTheDocument();
+    expect(box(51)).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await screen.findByText('Line 1');
+    expect(box(1)).not.toBeChecked();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('sets "Not a job cost" apart from the projects', async () => {
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    const group = within(projectSelect()).getByRole('group', { name: 'Projects' });
+    expect(within(group).getAllByRole('option').map((o) => o.textContent)).toEqual(['1 · Kitchen', '2 · Deck (completed)']);
+    const notJobCost = within(projectSelect()).getByRole('option', { name: 'Not a job cost' });
+    expect(group).not.toContainElement(notJobCost);
+  });
+});
+
+describe('Lines with no project: J1c-3a F8, no cost category on an income line', () => {
+  const SALES = (n: number) =>
+    line(n, { account_code: '4000', account_name: 'Sales', account_type: 'revenue', debit: '0.00', credit: '500.00', job_cost_category: null });
+
+  it('offers no cost category while an income line is chosen, says why, and never sends one', async () => {
+    serve({ 1: [line(1), SALES(2)] });
+    post.mockResolvedValue({ status: 200, data: { changed: 2, unchanged: 0, period_closed_changed: 0 } });
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+
+    await userEvent.click(box(1));
+    await userEvent.selectOptions(categorySelect(), 'Labour');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select line JE-0002, 4000 Sales' }));
+
+    expect(screen.queryByRole('combobox', { name: 'Job cost category' })).not.toBeInTheDocument();
+    expect(screen.getByText("Income lines can't have a job cost category.")).toBeInTheDocument();
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    await screen.findByRole('status');
+    expect(assignBodies()).toEqual([{ line_ids: [line(1).line_id, SALES(2).line_id], project_id: KITCHEN.id }]);
+  });
+
+  it('still offers "Not a job cost" for an income line', async () => {
+    serve({ 1: [SALES(2)] });
+    renderPage();
+    await screen.findByText('Line 2');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select line JE-0002, 4000 Sales' }));
+    expect(within(projectSelect()).getByRole('option', { name: 'Not a job cost' })).toBeInTheDocument();
+  });
+});
+
+describe('Lines with no project: J1c-3a F11, focus', () => {
+  it('moves focus to the message after a success, and to Reason when it appears', async () => {
+    post
+      .mockResolvedValueOnce({
+        status: 400,
+        data: { detail: 'A reason is required to change a line in a closed period.', error_code: 'reason_required' },
+      })
+      .mockResolvedValueOnce({ status: 200, data: { changed: 1, unchanged: 0, period_closed_changed: 1 } });
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await userEvent.click(box(1));
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    const reason = await screen.findByRole('textbox', { name: 'Reason' });
+    await waitFor(() => expect(reason).toHaveFocus());
+    await userEvent.type(reason, 'Late bill');
+    await userEvent.click(assignButton());
+
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('1 line changed.');
+    await waitFor(() => expect(status).toHaveFocus());
   });
 });

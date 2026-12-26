@@ -7,7 +7,7 @@
 // error under its field (R-J1C-2/3). Nothing is shown as changed until the
 // server has answered. Client lane only; presentational pieces from
 // components/t2.
-import { useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { Card } from '@/components/t2/Card';
 import { StatusBadge } from '@/components/t2/StatusBadge';
 import { TableRow, TableShell, type T2Column } from '@/components/t2/TableShell';
@@ -50,6 +50,7 @@ import {
   Pager,
   primaryButtonCls,
   secondaryButtonCls,
+  SuccessMessage,
   type Notice,
 } from '@/views/accounting/projects/shared';
 
@@ -491,6 +492,11 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
   const dateId = useId();
   const dateErrorId = useId();
   const reasonId = useId();
+  // J1c-3a F11: the Reason field takes the focus when it appears.
+  const reasonRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (needReason) reasonRef.current?.focus();
+  }, [needReason]);
   const label = jobCostCategoryLabel(row.job_cost_category);
   const ready = fromDate !== '' && (!needReason || reason.trim() !== '');
 
@@ -535,16 +541,15 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
       className="mt-4 space-y-3 rounded-lg border border-gray-100 p-4"
       onSubmit={(e) => void submit(e)}
     >
+      {/* J1c-3a F6 (AM-431 ruling 3): the ruled words about lines that
+          already have another category. */}
       <p className="text-sm text-gray-700">
-        Apply {label} to the posted lines of {row.code} {row.name} from a date. Lines before that
-        date keep what they have.
+        {`Apply ${label} to the posted lines of ${row.code} ${row.name} from a date. `}
+        {`Lines from that date that already have another category, or 'Not a job cost', get ${label} too. `}
+        {'Lines before that date keep what they have.'}
       </p>
       <NoticeBanner notice={notice} />
-      {done && (
-        <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {done}
-        </p>
-      )}
+      {done && <SuccessMessage>{done}</SuccessMessage>}
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <label htmlFor={dateId} className={labelCls}>
@@ -562,11 +567,12 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
           {dateError && <FieldError id={dateErrorId}>{dateError}</FieldError>}
         </div>
         {needReason && (
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[12rem] flex-1">
             <label htmlFor={reasonId} className={labelCls}>
               Reason
             </label>
             <input
+              ref={reasonRef}
               id={reasonId}
               type="text"
               maxLength={500}
@@ -691,6 +697,7 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
       <div className="mt-4 rounded-lg border border-gray-100">
         <TableShell
           columns={CATEGORY_COLUMNS}
+          minWidth="34rem"
           isEmpty={items.length === 0}
           empty={
             isLoading ? 'Loading…' : error ? 'Nothing to show.' : 'No account can carry a job cost category.'

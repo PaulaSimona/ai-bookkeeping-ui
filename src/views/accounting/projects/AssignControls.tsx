@@ -10,12 +10,13 @@
 // browser never guesses which lines are closed — and the same request is then
 // sent again with the reason. One request at a time: a second click while one
 // is out sends nothing.
-import { useId, useRef, useState, type FC } from 'react';
+import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { JOB_COST_CATEGORIES } from '@/hooks/useAccountCategories';
 import { projectOptionLabel, useProjectPicker } from '@/hooks/useProjectPicker';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { assignLines, type AssignBody, type AssignResult } from '@/hooks/useUnassignedLines';
 import { readRefusal } from '@/utils/projectRefusal';
+import { NO_CATEGORY_NOTE } from './lineRules';
 import {
   attempt,
   inputCls,
@@ -63,15 +64,19 @@ interface Props {
   current?: LineAnnotations;
   // A name for the group (screen readers).
   label: string;
+  // J1c-3a F8: false when a line in hand cannot carry a cost category (an
+  // income line): the six are not offered and none is sent. "Not a job cost"
+  // stays. Default true.
+  categories?: boolean;
   onDone: (result: AssignResult) => void;
   // After the uniform 404: some line is gone; the caller reads again.
   onGone: () => void;
 }
 
-const GONE_TEXT = {
-  bulk: 'Not found. Some of the chosen lines are no longer here; the list has been read again.',
-  line: 'Not found. This line is no longer here; the entry has been read again.',
-};
+// J1c-3a F7 (AM-431 ruling 4): the uniform 404, in the ruled words. The same
+// 404 comes for a line that is gone and for a project that is not this
+// business's, so the words do not say which.
+const GONE_TEXT = 'Something you chose has changed. The list is up to date now. Please choose again.';
 
 const startProject = (current?: LineAnnotations): string => {
   if (!current) return '';
@@ -82,7 +87,15 @@ const startProject = (current?: LineAnnotations): string => {
 const startCategory = (current?: LineAnnotations): string =>
   current && current.job_cost_category !== NOT_JOB_COST ? (current.job_cost_category ?? '') : '';
 
-export const AssignControls: FC<Props> = ({ lineIds, mode, current, label, onDone, onGone }) => {
+export const AssignControls: FC<Props> = ({
+  lineIds,
+  mode,
+  current,
+  label,
+  categories = true,
+  onDone,
+  onGone,
+}) => {
   const { projects, truncated, error: pickerError } = useProjectPicker(true);
   const { refetch: refetchSettings } = useProjectSettings();
   const [project, setProject] = useState(() => startProject(current));
@@ -95,12 +108,17 @@ export const AssignControls: FC<Props> = ({ lineIds, mode, current, label, onDon
   // of the same tick, a ref is.
   const sending = useRef(false);
   const uid = useId();
+  // J1c-3a F11: the Reason field takes the focus when it appears.
+  const reasonRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (needReason) reasonRef.current?.focus();
+  }, [needReason]);
 
   const notJobCost = project === NOT_JOB_COST_CHOICE;
 
   // What the lines should carry afterwards.
   const targetProject = notJobCost ? null : project || null;
-  const targetCategory = notJobCost ? NOT_JOB_COST : category || null;
+  const targetCategory = notJobCost ? NOT_JOB_COST : (categories && category) || null;
 
   const body = (): AssignBody | null => {
     const out: AssignBody = { line_ids: lineIds };
@@ -110,7 +128,7 @@ export const AssignControls: FC<Props> = ({ lineIds, mode, current, label, onDon
         out.job_cost_category = NOT_JOB_COST;
       } else if (project) {
         out.project_id = project;
-        if (category) out.job_cost_category = category;
+        if (categories && category) out.job_cost_category = category;
       } else {
         return null;
       }
@@ -143,7 +161,7 @@ export const AssignControls: FC<Props> = ({ lineIds, mode, current, label, onDon
     }
     const refusal = readRefusal(res, 'Could not change the lines.');
     if (res?.status === 404 && refusal.code === null) {
-      setNotice({ kind: 'error', text: GONE_TEXT[mode] });
+      setNotice({ kind: 'error', text: GONE_TEXT });
       onGone();
       return;
     }
@@ -176,15 +194,22 @@ export const AssignControls: FC<Props> = ({ lineIds, mode, current, label, onDon
             onChange={(e) => setProject(e.target.value)}
           >
             <option value="">{mode === 'bulk' ? 'Choose a project…' : 'No project'}</option>
-            {carried && <option value={carried.id}>{carried.name}</option>}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {projectOptionLabel(p)}
-              </option>
-            ))}
+            {/* J1c-3a F14: the projects in their own group; "Not a job cost"
+                is not a project and stands apart, after it. */}
+            {(carried || projects.length > 0) && (
+              <optgroup label="Projects">
+                {carried && <option value={carried.id}>{carried.name}</option>}
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {projectOptionLabel(p)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value={NOT_JOB_COST_CHOICE}>{NOT_JOB_COST_LABEL}</option>
           </select>
         </div>
+        {categories ? (
         <div className="min-w-0">
           <label htmlFor={`${uid}-category`} className={labelCls}>
             Job cost category
@@ -204,12 +229,16 @@ export const AssignControls: FC<Props> = ({ lineIds, mode, current, label, onDon
             ))}
           </select>
         </div>
+        ) : (
+          <p className="min-w-0 pb-2 text-xs text-gray-500">{NO_CATEGORY_NOTE}</p>
+        )}
         {needReason && (
           <div className="min-w-0 flex-1">
             <label htmlFor={`${uid}-reason`} className={labelCls}>
               Reason
             </label>
             <input
+              ref={reasonRef}
               id={`${uid}-reason`}
               type="text"
               maxLength={500}

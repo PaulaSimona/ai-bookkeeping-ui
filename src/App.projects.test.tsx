@@ -26,6 +26,12 @@ vi.mock('@/views/accounting/projects/ProjectsPage', () => ({
 vi.mock('@/views/accounting/projects/UnassignedPage', () => ({
   UnassignedPage: () => <p>unassigned page</p>,
 }));
+vi.mock('@/views/accounting/projects/ProjectReportPage', () => ({
+  ProjectReportPage: () => <p>project report page</p>,
+}));
+vi.mock('@/views/accounting/projects/ProjectSummaryPage', () => ({
+  ProjectSummaryPage: () => <p>project summary page</p>,
+}));
 vi.mock('@/views/dashboard', () => ({ Dashboard: () => <p>client dashboard page</p> }));
 
 const get = api.get as unknown as Mock<(url: string) => Promise<unknown>>;
@@ -155,4 +161,41 @@ describe('/accounting/projects/unassigned', () => {
     expect(location()).toBe('/dashboard');
     expect(screen.queryByText('unassigned page')).not.toBeInTheDocument();
   });
+});
+
+// J1c-3a (R-J1C-6): a project's own page and the summary are Tier 2 routes.
+describe('/accounting/projects/summary and /accounting/projects/<id>', () => {
+  const PROJECT = '5a1d2f1c-0000-4000-8000-000000000001';
+
+  it('shows a Tier 2 owner the summary page, not a project page', async () => {
+    serve(true);
+    renderAt('/accounting/projects/summary', true);
+    expect(await screen.findByText('project summary page')).toBeInTheDocument();
+    expect(screen.queryByText('project report page')).not.toBeInTheDocument();
+  });
+
+  it('shows a Tier 2 owner a project\'s page', async () => {
+    serve(true);
+    renderAt(`/accounting/projects/${PROJECT}`, true);
+    expect(await screen.findByText('project report page')).toBeInTheDocument();
+    expect(location()).toBe(`/accounting/projects/${PROJECT}`);
+  });
+
+  it('keeps the Unassigned page on its own route', async () => {
+    serve(true);
+    renderAt('/accounting/projects/unassigned', true);
+    expect(await screen.findByText('unassigned page')).toBeInTheDocument();
+    expect(screen.queryByText('project report page')).not.toBeInTheDocument();
+  });
+
+  it.each(['/accounting/projects/summary', `/accounting/projects/${PROJECT}`])(
+    'sends a non-Tier-2 user to the dashboard from %s',
+    async (path) => {
+      serve(true);
+      renderAt(path, false);
+      expect(await screen.findByText('client dashboard page')).toBeInTheDocument();
+      expect(location()).toBe('/dashboard');
+      expect(screen.queryByText(/project (summary|report) page/)).not.toBeInTheDocument();
+    },
+  );
 });
