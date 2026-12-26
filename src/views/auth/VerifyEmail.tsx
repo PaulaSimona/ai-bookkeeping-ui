@@ -1,12 +1,38 @@
 import { type FC, useEffect, useState } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
 import axios from 'axios';
 import { API_DOMAIN } from '@/utils';
 import logoSvg from '@/assets/logo.svg';
+import type { RootState } from '@/store/store';
+import { getToken, removeAuth } from '@/utils/auth';
+import { revokeRefreshToken } from '@/utils/api';
+import { setUser, setInProgress } from '@/store/features/authSlice';
+import * as signupChoice from '@/utils/signupChoice';
+
+// S98 G56 (AM-425): a stored token counts as a session even before the user is
+// loaded. Storage that throws counts as none.
+const hasStoredToken = (): boolean => {
+  try {
+    return !!getToken();
+  } catch {
+    return false;
+  }
+};
 
 export const VerifyEmail: FC = () => {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+  const user = useSelector((s: RootState) => s.auth.user);
+
+  // S98 G56 (AM-425): the e-mail link of a Bookkeeping Service sign-up ends
+  // with &plan=bookkeeping. The destination is the constant of signupChoice.ts,
+  // never anything read from the URL; the verify call still sends only the token.
+  const signInPath = signupChoice.isMarker(params.get(signupChoice.MARKER_NAME))
+    ? `/login?next=${encodeURIComponent(signupChoice.DESTINATION)}`
+    : '/login';
 
   const [state, setState] = useState<'loading' | 'success' | 'already' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
@@ -24,6 +50,28 @@ export const VerifyEmail: FC = () => {
         setErrorMsg(err.response?.data?.error ?? 'This link is invalid or has expired.');
       });
   }, [token]);
+
+  // S98 G56 (AM-425): an account verified just now cannot have signed in yet,
+  // so a session in this browser belongs to someone else. Only then does
+  // "Sign in" sign it out first (as Sidebar.tsx does), and only on the click.
+  // The "already" state stays as before.
+  const otherSession = state === 'success' && (!!user || hasStoredToken());
+
+  const signOutThenSignIn = async () => {
+    try {
+      await revokeRefreshToken();
+    } catch {
+      // Best effort, as revokeRefreshToken itself: local cleanup still runs.
+    } finally {
+      removeAuth();
+      dispatch(setUser(null));
+      dispatch(setInProgress(false));
+      navigate(signInPath);
+    }
+  };
+
+  const signInClass =
+    'inline-flex rounded-lg bg-[#0066FF] hover:bg-[#0052cc] px-6 py-2.5 text-sm font-semibold text-white transition-colors';
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gray-50 px-6">
@@ -52,12 +100,20 @@ export const VerifyEmail: FC = () => {
                 ? 'Your email was already verified. You can sign in.'
                 : 'Your account is now active. You can sign in.'}
             </p>
-            <Link
-              to="/login"
-              className="inline-flex rounded-lg bg-[#0066FF] hover:bg-[#0052cc] px-6 py-2.5 text-sm font-semibold text-white transition-colors"
-            >
-              Sign in →
-            </Link>
+            {otherSession ? (
+              <>
+                <p className="text-sm text-gray-700 mb-6">
+                  You are signed in to another account in this browser. Signing in to your new account signs that one out.
+                </p>
+                <button type="button" onClick={signOutThenSignIn} className={signInClass}>
+                  Sign in →
+                </button>
+              </>
+            ) : (
+              <Link to={signInPath} className={signInClass}>
+                Sign in →
+              </Link>
+            )}
           </>
         )}
 
