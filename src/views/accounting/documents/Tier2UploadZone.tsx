@@ -31,8 +31,21 @@
 // whose body's `code` is exactly 'trial_allowance_reached' gets W51; every
 // other 429 (the daily throttle, the reading ceiling, no body) gets W50. The
 // first 429's kind holds for the rest of the component's life.
-import { type FC, type DragEvent, type ChangeEvent, useRef, useState } from 'react';
+// J1c-2 (D-J1C-4, R-J1C-4): while Projects is on, the owner may choose a
+// project for the next files; default "No project". The zone always says in
+// words which project the next files go to. The choice belongs to one
+// business: it is forgotten when the business changes and never sent for
+// another one. It applies to every file of that drop, as the extract
+// trigger's optional project_id; with no project the body stays {} exactly
+// as before. A refusal of the project (Projects turned off, the project
+// archived or gone) is said on the file's line, and the file is read with no
+// project rather than left unread.
+import { type FC, type DragEvent, type ChangeEvent, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
+import { useOptionalOrgContext } from '@/context/OrgContext';
+import { projectOptionLabel, useProjectPicker } from '@/hooks/useProjectPicker';
+import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { inputCls, labelCls, NoticeBanner } from '@/views/accounting/projects/shared';
 import { fileSha256 } from '@/utils/fileSha256';
 import { precheckDocument } from '@/hooks/useDocumentList';
 import { useTier2Billing } from '@/hooks/useTier2Billing';
@@ -69,6 +82,20 @@ const MSG = {
   errUpload: 'Upload failed — please try again',
 } as const;
 
+// J1c-2: what a file's line says about its project.
+const NO_PROJECT = 'No project';
+const projectNotSet = ' No project was set.';
+
+// The extract answers that refuse the project itself, not the reading: the
+// file is then read again with no project.
+const projectRefusalOf = (res: any): string | null => {
+  const code = res?.data?.error_code;
+  if (res?.status === 409 && code === 'projects_off') return res?.data?.detail ?? 'Projects is turned off.';
+  if (res?.status === 400 && code === 'project_archived') return res?.data?.detail ?? 'This project is archived.';
+  if (res?.status === 404) return 'The project was not found.';
+  return null;
+};
+
 // S98 G14: the kind of an extract/ 429, which picks its line (W50 or W51).
 type Held = 'w50' | 'w51';
 // The backend's code for the trial allowance's 429 (accounting/quotas.py).
@@ -101,6 +128,32 @@ interface Props {
 const dayOf = (iso: string): string => (iso || '').slice(0, 10);
 
 export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
+  // J1c-2: the project picker — the owner's, only while Projects is on.
+  const orgContext = useOptionalOrgContext();
+  const activeOrgId = orgContext?.activeOrgId ?? null;
+  const { projectsOn, refetch: refetchSettings } = useProjectSettings();
+  const canPick = projectsOn && orgContext?.activeRole === 'owner';
+  const { projects } = useProjectPicker(canPick);
+  const [choice, setChoice] = useState<{ orgId: string | null; projectId: string }>({
+    orgId: activeOrgId,
+    projectId: '',
+  });
+  const [projectsOff, setProjectsOff] = useState(false);
+  // The business the zone works for right now, read by a drop in progress.
+  const orgRef = useRef(activeOrgId);
+  orgRef.current = activeOrgId;
+  useEffect(() => {
+    // A change of business forgets the choice.
+    setChoice({ orgId: activeOrgId, projectId: '' });
+    setProjectsOff(false);
+  }, [activeOrgId]);
+  // Derived while rendering, so another business's choice is never shown or
+  // sent, not even for the one render before the effect above.
+  const chosen =
+    canPick && choice.orgId === activeOrgId
+      ? projects.find((p) => p.id === choice.projectId) ?? null
+      : null;
+
   const inputRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -152,16 +205,33 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   // non-2xx that isn't a 429. 429 → session-wide suppression; its kind
   // (W50 or W51) is remembered and returned for every later file.
   // 'refused': the last answer was a 403 (the plan stopped, or not the owner).
-  const runExtract = async (documentId: number): Promise<'ok' | Held | 'failed' | 'refused'> => {
+  // J1c-2: with a project, the body is {project_id}. When the server refuses
+  // the project itself, the one automatic retry goes without it, and the
+  // refusal is kept for the file's line.
+  const projectRefusal = useRef<string | null>(null);
+  const runExtract = async (documentId: number, projectId: string | null = null): Promise<'ok' | Held | 'failed' | 'refused'> => {
+    projectRefusal.current = null;
     if (heldRef.current) return heldRef.current;
     const url = `/api/accounting/documents/${documentId}/extract/`;
+    let body: Record<string, string> = projectId ? { project_id: projectId } : {};
 
-    let res = await post(url, {});
+    let res = await post(url, body);
     if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
+    if (projectId) {
+      const refused = projectRefusalOf(res);
+      if (refused) {
+        projectRefusal.current = refused;
+        if (res?.data?.error_code === 'projects_off') {
+          setProjectsOff(true);
+          refetchSettings();
+        }
+        body = {};
+      }
+    }
 
     // one automatic retry
-    res = await post(url, {});
+    res = await post(url, body);
     if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
     if (res?.status === 403) return 'refused';
@@ -175,7 +245,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     return isStoppedWithCard(answer);
   };
 
-  const processOne = async (file: File) => {
+  const processOne = async (file: File, project: { id: string; label: string } | null = null) => {
     if (file.size > MAX_BYTES) {
       addCard(file.name, 'done', MSG.oversize, 'error'); // never sent
       return;
@@ -223,19 +293,28 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
       return;
     }
 
-    const verdict = await runExtract(documentId);
-    if (verdict === 'ok') updateCard(id, MSG.uploaded, 'ok');
-    else if (verdict === 'w50' || verdict === 'w51') updateCard(id, MSG[verdict], 'warn');
-    else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, SUB_TEXT.w33, 'warn');
-    else updateCard(id, MSG.delayed, 'warn'); // upload is never rolled back on extract failure
+    const verdict = await runExtract(documentId, project?.id ?? null);
+    const refusedProject = projectRefusal.current;
+    // J1c-2: a chosen project that did not reach the document is said.
+    const unset = project && verdict !== 'ok' ? projectNotSet : '';
+    if (verdict === 'ok' && project && refusedProject) {
+      updateCard(id, `Uploaded with no project — ${refusedProject}`, 'warn');
+    } else if (verdict === 'ok') updateCard(id, project ? `Uploaded — project ${project.label}` : MSG.uploaded, 'ok');
+    else if (verdict === 'w50' || verdict === 'w51') updateCard(id, MSG[verdict] + unset, 'warn');
+    else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, SUB_TEXT.w33 + unset, 'warn');
+    else updateCard(id, MSG.delayed + unset, 'warn'); // upload is never rolled back on extract failure
 
     onUploaded?.();
   };
 
   const processFiles = async (files: FileList) => {
     setBusy(true);
+    // J1c-2: the project of this drop, for every file of it — and only while
+    // the business it was chosen for is still the active one.
+    const dropOrg = activeOrgId;
+    const dropProject = chosen ? { id: chosen.id, label: projectOptionLabel(chosen) } : null;
     for (const file of Array.from(files)) {
-      await processOne(file); // strictly one at a time
+      await processOne(file, orgRef.current === dropOrg ? dropProject : null); // strictly one at a time
     }
     setBusy(false);
   };
@@ -287,6 +366,33 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
 
   return (
     <div>
+      {canPick && !stopped && (
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor="upload-project" className={labelCls}>
+              Project for the next files
+            </label>
+            <select
+              id="upload-project"
+              className={`mt-1 max-w-xs ${inputCls}`}
+              value={chosen?.id ?? ''}
+              disabled={busy}
+              onChange={(e) => setChoice({ orgId: activeOrgId, projectId: e.target.value })}
+            >
+              <option value="">{NO_PROJECT}</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {projectOptionLabel(p)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p aria-live="polite" className="pb-2 text-sm text-gray-700">
+            Next files go to: <span className="font-medium">{chosen ? projectOptionLabel(chosen) : NO_PROJECT}</span>
+          </p>
+        </div>
+      )}
+      {projectsOff && <NoticeBanner notice={{ kind: 'off' }} className="mb-3" />}
       {stopped ? (
         <div
           data-testid="upload-stopped-card"

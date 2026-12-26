@@ -33,6 +33,12 @@ export interface LedgerEntryLine {
   // the reversing half of a one-entry correction and on every line of a
   // reversal entry. Read-only: never sent back.
   reverses_line_id: string | null;
+  // J1b-1 (R19): the line's project and job cost category (ledger_serializers
+  // JournalLineSerializer). Optional so older fixtures type-check; the server
+  // always sends all three.
+  project_id?: string | null;
+  project_name?: string | null;
+  job_cost_category?: string | null;
 }
 
 // Typed per JournalEntrySerializer (the C2 read contract, incl. needs_review).

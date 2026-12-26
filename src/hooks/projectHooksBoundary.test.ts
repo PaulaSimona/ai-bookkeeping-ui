@@ -17,6 +17,7 @@ const CUSTOMER_HOOKS = [
   'useAccountCategories',
   'useUnassignedLines',
   'useProjectPicker',
+  'useDocumentProject',
 ];
 
 const STAFF_FOLDERS = ['/src/views/internal/', '/src/components/internal/'];
