@@ -43,6 +43,7 @@ import { InvoiceList } from '@/views/accounting/invoices/InvoiceList';
 import { InvoiceForm } from '@/views/accounting/invoices/InvoiceForm';
 import { InvoiceDetail } from '@/views/accounting/invoices/InvoiceDetail';
 import { ProjectsPage } from '@/views/accounting/projects/ProjectsPage';
+import { UnassignedPage } from '@/views/accounting/projects/UnassignedPage';
 import { Reports as AccountingReports } from '@/views/accounting/Reports';
 import { AccountLedgerPage } from '@/views/accounting/reports/AccountLedgerPage';
 import { Taxes as AccountingTaxes } from '@/views/accounting/Taxes';
@@ -186,6 +187,8 @@ const App: FC = () => {
         <Route path="/accounting/invoices/:id" element={<RequireTier2><InvoiceDetail /></RequireTier2>} />
         {/* J1c-1 (D-J1C-1): the list of projects. */}
         <Route path="/accounting/projects" element={<RequireTier2><ProjectsPage /></RequireTier2>} />
+        {/* J1c-2 (D-J1C-3, R-J1C-7): the lines with no project. */}
+        <Route path="/accounting/projects/unassigned" element={<RequireTier2><UnassignedPage /></RequireTier2>} />
         <Route path="/accounting/reports" element={<RequireTier2><AccountingReports /></RequireTier2>} />
         {/* S68 E3 (O-S68-30): report drill-down — one account's ledger over the
             same URL-backed period as the report row it was reached from. */}

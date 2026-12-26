@@ -520,3 +520,20 @@ describe('Projects page: status change', () => {
     expect(listCalls().length).toBe(before);
   });
 });
+
+// J1c-2 (R-J1C-7): the Unassigned page is reached from the Projects page.
+describe('Projects page: the way to the lines with no project', () => {
+  it('links every member to "Lines with no project" while Projects is on', async () => {
+    org.activeRole = 'reviewer';
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Lines with no project' })).toHaveAttribute(
+      'href',
+      '/accounting/projects/unassigned',
+    );
+  });
+
+  it('shows no such link while Projects is off', async () => {
+    renderPage(OFF);
+    expect(screen.queryByRole('link', { name: 'Lines with no project' })).not.toBeInTheDocument();
+  });
+});

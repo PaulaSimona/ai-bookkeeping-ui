@@ -158,10 +158,19 @@ export const CashFlowChartCard: FC<{ months: CashFlowMonth[] }> = ({ months }) =
 
 // ── Needs-attention: only surfaces items with a positive count; all-zero is a
 // calm one-liner (no empty red/amber chrome, D-S23-1). ───────────────────────
+// J1c-2 (D-J1C-3): the counterparty row says what it counts, and "lines with
+// no project" shows only for a count above zero — the server sends null while
+// Projects is off, and an older server sends no key at all.
 export const NeedsAttentionCard: FC<{ attention: DashboardAttention }> = ({ attention }) => {
+  const projectLines = attention.project_lines_unassigned;
   const items = [
     { count: attention.entries_needs_review, label: 'entries need review', to: '/accounting/ledger' },
-    { count: attention.entries_unassigned, label: 'unassigned entries', to: '/accounting/ledger' },
+    { count: attention.entries_unassigned, label: 'entries with no client or supplier', to: '/accounting/ledger' },
+    {
+      count: typeof projectLines === 'number' ? projectLines : 0,
+      label: 'lines with no project',
+      to: '/accounting/projects/unassigned',
+    },
     { count: attention.documents_processing, label: 'documents processing', to: '/accounting/documents' },
   ].filter((it) => it.count > 0);
 

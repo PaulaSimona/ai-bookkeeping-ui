@@ -23,6 +23,9 @@ vi.mock('@/api/user/useUser', () => ({ useUser: () => ({ getUser: vi.fn() }) }))
 vi.mock('@/views/accounting/projects/ProjectsPage', () => ({
   ProjectsPage: () => <p>projects page</p>,
 }));
+vi.mock('@/views/accounting/projects/UnassignedPage', () => ({
+  UnassignedPage: () => <p>unassigned page</p>,
+}));
 vi.mock('@/views/dashboard', () => ({ Dashboard: () => <p>client dashboard page</p> }));
 
 const get = api.get as unknown as Mock<(url: string) => Promise<unknown>>;
@@ -130,5 +133,26 @@ describe('/accounting/projects', () => {
     expect(screen.queryByText('projects page')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument();
     expect(settingsCalls()).toHaveLength(0);
+  });
+});
+
+// J1c-2 (D-J1C-3, R-J1C-7): the Unassigned page is a Tier 2 route of its own.
+describe('/accounting/projects/unassigned', () => {
+  it('shows a Tier 2 owner the Unassigned page', async () => {
+    serve(true);
+    renderAt('/accounting/projects/unassigned', true);
+
+    expect(await screen.findByText('unassigned page')).toBeInTheDocument();
+    expect(location()).toBe('/accounting/projects/unassigned');
+    expect(screen.queryByText('projects page')).not.toBeInTheDocument();
+  });
+
+  it('sends a non-Tier-2 user to the dashboard', async () => {
+    serve(true);
+    renderAt('/accounting/projects/unassigned', false);
+
+    expect(await screen.findByText('client dashboard page')).toBeInTheDocument();
+    expect(location()).toBe('/dashboard');
+    expect(screen.queryByText('unassigned page')).not.toBeInTheDocument();
   });
 });
