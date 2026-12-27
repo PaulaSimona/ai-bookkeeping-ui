@@ -90,6 +90,7 @@ const location = () => screen.getByTestId('location').textContent;
 
 let store: ReturnType<typeof makeStore>;
 const openPlans = async (size: string | null) => {
+  localStorage.setItem(signupChoice.openedKeyFor(EMAIL), '1'); // G65: this browser already opened Stripe once
   store = makeStore();
   store.dispatch(
     setUser({

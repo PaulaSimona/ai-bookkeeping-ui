@@ -237,6 +237,7 @@ const fillAndSubmit = async (email: string) => {
 };
 
 const signInOnTheForm = async (email: string) => {
+  localStorage.setItem(signupChoice.openedKeyFor(email), '1'); // G65: this browser already opened Stripe once
   await screen.findByText('Welcome back');
   fireEvent.change(screen.getByPlaceholderText('you@company.com'), { target: { value: email } });
   fireEvent.change(screen.getByPlaceholderText('••••••••'), { target: { value: PASSWORD } });

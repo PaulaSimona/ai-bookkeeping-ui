@@ -37,7 +37,8 @@ import {
 } from '@/hooks/useSubscriptionStatus';
 import { useClearSignupChoice } from '@/hooks/useSignupChoice';
 import * as signupChoice from '@/utils/signupChoice';
-import { userKeyOf } from '@/utils/activeOrg';
+import { getActiveOrgId, userKeyOf } from '@/utils/activeOrg';
+import { useOptionalOrgContext } from '@/context/OrgContext';
 import { setUser } from '@/store/features/authSlice';
 import { type RootState } from '@/store/store';
 
@@ -142,6 +143,9 @@ export const chosenTerms = (plan: { docs: string; price: string }): string =>
 // the browser leaves. A page restored by Back (pageshow, persisted) is live
 // again at once; a page that never leaves is live again after this long.
 export const LEAVING_MS = 15000;
+// S98 G65 (AM-484 (2) g): in the box, in place of the terms line, while the
+// page opens Stripe's page by itself.
+export const OPENING_WORDS = 'Taking you to the secure page to start your free trial…';
 
 // Who pressed: the box or a card (only the pressed one says "Starting…").
 type Busy = { key: string; from: 'box' | 'card' } | null;
@@ -246,6 +250,9 @@ export const AdvancedPlans: FC = () => {
   const chosenSize = signupChoice.sizeOf(searchParams.get(signupChoice.SIZE_NAME));
   const chosenPlanDef = chosenSize ? T2_PLANS.find((p) => p.key === chosenSize) ?? null : null;
   const checkoutInFlight = useRef(false);
+  // S98 G65: once per page, the page opens Stripe by itself at most once;
+  // any start on this page (by itself or by a press) ends that.
+  const autoTried = useRef(false);
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
 
@@ -387,6 +394,7 @@ export const AdvancedPlans: FC = () => {
     leaveTimer.current = null;
     checkoutInFlight.current = false;
     setBusy(null);
+    setAutoOpening(false);
   };
   const releaseRef = useRef(releaseStart);
   releaseRef.current = releaseStart;
@@ -448,6 +456,7 @@ export const AdvancedPlans: FC = () => {
     // render (the chosen plan's box and every card share this guard).
     if (checkoutInFlight.current) return;
     checkoutInFlight.current = true;
+    autoTried.current = true;
     setNotice(null);
     setBusy({ key: plan.key, from });
     let leaving = false;
@@ -472,6 +481,45 @@ export const AdvancedPlans: FC = () => {
       if (!leaving) releaseStart();
     }
   };
+
+  // ── S98 G65 (AM-484 (2)): straight to Stripe, once ────────────────────────
+  // A person whose choice the SERVER holds, with a size, lands here on that
+  // size's address; the page then opens Stripe's page by itself through the
+  // box's own start (handleCheckout, from 'box'), so every rule of the button
+  // holds: chosenPlan stands only for an owner who may start the business's
+  // first trial, with a price and no deletion. Never from the address or the
+  // browser's flag alone (the size in the address must be the server's), once
+  // per page (also under React's double effect), once per account and browser
+  // (signupChoice.markOpened, written before the call; no storage: nothing),
+  // never while the page is hidden, never on the return from the portal, never
+  // after the business was switched on this page, never while the dismissal
+  // or a start is out. Back from Stripe restores the page (pageshow) or loads
+  // it again: the mark is there, nothing opens. A start that fails leaves the
+  // page as after a press that fails.
+  const [autoOpening, setAutoOpening] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const onVisibility = () => setPageVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  const orgContext = useOptionalOrgContext();
+  const renderedOrgId = orgContext?.activeOrgId ?? null;
+  const firstOrgId = useRef(renderedOrgId);
+  const autoPlan = chosenPlan && serverChoice?.size === chosenPlan.key ? chosenPlan : null;
+  useEffect(() => {
+    if (autoTried.current || !autoPlan || !pageVisible) return;
+    if (markerRef.current) return; // the return from the billing portal
+    if (dismissInFlight.current || checkoutInFlight.current || busy !== null) return;
+    autoTried.current = true;
+    // The business switched on this page (or in the second before): nothing.
+    if (renderedOrgId !== firstOrgId.current || getActiveOrgId() !== renderedOrgId) return;
+    if (!signupChoice.markOpened(userKeyOf(account), Date.now())) return;
+    setAutoOpening(true);
+    void handleCheckout(autoPlan, 'box');
+    // handleCheckout is the page's own start; it reads the latest state itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlan, pageVisible, busy, renderedOrgId]);
 
   // The W26 block's button (today's behaviour: a 400 hides the block).
   const handlePortal = async () => {
@@ -728,7 +776,12 @@ export const AdvancedPlans: FC = () => {
             className="mb-6 rounded-2xl border-2 border-[var(--color-primary)] bg-white p-6 shadow-sm"
           >
             <h2 className="text-lg font-semibold text-gray-900">You chose {chosenPlan.name}</h2>
-            <p className="mt-1 text-sm text-gray-600">{chosenTerms(chosenPlan)}</p>
+            {/* S98 G65 (AM-484 (2) g): announced while the page opens Stripe's page by itself. */}
+            <div role="status">
+              <p className="mt-1 text-sm text-gray-600">
+                {autoOpening && busy?.from === 'box' ? OPENING_WORDS : chosenTerms(chosenPlan)}
+              </p>
+            </div>
             {/* On a phone the button has the full width of the box. */}
             <button
               type="button"
