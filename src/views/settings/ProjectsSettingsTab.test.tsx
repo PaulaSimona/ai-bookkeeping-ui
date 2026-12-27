@@ -551,12 +551,14 @@ describe('Settings → Projects: job cost category by account', () => {
 
     await user.selectOptions(screen.getByLabelText('Job cost category for 6100 Office supplies'), 'labour');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    // Manager's addition, 2026-12-27: the refusal stands at its row, announced (role="status").
+    expect(await screen.findByRole('status')).toHaveTextContent(
       'This account cannot carry a job cost category.',
     );
     expect(screen.getAllByText('This account cannot carry a job cost category.')).toHaveLength(1);
     expect(screen.getByLabelText('Job cost category for 6100 Office supplies')).toHaveValue('');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.queryByText(/saved as/)).not.toBeInTheDocument();
     expect(calls(CATEGORIES_URL)).toBe(before);
   });
 });

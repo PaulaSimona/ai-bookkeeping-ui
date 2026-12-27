@@ -7,7 +7,7 @@
 // error under its field (R-J1C-2/3). Nothing is shown as changed until the
 // server has answered. Client lane only; presentational pieces from
 // components/t2.
-import { useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { Card } from '@/components/t2/Card';
 import { StatusBadge } from '@/components/t2/StatusBadge';
 import { TableRow, TableShell, type T2Column } from '@/components/t2/TableShell';
@@ -50,6 +50,7 @@ import {
   NoticeBanner,
   Pager,
   primaryButtonCls,
+  ProjectsSettingsLink,
   secondaryButtonCls,
   SuccessMessage,
   type Notice,
@@ -224,6 +225,42 @@ const SwitchCard: FC<SwitchCardProps> = ({ canWrite, onTurnedOn }) => {
   );
 };
 
+// ── A message or a form about one row stands directly under that row ─────────
+// Manager's addition, 2026-12-27: under the whole list (below the pager) it
+// could be off the screen. In a list that scrolls sideways (minWidth) the
+// panel is pinned to the visible width of the list (`pinned`: sticky left,
+// 100cqw of the @container around the list), so at 375 px it needs no
+// sideways scroll.
+const RowPanel: FC<{ pinned?: boolean; children: ReactNode }> = ({ pinned = false, children }) => (
+  <div
+    className={`space-y-3 border-b border-gray-50 px-4 py-3 ${pinned ? 'sticky left-0 w-[100cqw]' : ''}`}
+    data-row-panel=""
+  >
+    {children}
+  </div>
+);
+
+// A message about the row, announced (role="status").
+const RowStatus: FC<{ tone: 'ok' | 'error'; children: ReactNode }> = ({ tone, children }) => (
+  <p
+    role="status"
+    className={`rounded-lg px-4 py-3 text-sm ${
+      tone === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+    }`}
+  >
+    {children}
+  </p>
+);
+
+const noticeWords = (notice: Exclude<Notice, null>): ReactNode =>
+  notice.kind === 'off' ? (
+    <>
+      Projects is turned off. Turn it on in <ProjectsSettingsLink />.
+    </>
+  ) : (
+    notice.text
+  );
+
 // ── b. Job types ─────────────────────────────────────────────────────────────
 interface ListCardProps {
   canWrite: boolean;
@@ -241,7 +278,9 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
   const [newName, setNewName] = useState('');
   const [action, setAction] = useState<JobTypeAction | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
+  // A refusal stands where the write was asked for: under its row (a row's
+  // id) or by the add form ('add').
+  const [notice, setNotice] = useState<{ place: string; notice: Notice } | null>(null);
   const [nameError, setNameError] = useState<{ where: 'add' | 'rename'; text: string } | null>(null);
   const newNameId = useId();
   const nameErrorId = useId();
@@ -250,6 +289,7 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
   // `where` is the name field the write has, if it has one.
   const run = async (
     where: 'add' | 'rename' | null,
+    place: string,
     call: () => ReturnType<typeof createProjectType>,
     okStatus: number,
     fallback: string,
@@ -266,7 +306,7 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
       return;
     }
     const refusal = readRefusal(res, fallback, where ? ['name'] : []);
-    setNotice(noticeOf(refusal));
+    setNotice({ place, notice: noticeOf(refusal) });
     if (where && refusal.fields.name) setNameError({ where, text: refusal.fields.name });
     // The server says Projects is off: read the shared value again, so the
     // menu and this page follow.
@@ -277,7 +317,7 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
     event.preventDefault();
     const name = newName.trim();
     if (busy || locked || !name) return;
-    void run('add', () => createProjectType(name), 201, 'Could not add the job type.', () =>
+    void run('add', 'add', () => createProjectType(name), 201, 'Could not add the job type.', () =>
       setNewName(''),
     );
   };
@@ -293,6 +333,7 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
     }
     void run(
       'rename',
+      row.id,
       () => renameProjectType(row.id, name),
       200,
       'Could not rename the job type.',
@@ -302,7 +343,7 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
 
   const archive = (row: ProjectTypeRow) => {
     if (busy || locked) return;
-    void run(null, () => archiveProjectType(row.id), 200, 'Could not archive the job type.', () =>
+    void run(null, row.id, () => archiveProjectType(row.id), 200, 'Could not archive the job type.', () =>
       setAction(null),
     );
   };
@@ -422,7 +463,6 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
       {canWrite && showReason && (
         <p className={noteCls}>Turn Projects on to change job types.</p>
       )}
-      <NoticeBanner notice={notice} className="mt-3" />
       {error && <ErrorBanner className="mt-3">{error}</ErrorBanner>}
 
       <div className="mt-4 rounded-lg border border-gray-100">
@@ -432,16 +472,23 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
           empty={isLoading ? 'Loading…' : error ? 'Nothing to show.' : 'No job types yet.'}
         >
           {items.map((row) => (
-            <TableRow
-              key={row.id}
-              columns={columns}
-              cells={canWrite ? [nameCell(row), actionsCell(row)] : [nameCell(row)]}
-            />
+            <Fragment key={row.id}>
+              <TableRow
+                columns={columns}
+                cells={canWrite ? [nameCell(row), actionsCell(row)] : [nameCell(row)]}
+              />
+              {notice?.place === row.id && notice.notice && (
+                <RowPanel>
+                  <NoticeBanner notice={notice.notice} />
+                </RowPanel>
+              )}
+            </Fragment>
           ))}
         </TableShell>
       </div>
       <Pager page={page} pageSize={pageSize} count={count} setPage={setPage} />
 
+      {canWrite && notice?.place === 'add' && <NoticeBanner notice={notice.notice} className="mt-4" />}
       {canWrite && (
         <form onSubmit={add} className="mt-4 flex flex-wrap items-end gap-3">
           <div>
@@ -493,6 +540,12 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
   const dateId = useId();
   const dateErrorId = useId();
   const reasonId = useId();
+  // Manager's addition, 2026-12-27: the date field takes the focus when the
+  // form opens.
+  const dateRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    dateRef.current?.focus();
+  }, []);
   // J1c-3a F11: the Reason field takes the focus when it appears.
   const reasonRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -539,7 +592,7 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
   return (
     <form
       aria-label={`Apply ${label} to existing lines of ${row.code}`}
-      className="mt-4 space-y-3 rounded-lg border border-gray-100 p-4"
+      className="space-y-3 rounded-lg border border-gray-100 bg-white p-4"
       onSubmit={(e) => void submit(e)}
     >
       {/* J1c-3a F6 (AM-431 ruling 3): the ruled words about lines that
@@ -557,6 +610,7 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
             From date
           </label>
           <input
+            ref={dateRef}
             id={dateId}
             type="date"
             className={`mt-1 ${inputCls}`}
@@ -605,11 +659,19 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
   const { items, count, page, setPage, pageSize, isLoading, error, refetch } = useAccountCategories();
   const { refetch: refetchSettings } = useProjectSettings();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
-  // The server's answer to the last accepted change.
-  const [saved, setSaved] = useState<string | null>(null);
-  // The account whose "apply from a date" form is open.
+  // A refusal of a change and the server's answer to the last accepted one,
+  // each under the row that was changed.
+  const [notice, setNotice] = useState<{ id: string; notice: Notice } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; text: string } | null>(null);
+  // The account whose "apply from a date" form is open (one at a time).
   const [applying, setApplying] = useState<AccountCategoryRow | null>(null);
+  // Each row's "Apply to existing lines…" button, to give the focus back.
+  const openers = useRef(new Map<string, HTMLButtonElement>());
+  const closeApply = () => {
+    const id = applying?.account_id;
+    setApplying(null);
+    if (id) openers.current.get(id)?.focus();
+  };
 
   const change = async (row: AccountCategoryRow, value: string) => {
     if (busy || locked) return;
@@ -622,12 +684,12 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
       const code = res.data?.code ?? row.code;
       const label = jobCostCategoryLabel(res.data?.job_cost_category ?? null);
       const lines = res.data?.posted_lines_not_affected ?? 0;
-      setSaved(`${code} saved as ${label}. Posted lines not affected: ${lines}.`);
+      setSaved({ id: row.account_id, text: `${code} saved as ${label}. Posted lines not affected: ${lines}.` });
       refetch();
       return;
     }
     const refusal = readRefusal(res, 'Could not save the job cost category.');
-    setNotice(noticeOf(refusal));
+    setNotice({ id: row.account_id, notice: noticeOf(refusal) });
     if (refusal.code === 'projects_off') refetchSettings();
   };
 
@@ -666,13 +728,18 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
       <div className="flex flex-col items-start gap-1.5">
         {select}
         <button
+          ref={(el) => {
+            if (el) openers.current.set(row.account_id, el);
+            else openers.current.delete(row.account_id);
+          }}
           type="button"
           aria-label={`Apply ${jobCostCategoryLabel(stored)} to existing lines of ${row.code} ${row.name} from a date`}
-          className="text-left text-[13px] font-medium text-[var(--color-primary)] underline underline-offset-2 disabled:opacity-40"
+          aria-expanded={applying?.account_id === row.account_id}
+          className={`${secondaryButtonCls} min-h-11 text-left sm:min-h-0`}
           disabled={busy}
           onClick={() => setApplying(row)}
         >
-          Apply to existing lines from a date
+          Apply to existing lines…
         </button>
       </div>
     );
@@ -687,15 +754,9 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
       {canWrite && showReason && (
         <p className={noteCls}>Turn Projects on to change job cost categories.</p>
       )}
-      <NoticeBanner notice={notice} className="mt-3" />
       {error && <ErrorBanner className="mt-3">{error}</ErrorBanner>}
-      {saved && (
-        <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {saved}
-        </p>
-      )}
 
-      <div className="mt-4 rounded-lg border border-gray-100">
+      <div className="@container mt-4 rounded-lg border border-gray-100">
         <TableShell
           columns={CATEGORY_COLUMNS}
           minWidth="34rem"
@@ -704,23 +765,26 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
             isLoading ? 'Loading…' : error ? 'Nothing to show.' : 'No account can carry a job cost category.'
           }
         >
-          {items.map((row) => (
-            <TableRow
-              key={row.account_id}
-              columns={CATEGORY_COLUMNS}
-              cells={[accountCell(row), categoryCell(row)]}
-            />
-          ))}
+          {items.map((row) => {
+            const rowSaved = saved?.id === row.account_id ? saved.text : null;
+            const rowNotice = notice?.id === row.account_id ? notice.notice : null;
+            const rowApply = canWrite && !locked && applying?.account_id === row.account_id;
+            return (
+              <Fragment key={row.account_id}>
+                <TableRow columns={CATEGORY_COLUMNS} cells={[accountCell(row), categoryCell(row)]} />
+                {(rowSaved || rowNotice || rowApply) && (
+                  <RowPanel pinned>
+                    {rowSaved && <RowStatus tone="ok">{rowSaved}</RowStatus>}
+                    {rowNotice && <RowStatus tone="error">{noticeWords(rowNotice)}</RowStatus>}
+                    {rowApply && <ApplyFromDateForm key={applying.account_id} row={applying} onClose={closeApply} />}
+                  </RowPanel>
+                )}
+              </Fragment>
+            );
+          })}
         </TableShell>
       </div>
       <Pager page={page} pageSize={pageSize} count={count} setPage={setPage} />
-      {canWrite && !locked && applying && (
-        <ApplyFromDateForm
-          key={applying.account_id}
-          row={applying}
-          onClose={() => setApplying(null)}
-        />
-      )}
     </SectionCard>
   );
 };
