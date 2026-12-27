@@ -165,17 +165,20 @@ export const useEntryDetail = (
     const isQuiet = quiet.current;
     quiet.current = false;
     if (!isQuiet) setState({ kind: 'loading' });
+    // F-R6: a failed quiet re-read keeps the entry that is shown.
+    const failed = (message: string) =>
+      setState((prev) => (isQuiet && prev?.kind === 'ready' ? prev : { kind: 'error', message }));
     api.get(`/api/accounting/entries/${encodeURIComponent(entryId)}/`)
       .then((res) => {
         if (cancelled) return;
         if (res?.status === 200 && res.data) {
           setState({ kind: 'ready', row: toLedgerRow(res.data) });
         } else {
-          setState({ kind: 'error', message: res?.data?.detail ?? 'Could not load this entry.' });
+          failed(res?.data?.detail ?? 'Could not load this entry.');
         }
       })
       .catch(() => {
-        if (!cancelled) setState({ kind: 'error', message: 'Could not load this entry.' });
+        if (!cancelled) failed('Could not load this entry.');
       });
     return () => { cancelled = true; };
   }, [entryId, revision]);
@@ -213,6 +216,8 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  // J1c-3a F-R6 (AM-446, 3): a quiet re-read that failed keeps the list.
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   const refetch = useCallback(() => setRevision((r) => r + 1), []);
   // J1c-3a (F11): read again WITHOUT the loading state — the list stays on
@@ -227,6 +232,7 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
     quiet.current = false;
     if (!isQuiet) setIsLoading(true);
     setError(null);
+    setRefreshFailed(false);
 
     // ?status= goes out only when one is chosen: the list is posted entries by
     // default, so "Posted" sends nothing — a voided entry is never listed
@@ -245,6 +251,8 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
           const data = res.data as Envelope | null;
           setItems(Array.isArray(data?.results) ? data.results : []);
           setCount(typeof data?.count === 'number' ? data.count : 0);
+        } else if (isQuiet) {
+          setRefreshFailed(true);
         } else {
           setItems([]);
           setCount(0);
@@ -252,12 +260,14 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(err?.response?.data?.detail ?? 'Failed to load the ledger.');
+        if (cancelled) return;
+        if (isQuiet) setRefreshFailed(true);
+        else setError(err?.response?.data?.detail ?? 'Failed to load the ledger.');
       })
       .finally(() => { if (!cancelled) setIsLoading(false); });
 
     return () => { cancelled = true; };
   }, [page, revision, status, dateFrom, dateTo, account]);
 
-  return { items, count, page, setPage, pageSize: PAGE_SIZE, isLoading, error, refetch, reload };
+  return { items, count, page, setPage, pageSize: PAGE_SIZE, isLoading, error, refetch, reload, refreshFailed };
 };

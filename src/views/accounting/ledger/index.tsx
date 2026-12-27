@@ -411,7 +411,7 @@ export const LedgerRegister: FC = () => {
   // rendered byte-unchanged from today.
   const [sort, setSort] = useState<{ key: 'date' | 'entry_number'; dir: 'asc' | 'desc' } | null>(null);
 
-  const { items, count, page, setPage, pageSize, isLoading, error, refetch, reload } =
+  const { items, count, page, setPage, pageSize, isLoading, error, refetch, reload, refreshFailed } =
     useLedgerEntries({
       tab: activeTab ?? undefined,
       status: statusFilter ?? undefined,
@@ -576,6 +576,15 @@ export const LedgerRegister: FC = () => {
       </div>
 
       <div className="mt-6">
+        {/* J1c-3a F-R6 (AM-446, 3): the list stays; the refresh after a change did not work. */}
+        {refreshFailed && !isLoading && !error && (
+          <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 text-sm text-red-700">
+            Could not refresh the list.
+            <button type="button" onClick={reload} className="font-medium underline underline-offset-2">
+              Try again
+            </button>
+          </p>
+        )}
         {isLoading || accountRefused ? (
           <LoadingSkeleton />
         ) : error ? (

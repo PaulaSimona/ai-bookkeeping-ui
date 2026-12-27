@@ -32,9 +32,9 @@ export const TableShell: FC<TableShellProps> = ({
   empty,
   isEmpty = false,
   minWidth,
-}) => (
-  <div className={minWidth ? 'overflow-x-auto' : 'overflow-hidden'}>
-    <div style={minWidth ? { minWidth } : undefined}>
+}) => {
+  const body = (
+    <>
     <div
       className="grid gap-4 px-4 py-2.5 bg-gray-50 border-b border-gray-100"
       style={{ gridTemplateColumns: gridTemplate(columns) }}
@@ -55,9 +55,18 @@ export const TableShell: FC<TableShellProps> = ({
     ) : (
       children
     )}
+    </>
+  );
+  // J1c-3a F-R12 (AM-446, 3): the inner wrapper exists only with `minWidth`,
+  // so every other table has exactly its earlier markup.
+  return minWidth ? (
+    <div className="overflow-x-auto">
+      <div style={{ minWidth }}>{body}</div>
     </div>
-  </div>
-);
+  ) : (
+    <div className="overflow-hidden">{body}</div>
+  );
+};
 
 interface TableRowProps {
   columns: T2Column[];

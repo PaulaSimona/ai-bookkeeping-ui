@@ -465,3 +465,73 @@ describe('accountant ledger lines: the message stays while the list is read agai
     expect(screen.getByRole('status')).toHaveTextContent('1 line changed.');
   });
 });
+
+// ── J1c-3a review follow-ups (AM-446 ruling 3) ───────────────────────────────
+describe('accountant ledger: F-R6, a failed re-read after a change', () => {
+  it('keeps the list, the open entry and the message, and says the refresh did not work, with "Try again"', async () => {
+    post.mockResolvedValue(OK);
+    renderLedger();
+    await expand();
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    await within(group).findByRole('option', { name: '2 · Deck' });
+
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url, config) =>
+      url === ENTRIES_URL ? { status: 500, data: { detail: 'Server error.' } } : base(url, config));
+    const before = entryReads();
+    await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Project' }), '2 · Deck');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Could not refresh the list.')).toBeInTheDocument();
+    expect(entryReads()).toBe(before + 1);
+    expect(screen.getByRole('status')).toHaveTextContent('1 line changed.');
+    expect(lineRow('Materials')).toBeInTheDocument();
+    expect(screen.getAllByText('JE-0068').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Failed to load the ledger.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Server error.')).not.toBeInTheDocument();
+
+    // Try again: read once more, still without the loading state; on success the line goes.
+    get.mockImplementation(base);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(entryReads()).toBe(before + 2));
+    await waitFor(() => expect(screen.queryByText('Could not refresh the list.')).not.toBeInTheDocument());
+    expect(screen.getAllByText('JE-0068').length).toBeGreaterThan(0);
+  });
+
+  it('an ordinary read that fails still says "Failed to load the ledger." (unchanged)', async () => {
+    get.mockImplementation(async (url) =>
+      url === ENTRIES_URL ? { status: 500, data: {} } : envelope(url === ACCOUNTS_URL ? ACCOUNTS : []));
+    renderLedger();
+    expect(await screen.findByText('Failed to load the ledger.')).toBeInTheDocument();
+    expect(screen.queryByText('Could not refresh the list.')).not.toBeInTheDocument();
+  });
+});
+
+describe('accountant ledger: F-R7 (K9), the quiet flag is used once', () => {
+  it('after a change, a filter change shows the loading state and not the old list', async () => {
+    post.mockResolvedValue(OK);
+    renderLedger();
+    await expand();
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    await within(group).findByRole('option', { name: '2 · Deck' });
+    const before = entryReads();
+    await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Project' }), '2 · Deck');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(entryReads()).toBe(before + 1));
+    await waitFor(() => expect(screen.getAllByText('JE-0068').length).toBeGreaterThan(0));
+
+    // Hold the next read: a filter change.
+    const base = get.getMockImplementation()!;
+    let release: () => void = () => {};
+    get.mockImplementation((url, config) =>
+      url === ENTRIES_URL ? new Promise<void>((r) => { release = r; }).then(() => base(url, config)) : base(url, config));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Filter by status' }), 'All');
+    await waitFor(() => expect(entryReads()).toBe(before + 2));
+    expect(screen.queryAllByText('JE-0068')).toHaveLength(0);
+    expect(document.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
+    release();
+    await waitFor(() => expect(screen.getAllByText('JE-0068').length).toBeGreaterThan(0));
+  });
+});

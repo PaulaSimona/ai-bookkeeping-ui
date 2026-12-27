@@ -101,6 +101,15 @@ const projectRefusalOf = (res: any): string | null => {
 
 // S98 G14: the kind of an extract/ 429, which picks its line (W50 or W51).
 type Held = 'w50' | 'w51';
+
+// J1c-3a F-R3 (AM-446, 3): what a drop stopped by a switch of business left
+// behind, in one line under the new business. Counts only, never a file name.
+export const notSentText = (unread: number, unsent: number): string => {
+  const parts: string[] = [];
+  if (unread > 0) parts.push(unread === 1 ? '1 uploaded file was not read' : `${unread} uploaded files were not read`);
+  if (unsent > 0) parts.push(unsent === 1 ? '1 file was not sent' : `${unsent} files were not sent`);
+  return `${parts.join(' and ')} because you switched business.`;
+};
 // The backend's code for the trial allowance's 429 (accounting/quotas.py).
 const TRIAL_ALLOWANCE_CODE = 'trial_allowance_reached';
 // Only the body's `code`, exact match. The body's text is never read or shown.
@@ -151,7 +160,11 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     setChoice({ orgId: activeOrgId, projectId: '' });
     setProjectsOff(false);
     setCards([]);
+    setSwitchNote((note) => (note && note.orgId === activeOrgId ? note : null));
   }, [activeOrgId]);
+  // F-R3: the one line about a drop stopped by a switch, for the business that
+  // was active when it stopped; shown only while that business is active.
+  const [switchNote, setSwitchNote] = useState<{ orgId: string | null; text: string } | null>(null);
   // Derived while rendering, so another business's choice is never shown or
   // sent, not even for the one render before the effect above.
   const chosen =
@@ -214,7 +227,13 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   // the project itself, the one automatic retry goes without it, and the
   // refusal is kept for the file's line.
   const projectRefusal = useRef<string | null>(null);
-  const runExtract = async (documentId: number, projectId: string | null = null): Promise<'ok' | Held | 'failed' | 'refused'> => {
+  // F-R2 (AM-446, 3): `moved()` true before the retry → no retry under the
+  // other business; the answer is 'moved'.
+  const runExtract = async (
+    documentId: number,
+    projectId: string | null = null,
+    moved: () => boolean = () => false,
+  ): Promise<'ok' | Held | 'failed' | 'refused' | 'moved'> => {
     projectRefusal.current = null;
     if (heldRef.current) return heldRef.current;
     const url = `/api/accounting/documents/${documentId}/extract/`;
@@ -235,7 +254,8 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
       }
     }
 
-    // one automatic retry
+    // one automatic retry — never once the business has changed
+    if (moved()) return 'moved';
     res = await post(url, body);
     if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
@@ -254,12 +274,14 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
   // was made for is no longer the active one. It is checked before each file
   // and again right before the reading: from then on nothing more of that drop
   // is sent. Returns false when the drop must stop.
+  // F-R3: 'unsent' = stopped before this file was uploaded; 'unread' =
+  // uploaded, but its reading was not asked for or not finished.
   const processOne = async (
     file: File,
     project: { id: string; label: string } | null = null,
     moved: () => boolean = () => false,
-  ): Promise<boolean> => {
-    if (moved()) return false;
+  ): Promise<true | 'unsent' | 'unread'> => {
+    if (moved()) return 'unsent';
     if (file.size > MAX_BYTES) {
       addCard(file.name, 'done', MSG.oversize, 'error'); // never sent
       return true;
@@ -309,8 +331,9 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
 
     // The business changed while this file was uploading: no reading is asked
     // for it under the new one, and the drop stops here.
-    if (moved()) return false;
-    const verdict = await runExtract(documentId, project?.id ?? null);
+    if (moved()) return 'unread';
+    const verdict = await runExtract(documentId, project?.id ?? null, moved);
+    if (verdict === 'moved') return 'unread';
     const refusedProject = projectRefusal.current;
     // J1c-2: a chosen project that did not reach the document is said.
     const unset = (message: string) => (project && verdict !== 'ok' ? withProjectNotSet(message) : message);
@@ -332,10 +355,16 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     const dropOrg = activeOrgId;
     const dropProject = chosen ? { id: chosen.id, label: projectOptionLabel(chosen) } : null;
     const moved = () => orgRef.current !== dropOrg;
-    for (const file of Array.from(files)) {
+    const list = Array.from(files);
+    for (let i = 0; i < list.length; i += 1) {
       // Strictly one at a time; J1c-3a F4: the rest of the drop is not sent
       // once the business has changed.
-      if (!(await processOne(file, dropProject, moved))) break;
+      const outcome = await processOne(list[i], dropProject, moved);
+      if (outcome === true) continue;
+      const unread = outcome === 'unread' ? 1 : 0;
+      const unsent = list.length - i - unread;
+      setSwitchNote({ orgId: orgRef.current, text: notSentText(unread, unsent) });
+      break;
     }
     setBusy(false);
   };
@@ -465,6 +494,12 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
           </>
         )}
       </div>
+      )}
+
+      {switchNote && switchNote.orgId === activeOrgId && (
+        <p role="status" className="mt-4 rounded-lg border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          {switchNote.text}
+        </p>
       )}
 
       {/* Per-file cards — nothing disappears silently (D-14A3-7). */}

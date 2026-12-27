@@ -29,6 +29,9 @@ export const usePaginatedList = <T>(
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  // J1c-3a F-R6 (AM-446, 3): a quiet re-read that failed. The list stays as it
+  // was; the screen says the refresh did not work.
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   const refetch = useCallback(() => setRevision((r) => r + 1), []);
   // J1c-3a (F11): read again WITHOUT the loading state — the list stays on
@@ -51,6 +54,7 @@ export const usePaginatedList = <T>(
     quiet.current = false;
     if (!isQuiet) setIsLoading(true);
     setError(null);
+    setRefreshFailed(false);
 
     api.get(url, { params: { ...(params ?? {}), page, page_size: pageSize } })
       .then((res) => {
@@ -65,6 +69,8 @@ export const usePaginatedList = <T>(
           // non-list can never reach a consumer's .map().
           setItems(Array.isArray(data?.results) ? data.results : []);
           setCount(typeof data?.count === 'number' ? data.count : 0);
+        } else if (isQuiet) {
+          setRefreshFailed(true);
         } else {
           // Leg 2: a resolved error response (400/403/404/...).
           setItems([]);
@@ -75,7 +81,9 @@ export const usePaginatedList = <T>(
       .catch((err) => {
         // Leg 3: terminal-401s (failed refresh) and network errors still
         // REJECT — keep the catch.
-        if (!cancelled) setError(err?.response?.data?.detail ?? 'Failed to load list');
+        if (cancelled) return;
+        if (isQuiet) setRefreshFailed(true);
+        else setError(err?.response?.data?.detail ?? 'Failed to load list');
       })
       .finally(() => { if (!cancelled) setIsLoading(false); });
 
@@ -84,5 +92,5 @@ export const usePaginatedList = <T>(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, paramsKey, page, pageSize, revision]);
 
-  return { items, count, page, setPage, pageSize, setPageSize, isLoading, error, refetch, reload };
+  return { items, count, page, setPage, pageSize, setPageSize, isLoading, error, refetch, reload, refreshFailed };
 };

@@ -126,6 +126,8 @@ export interface ReadState<T> {
 }
 
 const LOAD_FAILED = 'Could not load the report.';
+// J1c-3a F-R5 (AM-446, 3): the summary says its own name when its read fails.
+export const SUMMARY_LOAD_FAILED = 'Could not load the summary.';
 
 type Params = Record<string, string | number | undefined>;
 
@@ -138,7 +140,12 @@ const cleanParams = (params: Params): Record<string, string | number> => {
   return out;
 };
 
-const useReportRead = <T,>(url: string | null, params: Params, enabled: boolean): ReadState<T> => {
+const useReportRead = <T,>(
+  url: string | null,
+  params: Params,
+  enabled: boolean,
+  loadFailed: string = LOAD_FAILED,
+): ReadState<T> => {
   const [data, setData] = useState<T | null>(null);
   const [isLoading, setIsLoading] = useState(enabled && url !== null);
   const [error, setError] = useState<string | null>(null);
@@ -168,16 +175,16 @@ const useReportRead = <T,>(url: string | null, params: Params, enabled: boolean)
           setData(res.data as T);
           return;
         }
-        const refusal = readRefusal(res, LOAD_FAILED);
+        const refusal = readRefusal(res, loadFailed);
         setCode(refusal.code);
         if (res.status === 404 && refusal.code === null) {
           setNotFound(true);
           return;
         }
-        setError(refusal.banner ?? LOAD_FAILED);
+        setError(refusal.banner ?? loadFailed);
       })
       .catch((err) => {
-        if (!cancelled) setError(err?.response?.data?.detail ?? LOAD_FAILED);
+        if (!cancelled) setError(err?.response?.data?.detail ?? loadFailed);
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -186,7 +193,7 @@ const useReportRead = <T,>(url: string | null, params: Params, enabled: boolean)
     return () => {
       cancelled = true;
     };
-  }, [url, query, enabled, revision]);
+  }, [url, query, enabled, revision, loadFailed]);
 
   return { data, isLoading, error, code, notFound, refetch };
 };
@@ -216,4 +223,5 @@ export const useProjectSummary = (
       page_size: query.pageSize,
     },
     enabled,
+    SUMMARY_LOAD_FAILED,
   );
