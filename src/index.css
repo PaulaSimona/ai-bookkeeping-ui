@@ -38,6 +38,27 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+/* ─── Fields of 16 px on a phone (S98 G61b, AM-465 (3)) ───────────────────────
+   Safari on an iPhone enlarges the page when a field with text under 16 px is
+   touched, and the app then changes pages without a reload, so the page stays
+   enlarged. Under 768 px (the boundary of Tailwind's max-md, 48rem) and on the
+   screen only, every text field, select and textarea has 16 px text.
+   Unlayered on purpose: it then wins over Tailwind's layered utilities
+   (text-sm, text-[13px]). Boxes that need a click, a file or nothing typed are
+   left alone. From 768 px up and on paper nothing changes. Never take zoom
+   away instead (no maximum-scale, no user-scalable=no in index.html).
+   Written as Tailwind writes not-print:max-md: (the phone menu's classes), so
+   the build gives it the very media query that already works on an iPhone. */
+@media not print {
+  @media (width < 48rem) {
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='submit'], [type='button'], [type='image'], [type='color']),
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+}
+
 /* ─── Report print (S68 E4, O-S68-31) ──────────────────────────────────────────
    Scoped to pages whose root carries `.reports-print` (Reports, AccountLedgerPage,
    Taxes) — Tier 1 pages print exactly as before. The app shell is

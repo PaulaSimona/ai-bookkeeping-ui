@@ -125,6 +125,12 @@ export const InvoiceList: FC = () => {
         )}
 
         <Card className="mt-4">
+          {/* S98 G61b (R-12): under 768 px (screen only) the table is at least
+              36rem wide and scrolls sideways instead of cutting off "Total".
+              Not TableShell's minWidth: that works at every width, and at
+              768 px this table is only about 480 px wide. */}
+          <div className="not-print:max-md:overflow-x-auto">
+          <div className="not-print:max-md:min-w-[36rem]">
           <TableShell
             columns={COLUMNS}
             isEmpty={!isLoading && items.length === 0}
@@ -149,6 +155,8 @@ export const InvoiceList: FC = () => {
               );
             })}
           </TableShell>
+          </div>
+          </div>
         </Card>
 
         <div className="mt-3 flex items-center justify-between text-[13px] text-gray-500">

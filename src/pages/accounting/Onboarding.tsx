@@ -88,8 +88,11 @@ const StepIndicator: FC<{
     { n: 2, label: 'Opening balance', done: obDone },
     { n: 3, label: 'Connect a bank', done: false },
   ];
+  // S98 G61b (R-13): under 360 px the three steps did not fit side by side
+  // (310 px in 272 at 320); there each step stands as a column, circle over
+  // label, and the lines meet the circles.
   return (
-    <div className="flex items-center gap-3 mb-8">
+    <div className="flex items-center gap-3 mb-8 max-[22.5rem]:items-start">
       {steps.map((s, i) => {
         const reachable = s.n <= current || s.done;
         const circle = s.done
@@ -99,12 +102,12 @@ const StepIndicator: FC<{
             : 'bg-gray-200 text-gray-500';
         return (
           <Fragment key={s.n}>
-            {i > 0 && <div className="flex-1 h-px bg-gray-200" />}
+            {i > 0 && <div className="flex-1 h-px bg-gray-200 max-[22.5rem]:mt-3.5" />}
             <button
               type="button"
               onClick={() => reachable && onGo(s.n)}
               disabled={!reachable}
-              className={`flex items-center gap-2 ${reachable ? 'cursor-pointer' : 'cursor-default'}`}
+              className={`flex items-center gap-2 max-[22.5rem]:flex-col max-[22.5rem]:gap-1 max-[22.5rem]:text-center ${reachable ? 'cursor-pointer' : 'cursor-default'}`}
             >
               <span className={`flex items-center justify-center w-7 h-7 rounded-full text-xs font-semibold ${circle}`}>
                 {s.done ? (
@@ -340,7 +343,9 @@ export const Onboarding: FC = () => {
   const obRecorded = !!org.openingBalanceChoice;
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    // S98 G61b (R-5): min-h-full, not min-h-screen: the page fills <main>, which
+    // under 768 px is the screen less the menu bar (no 56 px of empty scroll).
+    <div className="min-h-full bg-gray-50 text-gray-900">
       <div className="max-w-3xl mx-auto px-6 py-8">
 
         {/* Header */}

@@ -47,7 +47,7 @@ export const ToastBanner: FC<{ toast: Toast | null }> = ({ toast }) => {
   if (!toast) return null;
   return (
     <div
-      className={`fixed right-5 top-5 z-50 flex items-center gap-3 rounded-xl px-5 py-3.5 text-sm font-medium text-white shadow-lg transition-all ${
+      className={`fixed right-5 top-5 not-print:max-md:top-[4.5rem] z-50 flex items-center gap-3 rounded-xl px-5 py-3.5 text-sm font-medium text-white shadow-lg transition-all ${
         toast.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'
       }`}
     >

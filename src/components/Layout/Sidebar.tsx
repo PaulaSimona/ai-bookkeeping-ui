@@ -254,7 +254,7 @@ const AccountantSidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => 
 
   return (
     <>
-      <aside id={MENU_ID} className={menuAsideClass(menuOpen)} onKeyDown={menuOpen ? trapMenuTab : undefined}>
+      <aside id={MENU_ID} className={menuAsideClass(menuOpen)} onKeyDown={menuOpen && !showLogoutDialog ? trapMenuTab : undefined}>
         {/* S98 G61: the drawer's close button (phone only, display:none from 768 px). */}
         <MenuCloseButton onClose={onCloseMenu} />
         {/* Logo — shared with the owner sidebar. */}
@@ -337,12 +337,14 @@ export const Sidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => {
 
   // Accountant persona swaps in a wholly separate sidebar; the owner/Tier-1
   // return below is byte-preserved (S98 G61: but for the phone drawer's id,
-  // classes, Tab loop and close button on the <aside>).
+  // classes, Tab loop and close button on the <aside>). S98 G61b (R-1): no Tab
+  // loop while the logout question is up, in both menus: the question is drawn
+  // beside the <aside>, so one Tab from "Log out" reaches its "Cancel".
   if (isAccountantPersona) return <AccountantSidebar menuOpen={menuOpen} onCloseMenu={onCloseMenu} />;
 
   return (
     <>
-      <aside id={MENU_ID} className={menuAsideClass(menuOpen)} onKeyDown={menuOpen ? trapMenuTab : undefined}>
+      <aside id={MENU_ID} className={menuAsideClass(menuOpen)} onKeyDown={menuOpen && !showLogoutDialog ? trapMenuTab : undefined}>
         {/* S98 G61: the drawer's close button (phone only, display:none from 768 px). */}
         <MenuCloseButton onClose={onCloseMenu} />
         {/* Logo */}

@@ -143,7 +143,9 @@ export const AdvancedPlansSuccess: FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    // S98 G61b (R-5): min-h-full, not min-h-screen: the page fills <main>, which
+    // under 768 px is the screen less the menu bar (no 56 px of empty scroll).
+    <div className="min-h-full bg-gray-50 text-gray-900">
       <div className="mx-auto max-w-2xl px-6 py-8">
         {phase === 'polling' ? (
           <>
