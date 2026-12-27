@@ -33,7 +33,10 @@ interface Hold {
 // connection resolves to undefined, a cancelled request to null (utils/api).
 export const DROPPED = 'dropped' as const;
 export const CANCELLED = 'cancelled' as const;
-type Forced = Answer | typeof DROPPED | typeof CANCELLED;
+// CON-1c: the server does the write, and its answer never comes back (the
+// connection drops on the way back): the screen cannot know it was saved.
+export const LOST = 'lost' as const;
+type Forced = Answer | typeof DROPPED | typeof CANCELLED | typeof LOST;
 
 export interface Wired {
   stub: ConstructionStub;
@@ -49,7 +52,7 @@ export interface Wired {
 }
 
 const asResponse = (a: Forced) =>
-  a === DROPPED ? undefined : a === CANCELLED ? null : { status: a.status, data: a.data };
+  a === DROPPED || a === LOST ? undefined : a === CANCELLED ? null : { status: a.status, data: a.data };
 
 export const wireApi = (api: ApiMock, activeOrg: () => string | null): Wired => {
   const stub = new ConstructionStub(activeOrg);
@@ -61,7 +64,11 @@ export const wireApi = (api: ApiMock, activeOrg: () => string | null): Wired => 
     addresses.push(`${url}${query}`);
     // Answered as at send time, from the business active now.
     const f = forced.findIndex((x) => x.method === method && x.match(url));
-    const a: Forced = f >= 0
+    const lost = f >= 0 && forced[f].answer === LOST;
+    if (lost) forced.splice(f, 1);
+    const a: Forced = lost
+      ? stub.handle(method, url, body, params)
+      : f >= 0
       ? (stub.calls.push([method, url, method === 'GET' ? params ?? {} : body ?? {}, activeOrg()]), forced.splice(f, 1)[0].answer)
       : url.startsWith('/api/accounting/construction/')
       ? stub.handle(method, url, body, params)
@@ -71,7 +78,7 @@ export const wireApi = (api: ApiMock, activeOrg: () => string | null): Wired => 
       const [hold] = holds.splice(i, 1);
       await hold.release;
     }
-    return asResponse(a);
+    return lost ? undefined : asResponse(a);
   };
   api.get.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => answer('GET', url, undefined, config?.params));
   api.post.mockImplementation((url: string, body?: Record<string, unknown>) => answer('POST', url, body));

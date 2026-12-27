@@ -1,23 +1,53 @@
-// Construction setup → People (CON-1 screens; AM-428, AM-422 ruling 10).
-// Name, phone, e-mail, office roles and the text consent; a person's cost per
-// hour; "Remove this person's details", which asks first. The consent needs a
-// phone, and a new number clears it: the screen says so before saving.
-import { useId, useRef, useState, type FC, type FormEvent } from 'react';
+// Construction setup → People (CON-1 screens; AM-428, AM-422 ruling 10;
+// CON-1c, AM-487 B 1–3, B 5). One box and one button for a person, for adding
+// and for editing, the same box and the same order: Name, Cost per hour,
+// Crew, Role in the crew, Phone, E-mail, the agreement to get texts; under
+// "More" the office roles, the role's own word and (adding) the day the first
+// cost counts from, or (editing) the older costs and "Remove this person's
+// details". The list stands in one frame with a line between rows; a row
+// says the name, the role and crew, the cost or the yellow "No cost yet",
+// and Edit. The phone and the e-mail only in the box.
+//
+// One press saves everything: the server has a call for each part, sent in
+// the order new crew, person, cost, place in the crew, never one twice. What
+// is saved stays saved; after a refusal the box stays open with the refusal
+// at its field and one line of what is saved; the next press sends only what
+// is missing. A step whose answer never came (a dropped connection) is
+// checked by a read before it is sent again, so nothing is ever made twice.
+import { useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { StatusBadge } from '@/components/t2/StatusBadge';
+import { useOrgContext } from '@/context/OrgContext';
 import {
+  addCrewMember,
   addPersonRate,
+  COST_FAILED,
+  createCrew,
   createPerson,
+  CREWS_URL,
+  crewUrl,
   erasePerson,
+  oneYearBefore,
+  PERSONS_URL,
   personRatesUrl,
   phoneKey,
   showPhone,
+  updateCrewMember,
   updatePerson,
+  useRates,
+  type Crew,
+  type CrewMember,
+  type CrewRole,
   type ListState,
   type OfficeRole,
   type Person,
   type PersonPayload,
+  type RowCost,
+  type RowCosts,
 } from '@/hooks/useConstructionSetup';
+import api from '@/utils/api';
+import { formatIsoDate } from '@/utils/dates';
 import {
+  addDays,
   Banner,
   button2Cls,
   buttonCls,
@@ -25,13 +55,14 @@ import {
   Field,
   fieldCls,
   Hidden,
-  linkCls,
+  money,
+  NO_ANSWER,
   readSetupRefusal,
   SetupSection,
+  TryAgainList,
   useFocusFirstError,
   useOneWrite,
 } from './parts';
-import { RatesBlock } from './RatesBlock';
 
 export const OFFICE_ROLES: { value: OfficeRole; label: string }[] = [
   { value: 'superintendent', label: 'Superintendent' },
@@ -40,53 +71,209 @@ export const OFFICE_ROLES: { value: OfficeRole; label: string }[] = [
 ];
 export const officeRoleLabel = (role: string) => OFFICE_ROLES.find((r) => r.value === role)?.label ?? role;
 
+export const CREW_ROLES: { value: CrewRole; label: string }[] = [
+  { value: 'foreman', label: 'Foreman' },
+  { value: 'operator', label: 'Operator' },
+  { value: 'labourer', label: 'Labourer' },
+  { value: 'other', label: 'Other' },
+];
+const crewRoleLabel = (role: string) => CREW_ROLES.find((r) => r.value === role)?.label ?? role;
+export const memberRoleWords = (member: Pick<CrewMember, 'role' | 'role_label'>) =>
+  member.role_label ? `${crewRoleLabel(member.role)} (${member.role_label})` : crewRoleLabel(member.role);
+
 export const RATE_NOTE =
   'The full cost of an hour: wage, CPP, EI, WorkSafeBC and vacation pay. Only you see this.';
 export const CONSENT_LABEL = 'This person agreed to get work texts on this phone';
 export const NEW_NUMBER_NOTE =
   'A new number clears the agreement to get work texts. After you save, tick it again only if this person agreed to get work texts on the new number.';
+export const FOREMAN_CONTACT = 'Needed for a foreman.';
+export const NEW_CREW = 'New crew…';
+export const NO_COST_YET = 'No cost yet';
+export const FIRST_COST_HINT = 'The first cost counts from one year back, so a past day is never without it.';
+export const LAST_DAY_LABEL = 'Last day in this crew';
+export const LAST_DAY_TOO_LATE = 'The last day cannot be after today.';
+export const ADDED_BY_MISTAKE = 'Added by mistake? Choose yesterday.';
 
 export const personAnchor = (personId: string) => `person-${personId}`;
 
 // Text 53, AM-482 B 8: true on the day it goes out (no hours are recorded
 // yet; the rates stay, without the name).
 export const REMOVE_KEEPS = 'Their past hourly costs stay in your records, without their name.';
-export const NO_RATE_YET = 'No rate yet';
+
+export const costWords = (rate: string) => `${money(rate)} an hour`;
+const twoDecimals = (typed: string) => {
+  const m = /^\s*(\d+)(?:\.(\d{1,2}))?\s*$/.exec(typed);
+  return m ? `${Number(m[1])}.${(m[2] ?? '').padEnd(2, '0')}` : typed.trim();
+};
+// The name as the server keeps it, near enough to know our own new row.
+const sameName = (a: string, b: string) => a.normalize('NFC').replace(/\s+/g, ' ').trim() === b.normalize('NFC').replace(/\s+/g, ' ').trim();
+const join = (parts: string[]) =>
+  parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// ── The cost in a row ────────────────────────────────────────────────────────
+export const CostLine: FC<{ cost: RowCost; nameId: string; onRetry: () => void }> = ({ cost, nameId, onRetry }) => {
+  const tryId = useId();
+  const wordsId = useId();
+  if (cost.state === 'loading') return <span className="text-sm text-gray-500">Loading the cost…</span>;
+  if (cost.state === 'error') {
+    return (
+      <span className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+        <span>{COST_FAILED}</span>
+        <Hidden id={wordsId}>the cost of</Hidden>
+        {/* D-6: the visible words lead the name. */}
+        <button id={tryId} type="button" className={button2Cls} aria-labelledby={`${tryId} ${wordsId} ${nameId}`} onClick={onRetry}>
+          Try again
+        </button>
+      </span>
+    );
+  }
+  if (cost.rate === null) {
+    return <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">{NO_COST_YET}</span>;
+  }
+  return <span className="text-sm tabular-nums text-gray-900">{costWords(cost.rate)}</span>;
+};
+
+// ── The box ──────────────────────────────────────────────────────────────────
+type Step = 'crew' | 'person' | 'cost' | 'end' | 'place' | 'role';
+interface Progress {
+  crewId: string | null;
+  crewName: string;
+  saved: Person | null;
+  done: Set<Step>;
+  unknown: Set<Step>;
+  knownPeople: Set<string> | null;
+  knownCrews: Set<string> | null;
+  sentCost: { rate: string; from: string | null } | null;
+  costAnswer: { rate: string; effective_from: string } | null;
+}
+const freshProgress = (): Progress => ({
+  crewId: null,
+  crewName: '',
+  saved: null,
+  done: new Set(),
+  unknown: new Set(),
+  knownPeople: null,
+  knownCrews: null,
+  sentCost: null,
+  costAnswer: null,
+});
 
 const PERSON_FIELDS = ['full_name', 'phone', 'email', 'text_consent', 'office_roles'];
+const BOX_FIELD: Record<string, string> = {
+  full_name: 'name',
+  phone: 'phone',
+  email: 'email',
+  text_consent: 'consent',
+  office_roles: 'officeRoles',
+  rate: 'cost',
+  role: 'role',
+  role_label: 'roleLabel',
+};
+const MORE_FIELDS = ['officeRoles', 'roleLabel', 'costFrom'];
 
-// ── The person form (add and change) ─────────────────────────────────────────
-// R-5 (AM-482 B 3): after a save the form stands as the server answered (the
-// stored, cleaned values; the phone in the shown form of AM-475 2) and is
-// compared with that answer, so a second Save has nothing to send. A phone
-// is compared by its number (phoneKey), never as text.
-const PersonForm: FC<{
+type Res = { status?: number; data?: any } | null | undefined;
+
+// Walks a list (at most 5 pages of 200) for a row not known before.
+const findNew = async <T extends { id: string },>(url: string, known: Set<string>, match: (row: T) => boolean): Promise<T | null | 'failed'> => {
+  for (let page = 1; page <= 5; page += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const res: Res = await api.get(url, { params: { page, page_size: 200 } });
+    if (res?.status !== 200) return 'failed';
+    const rows: T[] = Array.isArray(res.data?.results) ? res.data.results : [];
+    const found = rows.find((row) => !known.has(row.id) && match(row));
+    if (found) return found;
+    if (!res.data?.next || rows.length === 0) return null;
+  }
+  return null;
+};
+
+export const PersonBox: FC<{
+  mode: 'add' | 'edit';
   person: Person | null;
+  place: { crew: Crew; member: CrewMember } | null;
+  cost: RowCost | null;
+  crews: Crew[];
+  people: Person[];
+  today: string;
   nameId?: string;
-  initialSaved?: string | null;
-  onSaved: (person: Person) => void;
+  focusCost?: boolean;
+  // person is null only when a step before the person was saved (a new crew).
+  onSaved: (outcome: { person: Person | null; cost: { rate: string; effective_from: string } | null; complete: boolean }) => void;
   onCancel?: () => void;
-}> = ({ person, nameId, initialSaved = null, onSaved, onCancel }) => {
-  const [base, setBase] = useState<Person | null>(person);
+}> = ({ mode, person, place, cost, crews, people, today, nameId, focusCost = false, onSaved, onCancel }) => {
+  const { activeOrgId } = useOrgContext();
+  const knownRate = cost?.state === 'known' ? cost.rate : null;
   const [name, setName] = useState(person?.full_name ?? '');
+  const [rate, setRate] = useState(knownRate ?? '');
+  const [crewChoice, setCrewChoice] = useState(place?.crew.id ?? '');
+  const [newCrewName, setNewCrewName] = useState('');
+  const [role, setRole] = useState<CrewRole>(place?.member.role ?? 'labourer');
+  const [roleLabel, setRoleLabel] = useState(place?.member.role_label ?? '');
   const [phone, setPhone] = useState(showPhone(person?.phone ?? ''));
   const [email, setEmail] = useState(person?.email ?? '');
-  const [roles, setRoles] = useState<OfficeRole[]>(person?.office_roles ?? []);
   const [consent, setConsent] = useState(person?.text_consent ?? false);
+  const [roles, setRoles] = useState<OfficeRole[]>(person?.office_roles ?? []);
+  const [costFrom, setCostFrom] = useState(oneYearBefore(today));
+  const [costWhen, setCostWhen] = useState<'today' | 'date'>('today');
+  const [costDate, setCostDate] = useState(today);
+  const [lastDay, setLastDay] = useState(today);
+  const [more, setMore] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(initialSaved);
+  const [line, setLine] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
+  const [keptCrew, setKeptCrew] = useState<{ id: string; name: string } | null>(null);
+  const progress = useRef<Progress>(freshProgress());
+  const alive = useRef(true);
+  const orgRef = useRef(activeOrgId);
+  orgRef.current = activeOrgId;
   const { busy, run } = useOneWrite();
   const formRef = useFocusFirstError(fields);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const costRef = useRef<HTMLInputElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
   const wordsId = useId();
+  const moreId = useId();
 
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (focusCost) costRef.current?.focus();
+    else if (mode === 'edit') nameRef.current?.focus();
+  }, [focusCost, mode]);
+  // A refusal under "More" opens it, so its field (and the focus) is there.
+  useEffect(() => {
+    if (Object.keys(fields).some((f) => MORE_FIELDS.includes(f))) setMore(true);
+  }, [fields]);
+  useEffect(() => {
+    if (banner && Object.keys(fields).length === 0) bannerRef.current?.focus();
+  }, [banner, fields]);
+
+  const base = progress.current.saved ?? person;
   const newNumber = base !== null && phoneKey(phone) !== phoneKey(base.phone);
-  // A new number clears the tick until the change is saved.
   const consentShown = newNumber ? false : consent;
   const consentLocked = !phone.trim() || newNumber;
+  const crewOptions = [...crews.filter((c) => c.active)];
+  for (const extra of [keptCrew, progress.current.crewId ? { id: progress.current.crewId, name: progress.current.crewName } : null]) {
+    if (extra && !crewOptions.some((c) => c.id === extra.id)) crewOptions.push({ id: extra.id, display_name: extra.name } as Crew);
+  }
+  // Read when used: a new crew's id is known only once its step is saved.
+  const targetCrew = () => (crewChoice === 'new' ? progress.current.crewId : crewChoice || null);
+  const crewLabel = (id: string | null) =>
+    crewChoice === 'new' && (!id || id === progress.current.crewId)
+      ? newCrewName.trim() || 'the new crew'
+      : crewOptions.find((c) => c.id === id)?.display_name ?? 'the crew';
+  const costChanged = rate.trim() !== '' && (knownRate === null || twoDecimals(rate) !== twoDecimals(knownRate));
+  const leaving = mode === 'edit' && place !== null && crewChoice === '';
+  const moving = mode === 'edit' && place !== null && crewChoice !== '' && crewChoice !== place.crew.id;
 
-  const payload = (): PersonPayload => {
-    if (person === null) {
+  const personBody = (): PersonPayload => {
+    if (base === null) {
       const body: PersonPayload = { full_name: name.trim() };
       if (phone.trim()) body.phone = phone.trim();
       if (email.trim()) body.email = email.trim();
@@ -94,130 +281,518 @@ const PersonForm: FC<{
       if (consentShown && phone.trim()) body.text_consent = true;
       return body;
     }
-    const was = base ?? person;
     const body: PersonPayload = {};
-    if (name.trim() !== was.full_name) body.full_name = name.trim();
+    if (name.trim() !== base.full_name) body.full_name = name.trim();
     if (newNumber) body.phone = phone.trim();
-    if (email.trim() !== was.email) body.email = email.trim();
+    if (email.trim() !== base.email) body.email = email.trim();
     const sortedRoles = [...roles].sort();
-    if (sortedRoles.join() !== [...was.office_roles].sort().join()) body.office_roles = sortedRoles;
-    if (consentShown !== was.text_consent) body.text_consent = consentShown;
+    if (sortedRoles.join() !== [...base.office_roles].sort().join()) body.office_roles = sortedRoles;
+    if (consentShown !== base.text_consent) body.text_consent = consentShown;
     return body;
+  };
+
+  // What one press sends, in order (what is saved already is left out).
+  const plan = (): Step[] => {
+    const p = progress.current;
+    const steps: Step[] = [];
+    if (crewChoice === 'new') steps.push('crew');
+    if (mode === 'add' ? !p.saved || Object.keys(personBody()).length > 0 : Object.keys(personBody()).length > 0) steps.push('person');
+    if (mode === 'add' ? rate.trim() !== '' : costChanged) steps.push('cost');
+    if (mode === 'add') {
+      if (crewChoice) steps.push('place');
+    } else if (place) {
+      if (leaving || moving) steps.push('end');
+      if (moving) steps.push('place');
+      if (!leaving && !moving && (role !== place.member.role || roleLabel.trim() !== place.member.role_label)) steps.push('role');
+    } else if (crewChoice) {
+      steps.push('place');
+    }
+    return steps.filter((s) => !p.done.has(s) || (s === 'person' && Object.keys(personBody()).length > 0 && p.saved !== null && mode === 'add'));
+  };
+  const pending = plan();
+
+  const pieceOf = (step: Step, who: string): string => {
+    switch (step) {
+      case 'crew':
+        return newCrewName.trim() ? `the crew ${newCrewName.trim()}` : 'the new crew';
+      case 'person':
+        return mode === 'add' ? who : `${who}'s details`;
+      case 'cost':
+        return 'the cost';
+      case 'end':
+        return `the end of the place in ${place?.crew.display_name ?? 'the crew'}`;
+      case 'place':
+        return `the place in ${crewLabel(targetCrew())}`;
+      default:
+        return 'the role in the crew';
+    }
+  };
+  const savedLine = (steps: Step[], who: string): string | null => {
+    const p = progress.current;
+    const saved = steps.filter((s) => p.done.has(s)).map((s) => pieceOf(s, who));
+    // A step whose answer never came back may be saved: never "not saved".
+    const maybe = steps.filter((s) => !p.done.has(s) && p.unknown.has(s)).map((s) => pieceOf(s, who));
+    const missing = steps.filter((s) => !p.done.has(s) && !p.unknown.has(s)).map((s) => pieceOf(s, who));
+    if (saved.length === 0 && maybe.length === 0) return null;
+    return [
+      saved.length ? `${capital(join(saved))} ${saved.length > 1 ? 'are' : 'is'} saved.` : '',
+      maybe.length ? `${capital(join(maybe))} may be saved.` : '',
+      missing.length ? `${capital(join(missing))} ${missing.length > 1 ? 'are' : 'is'} not saved yet.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+
+  const refused = (res: Res, fallback: string, known: string[], dateField?: string) => {
+    const refusal = readSetupRefusal(res, fallback, known);
+    const boxFields: Record<string, string> = {};
+    const words: string[] = refusal.banner ? [refusal.banner] : [];
+    for (const [key, message] of Object.entries(refusal.fields)) {
+      if (key === 'name') boxFields.newCrewName = message;
+      else if (key === 'effective_from' && dateField) boxFields[dateField] = message;
+      else if (key === 'active_to' && leaving) boxFields.lastDay = message;
+      else if (BOX_FIELD[key]) boxFields[BOX_FIELD[key]] = message;
+      else words.push(message);
+    }
+    setFields(boxFields);
+    setBanner(words.length ? words.join(' ') : null);
+  };
+
+  // A step sent whose answer never came: was it saved? Read, then decide.
+  const check = async (step: Step): Promise<boolean | 'failed'> => {
+    const p = progress.current;
+    if (step === 'crew') {
+      const found = await findNew<Crew>(CREWS_URL, p.knownCrews ?? new Set(), (c) => sameName(c.name, newCrewName));
+      if (found === 'failed') return 'failed';
+      if (found) {
+        p.crewId = found.id;
+        p.crewName = found.display_name;
+        // The box names the saved crew: it is no longer a new one.
+        setCrewChoice(found.id);
+      }
+      return !!found;
+    }
+    if (step === 'person' && mode === 'add' && !p.saved) {
+      const found = await findNew<Person>(PERSONS_URL, p.knownPeople ?? new Set(), (x) => sameName(x.full_name, name));
+      if (found === 'failed') return 'failed';
+      if (found) p.saved = found;
+      return !!found;
+    }
+    const pid = p.saved?.id ?? person?.id;
+    if (step === 'cost' && pid && p.sentCost) {
+      const res: Res = await api.get(personRatesUrl(pid));
+      if (res?.status !== 200) return 'failed';
+      const rows: { rate: string; effective_from: string }[] = Array.isArray(res.data?.history) ? res.data.history : [];
+      const hit = rows.find((r) => r.rate === p.sentCost!.rate && (p.sentCost!.from === null || r.effective_from === p.sentCost!.from));
+      if (hit) p.costAnswer = { rate: hit.rate, effective_from: hit.effective_from };
+      return !!hit;
+    }
+    if ((step === 'place' || step === 'end' || step === 'role') && pid) {
+      const crewId = step === 'place' ? targetCrew() : place?.crew.id;
+      if (!crewId) return false;
+      const res: Res = await api.get(crewUrl(crewId));
+      if (res?.status !== 200) return 'failed';
+      const members: CrewMember[] = Array.isArray(res.data?.members) ? res.data.members : [];
+      const mine = members.find((m) => m.person_id === pid);
+      if (step === 'place') return !!mine;
+      if (step === 'end') return !mine;
+      return !!mine && mine.role === role;
+    }
+    return false;
+  };
+
+  const resetForNext = (crewKept: { id: string; name: string } | null) => {
+    setName('');
+    setRate('');
+    setPhone('');
+    setEmail('');
+    setConsent(false);
+    setRoles([]);
+    setRoleLabel('');
+    setCostFrom(oneYearBefore(today));
+    setNewCrewName('');
+    // The crew is kept (a new one is chosen now); a role is never kept (R-10).
+    setRole('labourer');
+    if (crewKept) {
+      setKeptCrew(crewKept);
+      setCrewChoice(crewKept.id);
+    }
+    setMore(false);
+    progress.current = freshProgress();
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const body = payload();
-    if (!name.trim() || Object.keys(body).length === 0) return;
-    setFields({});
-    setBanner(null);
-    setSaved(null);
-    const res = await run(() => (person ? updatePerson(person.id, body) : createPerson(body)));
-    if (res === 'busy') return;
-    if (res?.status === (person ? 200 : 201)) {
-      const answer = res.data as Person;
-      if (person === null) {
-        setName('');
-        setPhone('');
-        setEmail('');
-        setRoles([]);
-        setConsent(false);
-        setSaved('The person is added.');
-      } else {
-        setBase(answer);
-        setName(answer.full_name);
-        setPhone(showPhone(answer.phone));
-        setEmail(answer.email);
-        setRoles(answer.office_roles);
-        setConsent(answer.text_consent === true);
-        setSaved('Saved.');
-      }
-      onSaved(answer);
+    if (busy || !name.trim()) return;
+    if (leaving && lastDay > today) {
+      setFields({ lastDay: LAST_DAY_TOO_LATE });
       return;
     }
-    const refusal = readSetupRefusal(res, 'Could not save this person.', PERSON_FIELDS);
-    setFields(refusal.fields);
-    setBanner(refusal.banner);
+    const steps = plan();
+    if (steps.length === 0) return;
+    const p = progress.current;
+    if (!p.knownPeople) p.knownPeople = new Set(people.map((x) => x.id));
+    if (!p.knownCrews) p.knownCrews = new Set(crews.map((x) => x.id));
+    const org = orgRef.current;
+    const here = () => alive.current && orgRef.current === org;
+    setFields({});
+    setBanner(null);
+    setLine(null);
+    setAdded(null);
+    const who = name.trim();
+    const all = [...steps, ...[...p.done].filter((s) => !steps.includes(s))];
+
+    const outcome = await run(async () => {
+      for (const step of steps) {
+        if (!here()) return 'gone';
+        if (p.unknown.has(step)) {
+          // eslint-disable-next-line no-await-in-loop
+          const was = await check(step);
+          if (!here()) return 'gone';
+          if (was === 'failed') {
+            setBanner('Could not check what was saved. Try again.');
+            return 'stopped';
+          }
+          p.unknown.delete(step);
+          if (was && step !== 'person') {
+            p.done.add(step);
+            continue;
+          }
+          if (was && step === 'person' && mode === 'add') {
+            p.done.add(step);
+            continue;
+          }
+        }
+        let res: Res;
+        const personId = p.saved?.id ?? person?.id ?? '';
+        if (step === 'crew') {
+          // eslint-disable-next-line no-await-in-loop
+          res = await createCrew(newCrewName.trim() ? { name: newCrewName.trim() } : {});
+        } else if (step === 'person') {
+          const body = personBody();
+          // eslint-disable-next-line no-await-in-loop
+          res = await (base === null ? createPerson(body) : updatePerson(base.id, body));
+        } else if (step === 'cost') {
+          const body: { rate: string; effective_from?: string } = { rate: rate.trim() };
+          const firstCost = mode === 'add' || knownRate === null;
+          if (firstCost) body.effective_from = mode === 'add' ? costFrom : oneYearBefore(today);
+          else if (costWhen === 'date') body.effective_from = costDate;
+          p.sentCost = { rate: twoDecimals(rate), from: body.effective_from ?? null };
+          // eslint-disable-next-line no-await-in-loop
+          res = await addPersonRate(personId, body);
+        } else if (step === 'end') {
+          // R-2: active_to is the first day out. Moving: out from today.
+          const activeTo = leaving ? addDays(lastDay, 1) : today;
+          // eslint-disable-next-line no-await-in-loop
+          res = await updateCrewMember(place!.crew.id, place!.member.id, { active_to: activeTo });
+        } else if (step === 'role') {
+          const body: { role?: CrewRole; role_label?: string } = {};
+          if (role !== place!.member.role) body.role = role;
+          if (roleLabel.trim() !== place!.member.role_label) body.role_label = roleLabel.trim();
+          // eslint-disable-next-line no-await-in-loop
+          res = await updateCrewMember(place!.crew.id, place!.member.id, body);
+        } else {
+          const body: { person_id: string; role: CrewRole; role_label?: string } = { person_id: personId, role };
+          if (roleLabel.trim()) body.role_label = roleLabel.trim();
+          // eslint-disable-next-line no-await-in-loop
+          res = await addCrewMember(targetCrew()!, body);
+        }
+        if (!here() || res === null) return 'gone';
+        const ok = step === 'person' && base !== null ? 200 : step === 'end' || step === 'role' ? 200 : 201;
+        if (res === undefined) p.unknown.add(step);
+        if (res?.status !== ok) {
+          const dateField = mode === 'add' ? 'costFrom' : 'costDate';
+          const fallback = {
+            crew: 'Could not add the crew.',
+            person: 'Could not save this person.',
+            cost: 'Could not save the cost.',
+            end: 'Could not take this person out of the crew.',
+            place: 'Could not add this person to the crew.',
+            role: 'Could not change the role.',
+          }[step];
+          const known = {
+            crew: ['name'],
+            person: PERSON_FIELDS,
+            cost: ['rate', 'effective_from'],
+            end: ['active_to'],
+            place: ['person_id', 'role', 'role_label'],
+            role: ['role', 'role_label'],
+          }[step];
+          refused(res, res === undefined ? NO_ANSWER : fallback, known, dateField);
+          return 'stopped';
+        }
+        p.done.add(step);
+        if (step === 'crew') {
+          p.crewId = res.data?.id ?? null;
+          p.crewName = res.data?.display_name ?? newCrewName.trim();
+          // The box names the saved crew: it is no longer a new one.
+          if (p.crewId) setCrewChoice(p.crewId);
+        }
+        if (step === 'person') p.saved = res.data as Person;
+        if (step === 'cost') p.costAnswer = { rate: res.data?.rate, effective_from: res.data?.effective_from };
+      }
+      return 'done';
+    });
+
+    if (outcome === 'gone' || outcome === 'busy' || !alive.current) return;
+    const savedPerson = p.saved ?? person;
+    const anySaved = all.some((s) => p.done.has(s));
+    if (outcome === 'done') {
+      const kept = targetCrew();
+      const crewKept = kept ? { id: kept, name: crewLabel(kept) } : null;
+      const answer = savedPerson as Person;
+      onSaved({ person: answer, cost: p.costAnswer, complete: true });
+      if (mode === 'add') {
+        resetForNext(crewKept);
+        setAdded(`${who} is added.`);
+        nameRef.current?.focus();
+      }
+      return;
+    }
+    setLine(savedLine(all, who));
+    if (anySaved) onSaved({ person: savedPerson ?? null, cost: p.costAnswer, complete: false });
   };
 
-  const toggleRole = (role: OfficeRole, on: boolean) =>
-    setRoles((current) => (on ? [...current.filter((r) => r !== role), role] : current.filter((r) => r !== role)));
+  const toggleRole = (r: OfficeRole, on: boolean) =>
+    setRoles((current) => (on ? [...current.filter((x) => x !== r), r] : current.filter((x) => x !== r)));
+  const ro = busy;
+  const nothingToSend = !name.trim() || pending.length === 0;
 
   return (
     <form
       ref={formRef}
       onSubmit={submit}
-      {...(person && nameId ? { 'aria-labelledby': `${wordsId} ${nameId}` } : { 'aria-label': 'Add a person' })}
-      className="grid gap-3 sm:grid-cols-2"
+      {...(mode === 'edit' && nameId ? { 'aria-labelledby': `${wordsId} ${nameId}` } : { 'aria-label': 'Add a person' })}
+      className="grid gap-3 rounded-lg border-2 border-[var(--color-primary)] bg-white p-4 sm:grid-cols-2"
     >
-      {person && <Hidden id={wordsId}>Details of</Hidden>}
-      <Field label="Name" error={fields.full_name}>
+      {mode === 'edit' && <Hidden id={wordsId}>Edit</Hidden>}
+      {mode === 'add' && <h3 className="text-sm font-semibold text-gray-900 sm:col-span-2">Add a person</h3>}
+      <Field label="Name" error={fields.name}>
         {(p) => (
-          <input {...p} type="text" autoComplete="off" className={fieldCls} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+          <input {...p} ref={nameRef} type="text" autoComplete="off" className={fieldCls} value={name} readOnly={ro} onChange={(e) => setName(e.target.value)} />
         )}
       </Field>
-      <Field label="Phone" error={fields.phone}>
+      <Field label="Cost per hour" error={fields.cost} hint={RATE_NOTE}>
         {(p) => (
-          <input {...p} type="tel" autoComplete="off" className={fieldCls} value={phone} disabled={busy} onChange={(e) => setPhone(e.target.value)} />
+          <input
+            {...p}
+            ref={costRef}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            className={`${fieldCls} text-right tabular-nums`}
+            value={rate}
+            readOnly={ro}
+            onChange={(e) => setRate(e.target.value)}
+          />
         )}
       </Field>
-      <Field label="E-mail" error={fields.email}>
-        {(p) => (
-          <input {...p} type="email" autoComplete="off" className={fieldCls} value={email} disabled={busy} onChange={(e) => setEmail(e.target.value)} />
-        )}
-      </Field>
-      <fieldset className="min-w-0">
-        <legend className="text-sm font-medium text-gray-700">Office roles</legend>
-        <div className="mt-1 flex flex-wrap gap-x-4">
-          {OFFICE_ROLES.map((role) => (
-            <label key={role.value} className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
-              <input
-                type="checkbox"
-                className="h-5 w-5 rounded border-gray-300"
-                checked={roles.includes(role.value)}
-                disabled={busy}
-                onChange={(e) => toggleRole(role.value, e.target.checked)}
-              />
-              {role.label}
+      {mode === 'edit' && knownRate !== null && costChanged && (
+        <fieldset className="sm:col-span-2">
+          <legend className="text-sm font-medium text-gray-700">The new cost counts from</legend>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4">
+            <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
+              <input type="radio" name={`${moreId}-when`} checked={costWhen === 'today'} onChange={() => !ro && setCostWhen('today')} />
+              From today
             </label>
-          ))}
-        </div>
-        {fields.office_roles && <p className="mt-1 text-xs text-red-600">{fields.office_roles}</p>}
-      </fieldset>
+            <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
+              <input type="radio" name={`${moreId}-when`} checked={costWhen === 'date'} onChange={() => !ro && setCostWhen('date')} />
+              Another date
+            </label>
+            {costWhen === 'date' && (
+              <Field label="Date" error={fields.costDate}>
+                {(p) => <input {...p} type="date" className={fieldCls} value={costDate} readOnly={ro} onChange={(e) => setCostDate(e.target.value)} />}
+              </Field>
+            )}
+          </div>
+        </fieldset>
+      )}
+      <Field label="Crew" error={fields.crew}>
+        {(p) => (
+          <select {...p} className={fieldCls} value={crewChoice} onChange={(e) => !ro && setCrewChoice(e.target.value)}>
+            <option value="">No crew</option>
+            {crewOptions.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.display_name}
+              </option>
+            ))}
+            <option value="new">{NEW_CREW}</option>
+          </select>
+        )}
+      </Field>
+      {crewChoice !== '' ? (
+        <Field label="Role in the crew" error={fields.role}>
+          {(p) => (
+            <select {...p} className={fieldCls} value={role} onChange={(e) => !ro && setRole(e.target.value as CrewRole)}>
+              {CREW_ROLES.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      ) : (
+        <div className="hidden sm:block" />
+      )}
+      {crewChoice === 'new' && !progress.current.crewId && (
+        <Field label="Name of the new crew" error={fields.newCrewName} hint="Leave it empty to use the foreman's name.">
+          {(p) => <input {...p} type="text" className={fieldCls} value={newCrewName} readOnly={ro} onChange={(e) => setNewCrewName(e.target.value)} />}
+        </Field>
+      )}
+      {leaving && place && (
+        <Field label={LAST_DAY_LABEL} error={fields.lastDay} hint={place.member.active_from === today ? ADDED_BY_MISTAKE : undefined}>
+          {(p) => (
+            <input
+              {...p}
+              type="date"
+              className={fieldCls}
+              value={lastDay}
+              min={addDays(place.member.active_from, -1)}
+              max={today}
+              readOnly={ro}
+              onChange={(e) => setLastDay(e.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      <Field label="Phone" error={fields.phone} hint={FOREMAN_CONTACT}>
+        {(p) => <input {...p} type="tel" autoComplete="off" className={fieldCls} value={phone} readOnly={ro} onChange={(e) => setPhone(e.target.value)} />}
+      </Field>
+      <Field label="E-mail" error={fields.email} hint={FOREMAN_CONTACT}>
+        {(p) => <input {...p} type="email" autoComplete="off" className={fieldCls} value={email} readOnly={ro} onChange={(e) => setEmail(e.target.value)} />}
+      </Field>
       <div className="sm:col-span-2">
         <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
           <input
             type="checkbox"
             className="h-5 w-5 rounded border-gray-300"
             checked={consentShown}
-            disabled={busy || consentLocked}
-            onChange={(e) => setConsent(e.target.checked)}
+            disabled={consentLocked}
+            aria-invalid={fields.consent ? true : undefined}
+            onChange={(e) => !ro && setConsent(e.target.checked)}
           />
           {CONSENT_LABEL}
         </label>
         {!phone.trim() && <p className="text-xs text-gray-600">Add a phone number first.</p>}
         {newNumber && base?.text_consent && <p className="text-xs text-amber-800">{NEW_NUMBER_NOTE}</p>}
-        {fields.text_consent && <p className="mt-1 text-xs text-red-600">{fields.text_consent}</p>}
+        {fields.consent && <p className="mt-1 text-xs text-red-600">{fields.consent}</p>}
       </div>
+
       <div className="sm:col-span-2">
-        <Banner text={banner} className="mb-3" />
+        <button type="button" className={button2Cls} aria-expanded={more} aria-controls={moreId} onClick={() => setMore(!more)}>
+          More
+        </button>
+        {more && (
+          <div id={moreId} className="mt-3 grid gap-3 sm:grid-cols-2">
+            <fieldset className="min-w-0">
+              <legend className="text-sm font-medium text-gray-700">Office roles</legend>
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                {OFFICE_ROLES.map((r) => (
+                  <label key={r.value} className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 rounded border-gray-300"
+                      checked={roles.includes(r.value)}
+                      aria-invalid={fields.officeRoles ? true : undefined}
+                      onChange={(e) => !ro && toggleRole(r.value, e.target.checked)}
+                    />
+                    {r.label}
+                  </label>
+                ))}
+              </div>
+              {fields.officeRoles && <p className="mt-1 text-xs text-red-600">{fields.officeRoles}</p>}
+            </fieldset>
+            {crewChoice !== '' && (
+              <Field label="Your own word for the role" error={fields.roleLabel} hint="For example: Paver operator. You can leave it empty.">
+                {(p) => <input {...p} type="text" className={fieldCls} value={roleLabel} readOnly={ro} onChange={(e) => setRoleLabel(e.target.value)} />}
+              </Field>
+            )}
+            {mode === 'add' && (
+              <Field label="The cost counts from" error={fields.costFrom} hint={FIRST_COST_HINT}>
+                {(p) => <input {...p} type="date" className={fieldCls} value={costFrom} readOnly={ro} onChange={(e) => setCostFrom(e.target.value)} />}
+              </Field>
+            )}
+            {mode === 'edit' && person && <OlderCosts personId={person.id} nameId={nameId!} />}
+            {mode === 'edit' && person && person.active && (
+              <div className="sm:col-span-2">
+                <RemoveDetails person={person} onRemoved={() => onSaved({ person: { ...person, active: false }, cost: null, complete: true })} />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="sm:col-span-2">
+        <div ref={bannerRef} tabIndex={-1}>
+          <Banner text={banner} className="mb-3" />
+        </div>
+        {line && (
+          <p role="status" className="mb-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {line}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" className={buttonCls} disabled={busy || !name.trim() || Object.keys(payload()).length === 0}>
-            {person ? 'Save' : 'Add the person'}
+          {/* R-14: never `disabled` while sending, so the focus stays. */}
+          <button type="submit" className={buttonCls} aria-disabled={busy || nothingToSend}>
+            {mode === 'add' ? 'Add the person' : 'Save'}
           </button>
           {onCancel && (
-            <button type="button" className={button2Cls} disabled={busy} onClick={onCancel}>
-              Close
+            <button type="button" className={button2Cls} onClick={() => !busy && onCancel()}>
+              Cancel
             </button>
           )}
         </div>
-        {saved && (
+        {added && (
           <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            {saved}
+            {added}
           </p>
         )}
       </div>
     </form>
+  );
+};
+
+// ── The older costs (under "More", read when it opens) ───────────────────────
+const OlderCosts: FC<{ personId: string; nameId: string }> = ({ personId }) => {
+  const { rates, error, isLoading, refetch } = useRates(personRatesUrl(personId));
+  return (
+    <div className="sm:col-span-2">
+      {isLoading ? (
+        <p className="text-sm text-gray-500">Loading…</p>
+      ) : error && !rates ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+          {error}
+          <button type="button" className={button2Cls} onClick={refetch}>
+            Try again
+          </button>
+        </p>
+      ) : rates && rates.history.length > 0 ? (
+        <table className="w-full text-sm">
+          <caption className="text-left text-sm font-semibold text-gray-900">All costs, newest first</caption>
+          <thead>
+            <tr className="border-b border-gray-100 text-[11px] uppercase tracking-[0.06em] text-gray-600">
+              <th scope="col" className="py-2 text-left font-semibold">
+                From
+              </th>
+              <th scope="col" className="py-2 text-right font-semibold">
+                Cost per hour
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rates.history.map((row) => (
+              <tr key={row.id} className="border-b border-gray-50 last:border-0">
+                <td className="py-2 text-gray-700">{formatIsoDate(row.effective_from)}</td>
+                <td className="py-2 text-right tabular-nums text-gray-900">{money(row.rate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="text-sm text-gray-600">No cost saved yet.</p>
+      )}
+    </div>
   );
 };
 
@@ -271,167 +846,157 @@ const RemoveDetails: FC<{ person: Person; onRemoved: () => void }> = ({ person, 
   );
 };
 
-// ── The list ─────────────────────────────────────────────────────────────────
+// ── A row ────────────────────────────────────────────────────────────────────
 const PersonRow: FC<{
   person: Person;
-  crewName: string | null;
-  noRate: boolean;
-  open: boolean;
-  reveal: boolean;
-  onToggle: () => void;
-  onChanged: () => void;
-  onRateSaved: () => void;
-  onRevealed: () => void;
-}> = ({ person, crewName, noRate, open, reveal, onToggle, onChanged, onRateSaved, onRevealed }) => {
+  place: { crew: Crew; member: CrewMember } | null;
+  cost: RowCost;
+  editing: boolean;
+  focusCost: boolean;
+  saved: string | null;
+  onRetry: () => void;
+  onEdit: () => void;
+  renderBox: (nameId: string) => ReactNode;
+}> = ({ person, place, cost, editing, saved, onRetry, onEdit, renderBox }) => {
   const nameId = useId();
-  const toggleId = useId();
+  const editId = useId();
   return (
-    <li id={personAnchor(person.id)} className="scroll-mt-4 rounded-lg border border-gray-100 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <li id={personAnchor(person.id)} className="scroll-mt-4 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 break-words font-medium text-gray-900">
             <span id={nameId}>{person.full_name}</span>
             {!person.active && <StatusBadge>Archived</StatusBadge>}
           </p>
-          <p className="mt-0.5 break-words text-sm text-gray-600">
-            {[person.office_roles.map(officeRoleLabel).join(', '), crewName ? `Crew: ${crewName}` : null]
-              .filter(Boolean)
-              .join(' · ') || 'No office role, in no crew'}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
+            <span>{place ? `${memberRoleWords(place.member)}, ${place.crew.display_name}` : 'No crew'}</span>
+            <CostLine cost={cost} nameId={nameId} onRetry={onRetry} />
           </p>
-          {noRate && <p className="mt-0.5 text-sm text-amber-800">{NO_RATE_YET}</p>}
-          {/* AM-475 (3): at 375 px the phone and the e-mail stand on lines of their own. */}
-          {(person.phone || person.email) && (
-            <p className="mt-0.5 text-sm text-gray-600">
-              {person.phone && <span className="block sm:inline">{showPhone(person.phone)}</span>}
-              {person.phone && person.email && <span className="hidden sm:inline">{' · '}</span>}
-              {person.email && <span className="block break-words sm:inline">{person.email}</span>}
-            </p>
-          )}
+          {!person.active && <p className="mt-0.5 text-sm text-gray-600">This person's details were removed.</p>}
         </div>
-        <button
-          id={toggleId}
-          type="button"
-          className={button2Cls}
-          aria-expanded={open}
-          aria-labelledby={`${toggleId} ${nameId}`}
-          onClick={onToggle}
-        >
-          {open ? 'Close' : 'Open'}
-        </button>
+        {person.active && !editing && (
+          <button id={editId} type="button" className={button2Cls} aria-expanded={false} aria-labelledby={`${editId} ${nameId}`} onClick={onEdit} data-edit={person.id}>
+            Edit
+          </button>
+        )}
       </div>
-      {open && (
-        <div className="mt-4 space-y-6 border-t border-gray-100 pt-4">
-          {person.active ? (
-            <PersonForm
-              key={person.id}
-              person={person}
-              nameId={nameId}
-              initialSaved={reveal ? 'The person is added.' : null}
-              onSaved={onChanged}
-            />
-          ) : (
-            <p className="text-sm text-gray-600">This person's details were removed.</p>
-          )}
-          <RatesBlock
-            url={personRatesUrl(person.id)}
-            subjectId={nameId}
-            addRate={(body) => addPersonRate(person.id, body)}
-            note={RATE_NOTE}
-            onSaved={onRateSaved}
-            reveal={reveal}
-            onRevealed={onRevealed}
-          />
-          {person.active && <RemoveDetails person={person} onRemoved={onChanged} />}
-        </div>
+      {saved && !editing && (
+        <p role="status" className="mt-2 text-sm text-emerald-700">
+          {saved}
+        </p>
       )}
+      {editing && <div className="mt-3">{renderBox(nameId)}</div>}
     </li>
   );
 };
 
-// R-3 (AM-482 B 3): a removal, a rename and a new rate change what the crew
-// cards show (the name, the crew's cost), so `onChanged` reads people and
-// crews again and `onRateSaved` reads the crews again, once each.
+// ── The section ──────────────────────────────────────────────────────────────
 export const PeopleSection: FC<{
   people: ListState<Person>;
-  crewOf: Map<string, string>;
-  noRate: Set<string>;
-  openId: string | null;
-  setOpenId: (personId: string | null) => void;
+  crews: ListState<Crew>;
+  costs: RowCosts;
+  placeOf: Map<string, { crew: Crew; member: CrewMember }>;
+  today: string;
+  editId: string | null;
+  focusCost: boolean;
+  setEdit: (personId: string | null, focusCost?: boolean) => void;
   onChanged: () => void;
-  onRateSaved: () => void;
-}> = ({ people, crewOf, noRate, openId, setOpenId, onChanged, onRateSaved }) => {
-  const [adding, setAdding] = useState(false);
-  // AM-475 (4): the person just added opens at once with "Cost per hour" in
-  // view (a person without a rate is the commonest dead end).
-  const [revealId, setRevealId] = useState<string | null>(null);
+}> = ({ people, crews, costs, placeOf, today, editId, focusCost, setEdit, onChanged }) => {
+  const [saved, setSaved] = useState<{ id: string; words: string } | null>(null);
+  // The server's answer for a person just saved stands until the list is
+  // read again, so a box opened meanwhile never shows (or resends) the old.
+  const [fresh, setFresh] = useState<{ items: Person[]; map: Record<string, Person> }>({ items: people.items, map: {} });
+  const freshMap = fresh.items === people.items ? fresh.map : {};
+  const keep = (answer: Person) =>
+    setFresh((prev) => ({ items: people.items, map: { ...(prev.items === people.items ? prev.map : {}), [answer.id]: answer } }));
+  const focusRow = (personId: string) => {
+    // R-14: after a save the focus goes to the row (its Edit button).
+    window.setTimeout(() => document.querySelector<HTMLButtonElement>(`[data-edit="${personId}"]`)?.focus(), 0);
+  };
   return (
-    <SetupSection
-      id="people"
-      title="People"
-      intro="Everyone who works for you: crew members and office staff."
-    >
-      <Banner text={people.error} className="mb-3" />
-      {people.isLoading ? (
+    <SetupSection id="people" title="People" intro="Everyone who works for you: crew members and office staff.">
+      {people.error ? (
+        <div className="mb-3">
+          <Banner text={people.error} className="" />
+          {/* D-4: no "Nobody yet", no count, and a way to read again. */}
+          <TryAgainList words="the list of people" onRetry={people.refetch} />
+        </div>
+      ) : people.isLoading ? (
         <p className="text-sm text-gray-500">Loading…</p>
       ) : people.items.length === 0 ? (
         <p className="text-sm text-gray-600">Nobody yet. Add the first person below.</p>
       ) : (
-        <ul aria-label="People" className="space-y-3">
-          {people.items.map((person) => (
+        <ul aria-label="People" className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
+          {people.items.map((listed) => freshMap[listed.id] ?? listed).map((person) => (
             <PersonRow
               key={person.id}
               person={person}
-              crewName={crewOf.get(person.id) ?? null}
-              noRate={noRate.has(person.id)}
-              open={openId === person.id}
-              reveal={revealId === person.id}
-              onToggle={() => setOpenId(openId === person.id ? null : person.id)}
-              onChanged={onChanged}
-              onRateSaved={onRateSaved}
-              onRevealed={() => setRevealId(null)}
+              place={placeOf.get(person.id) ?? null}
+              cost={costs.costOf(person.id)}
+              editing={editId === person.id}
+              focusCost={focusCost}
+              saved={saved?.id === person.id ? saved.words : null}
+              onRetry={() => costs.retry(person.id)}
+              onEdit={() => {
+                setSaved(null);
+                setEdit(person.id);
+              }}
+              renderBox={(nameId) => (
+                <PersonBox
+                  key={`${person.id}-${costs.costOf(person.id).state}`}
+                  mode="edit"
+                  person={person}
+                  place={placeOf.get(person.id) ?? null}
+                  cost={costs.costOf(person.id)}
+                  crews={crews.items}
+                  people={people.items}
+                  today={today}
+                  nameId={nameId}
+                  focusCost={focusCost}
+                  onSaved={({ person: answer, cost, complete }) => {
+                    if (answer) keep(answer);
+                    if (cost) {
+                      if (cost.effective_from <= today && (costs.costOf(person.id).state !== 'known' || cost.effective_from === today)) costs.setKnown(person.id, cost.rate);
+                      else costs.reread(person.id);
+                    }
+                    onChanged();
+                    if (complete) {
+                      setEdit(null);
+                      setSaved({ id: person.id, words: answer?.active === false ? "The person's details are removed." : `${answer?.full_name ?? person.full_name} is saved.` });
+                      focusRow(person.id);
+                    }
+                  }}
+                  onCancel={() => {
+                    setEdit(null);
+                    focusRow(person.id);
+                  }}
+                />
+              )}
             />
           ))}
         </ul>
       )}
-      {people.count > people.items.length && (
+      {!people.error && people.count > people.items.length && (
         <p className="mt-3 text-sm text-amber-800">
           {`Only the first ${people.items.length.toLocaleString('en-CA')} of ${people.count.toLocaleString('en-CA')} people are listed here.`}
         </p>
       )}
       <div className="mt-4">
-        {adding ? (
-          <div className="rounded-lg border border-gray-100 p-4">
-            <h3 className="mb-3 text-sm font-semibold text-gray-900">Add a person</h3>
-            <PersonForm
-              person={null}
-              onSaved={(added) => {
-                setAdding(false);
-                setOpenId(added.id);
-                setRevealId(added.id);
-                people.refetch();
-              }}
-              onCancel={() => setAdding(false)}
-            />
-          </div>
-        ) : (
-          <button type="button" className={buttonCls} onClick={() => setAdding(true)}>
-            Add a person
-          </button>
-        )}
+        <PersonBox
+          mode="add"
+          person={null}
+          place={null}
+          cost={null}
+          crews={crews.items}
+          people={people.items}
+          today={today}
+          onSaved={({ person, cost }) => {
+            // The screen knows this row's cost from its own write: no read.
+            if (person) costs.setKnown(person.id, cost && cost.effective_from <= today ? cost.rate : null);
+            onChanged();
+          }}
+        />
       </div>
     </SetupSection>
   );
 };
-
-export const PersonLink: FC<{ person: { id: string; name: string }; onOpen: (personId: string) => void }> = ({
-  person,
-  onOpen,
-}) => (
-  <a
-    href={`#${personAnchor(person.id)}`}
-    className={linkCls}
-    onClick={() => onOpen(person.id)}
-  >
-    {person.name}
-  </a>
-);

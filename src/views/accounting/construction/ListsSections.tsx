@@ -21,6 +21,7 @@ import {
   Hidden,
   readSetupRefusal,
   SetupSection,
+  TryAgainList,
   useOneWrite,
 } from './parts';
 
@@ -160,8 +161,13 @@ export const WorkTypesSection: FC<{ workTypes: ListState<WorkType> }> = ({ workT
   const { run } = useOneWrite();
   return (
     <SetupSection id="work-types" title="Work types" intro="The kinds of work you do, such as paving, grading or concrete.">
-      <Banner text={workTypes.error} className="mb-3" />
-      {workTypes.isLoading ? (
+      {/* D-4: a list that failed shows no empty line and offers to read it again. */}
+      {workTypes.error ? (
+        <div className="mb-3">
+          <Banner text={workTypes.error} className="" />
+          <TryAgainList words="the list of work types" onRetry={workTypes.refetch} />
+        </div>
+      ) : workTypes.isLoading ? (
         <p className="text-sm text-gray-500">Loading…</p>
       ) : workTypes.items.length === 0 ? (
         <p className="text-sm text-gray-600">No work type yet.</p>
@@ -278,8 +284,13 @@ export const AreasSection: FC<{ areas: ListState<Area> }> = ({ areas }) => {
   const { run } = useOneWrite();
   return (
     <SetupSection id="areas" title="Areas" intro={AREA_NOTE}>
-      <Banner text={areas.error} className="mb-3" />
-      {areas.isLoading ? (
+      {/* D-4: a list that failed shows no empty line and offers to read it again. */}
+      {areas.error ? (
+        <div className="mb-3">
+          <Banner text={areas.error} className="" />
+          <TryAgainList words="the list of areas" onRetry={areas.refetch} />
+        </div>
+      ) : areas.isLoading ? (
         <p className="text-sm text-gray-500">Loading…</p>
       ) : areas.items.length === 0 ? (
         <p className="text-sm text-gray-600">No area yet.</p>

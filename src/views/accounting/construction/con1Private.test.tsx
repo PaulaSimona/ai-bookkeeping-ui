@@ -91,30 +91,31 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
 
     // The crew's cost (68.37 + 41.20), a machine's rate, a person's rate and contact.
     expect(await screen.findByText('$109.57')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
-    const danaRow = screen.getByRole('button', { name: 'Close Dana Ruiz' }).closest('li') as HTMLElement;
+    // CON-1c (AM-489 B): the row shows the cost with no press.
+    const danaId = w.stub.orgs['org-1'].persons[0].id;
+    const danaRow = document.getElementById(`person-${danaId}`) as HTMLElement;
     expect(await within(danaRow).findByText(`$${RATE} an hour`)).toBeInTheDocument();
-    // A new rate and a new phone are sent.
-    const rateForm = screen.getByRole('form', { name: 'New rate for Dana Ruiz' });
-    await user.type(within(rateForm).getByLabelText('New rate (dollars an hour)'), RATE_TYPED);
-    await user.click(within(rateForm).getByRole('button', { name: 'Save the rate' }));
-    await screen.findByText('The new rate is saved.');
-    const details = screen.getByRole('form', { name: 'Details of Dana Ruiz' });
+    // A new cost (from today) and a new phone, sent by ONE Save of her box.
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    const details = screen.getByRole('form', { name: 'Edit Dana Ruiz' });
+    await user.clear(within(details).getByLabelText('Cost per hour'));
+    await user.type(within(details).getByLabelText('Cost per hour'), RATE_TYPED);
+    expect(within(details).getByLabelText('From today')).toBeChecked();
     await user.clear(within(details).getByLabelText('Phone'));
     await user.type(within(details).getByLabelText('Phone'), PHONE_TYPED);
     await user.click(within(details).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(w.sent()).toContain(`PATCH /persons/${w.stub.orgs['org-1'].persons[0].id}/`));
+    await waitFor(() => expect(w.sent().filter((x) => !x.startsWith('GET'))).toEqual([`PATCH /persons/${danaId}/`, `POST /persons/${danaId}/rates/`]));
+    expect(await within(danaRow).findByText(`$${RATE_TYPED} an hour`)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
     await screen.findAllByText(`$${RATE} an hour`);
     // A person added with a phone and an e-mail of their own.
-    await user.click(screen.getByRole('button', { name: 'Add a person' }));
     const add = screen.getByRole('form', { name: 'Add a person' });
     await user.type(within(add).getByLabelText('Name'), NEW_NAME);
     await user.type(within(add).getByLabelText('Phone'), NEW_PHONE_TYPED);
     await user.type(within(add).getByLabelText('E-mail'), NEW_EMAIL);
     await user.click(within(add).getByRole('button', { name: 'Add the person' }));
-    await screen.findByRole('button', { name: `Close ${NEW_NAME}` });
-    expect(screen.getByText('778-555-0142')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: `Edit ${NEW_NAME}` }));
+    expect(within(screen.getByRole('form', { name: `Edit ${NEW_NAME}` })).getByLabelText('Phone')).toHaveValue('778-555-0142');
 
     const found = [
       ...leaks('localStorage', storageText(localStorage)),
@@ -139,8 +140,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
     const ratesReadsBefore = w.sent().filter((s) => s.includes('/rates/')).length;
     renderSetup({ store });
     await screen.findByRole('heading', { level: 2, name: 'Construction' });
-    await userEvent.click(await screen.findByRole('button', { name: 'Open Dana Ruiz' }));
-    const again = screen.getByRole('button', { name: 'Close Dana Ruiz' }).closest('li') as HTMLElement;
+    const again = (await screen.findByRole('button', { name: 'Edit Dana Ruiz' })).closest('li') as HTMLElement;
     await within(again).findByText('$70.15 an hour');
     expect(w.sent().filter((s) => s.includes('/rates/')).length).toBeGreaterThan(ratesReadsBefore);
   });

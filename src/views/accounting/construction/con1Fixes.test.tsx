@@ -58,9 +58,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ready = async (counts = 'People: 4 · Crews: 2 · Machines: 1') => {
+// CON-1c: the counts line became "What is done and what is missing"; ready
+// means every list is read and every cost settled (a third crew is waited
+// for by its card).
+const ready = async (people = 4, crew?: string) => {
   await screen.findByRole('heading', { level: 2, name: 'Construction' });
-  await screen.findByText(counts);
+  await screen.findByText(`People: ${people} added`);
+  await waitFor(() => expect(screen.queryByText(/^(People|Costs|Crews|Equipment): checking…$/)).toBeNull());
+  if (crew) await screen.findByRole('listitem', { name: crew });
 };
 const form = (name: string) => screen.getByRole('form', { name });
 const crewCard = (name: string) => screen.getByRole('listitem', { name });
@@ -142,7 +147,7 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
     org.members.find((m) => m.person_id === lee.id)!.active_from = '2026-12-27';
     const user = userEvent.setup();
     renderSetup();
-    await ready('People: 4 · Crews: 3 · Machines: 1');
+    await ready(4, 'Night');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Lee Park' }));
     const end = form('Take out of the crew Lee Park');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -175,27 +180,34 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
   });
 });
 
-describe('R-10: after a person joined, the form is empty (AM-482 B 2)', () => {
-  it('person, role and the word are reset; the next person goes in as Labourer, without the word', async () => {
+describe('R-10: after a person joined, the box is empty (AM-482 B 2)', () => {
+  it('name, role and the word are reset, the crew kept; the next person goes in as Labourer, without the word', async () => {
+    // CON-1c (AM-487 B 1): a person goes into a crew from the person box.
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    const add = form('Add a person to Grading');
-    await user.selectOptions(within(add).getByLabelText('Person'), lee.id);
-    await user.selectOptions(within(add).getByLabelText('Role'), 'operator');
+    const add = form('Add a person');
+    await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
+    await user.selectOptions(within(add).getByLabelText('Crew'), 'Grading');
+    await user.selectOptions(within(add).getByLabelText('Role in the crew'), 'operator');
+    await user.click(within(add).getByRole('button', { name: 'More' }));
     await user.type(within(add).getByLabelText('Your own word for the role'), 'Roller');
-    await user.click(within(add).getByRole('button', { name: 'Add to the crew' }));
-    await waitFor(() => expect(inCrew('Grading')).toContain('Lee Park'));
-    const again = form('Add a person to Grading');
-    expect(within(again).getByLabelText('Person')).toHaveValue('');
-    expect(within(again).getByLabelText('Role')).toHaveValue('labourer');
-    expect(within(again).getByLabelText('Your own word for the role')).toHaveValue('');
-    await user.selectOptions(within(again).getByLabelText('Person'), kim.id);
-    await user.click(within(again).getByRole('button', { name: 'Add to the crew' }));
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
+    await waitFor(() => expect(inCrew('Grading')).toContain('Ari Cole'));
+    expect(within(add).getByLabelText('Name')).toHaveValue('');
+    expect(within(add).getByLabelText('Name')).toHaveFocus();
+    const crew = within(add).getByLabelText('Crew') as HTMLSelectElement;
+    expect(crew.selectedOptions[0].textContent).toBe('Grading');
+    expect(within(add).getByLabelText('Role in the crew')).toHaveValue('labourer');
+    await user.click(within(add).getByRole('button', { name: 'More' }));
+    expect(within(add).getByLabelText('Your own word for the role')).toHaveValue('');
+    await user.type(within(add).getByLabelText('Name'), 'Bo Lind');
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
     await waitFor(() => expect(bodyOf('POST', '/members/')).toHaveLength(2));
+    const idOf = (name: string) => org.persons.find((x) => x.full_name === name)!.id;
     expect(bodyOf('POST', '/members/')).toEqual([
-      { person_id: lee.id, role: 'operator', role_label: 'Roller' },
-      { person_id: kim.id, role: 'labourer' },
+      { person_id: idOf('Ari Cole'), role: 'operator', role_label: 'Roller' },
+      { person_id: idOf('Bo Lind'), role: 'labourer' },
     ]);
   });
 });
@@ -207,7 +219,8 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
     await ready();
     expect(within(crewCard('Paving')).getByText('$93.30')).toBeInTheDocument();
     const before = crewReads();
-    await user.click(screen.getByRole('button', { name: 'Open Sam Lee' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Sam Lee' }));
+    await user.click(within(form('Edit Sam Lee')).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('button', { name: "Remove this person's details" }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove the details' }));
     await waitFor(() => expect(within(crewCard('Paving')).queryByText('Sam Lee')).toBeNull());
@@ -220,13 +233,15 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
     seedCrew(org, 'Night', [[lee, 'labourer'], [kim, 'labourer']]);
     const user = userEvent.setup();
     renderSetup();
-    await ready('People: 4 · Crews: 3 · Machines: 1');
+    await ready(4, 'Night');
     expect(within(crewCard('Night')).getByText('No cost per hour for this crew yet: somebody in it has no rate.')).toBeInTheDocument();
     const before = crewReads();
-    await user.click(screen.getByRole('button', { name: 'Open Lee Park' }));
-    const rateForm = await screen.findByRole('form', { name: 'New rate for Lee Park' });
-    await user.type(within(rateForm).getByLabelText('New rate (dollars an hour)'), '40.00');
-    await user.click(within(rateForm).getByRole('button', { name: 'Save the rate' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Lee Park' }));
+    const rateForm = form('Edit Lee Park');
+    // A first cost: no date is asked (AM-487 B 5).
+    expect(within(rateForm).queryByText('The new cost counts from')).toBeNull();
+    await user.type(within(rateForm).getByLabelText('Cost per hour'), '40.00');
+    await user.click(within(rateForm).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(within(crewCard('Night')).getByText('$78.00')).toBeInTheDocument());
     await settle();
     expect(crewReads()).toBe(before + 1);
@@ -237,8 +252,8 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
     renderSetup();
     await ready();
     const before = crewReads();
-    await user.click(screen.getByRole('button', { name: 'Open Sam Lee' }));
-    const details = form('Details of Sam Lee');
+    await user.click(screen.getByRole('button', { name: 'Edit Sam Lee' }));
+    const details = form('Edit Sam Lee');
     await user.clear(within(details).getByLabelText('Name'));
     await user.type(within(details).getByLabelText('Name'), 'Samuel Lee');
     await user.click(within(details).getByRole('button', { name: 'Save' }));
@@ -249,15 +264,15 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
 });
 
 describe('R-5: after a save the form stands as the server answered (AM-482 B 3, AM-475 2)', () => {
-  it('the phone in the shown form, the tick free again, nothing left to send', async () => {
+  it('the phone in the box opened again, the tick free again, nothing left to send', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
-    const details = form('Details of Dana Ruiz');
-    const phone = within(details).getByLabelText('Phone');
-    const consent = within(details).getByLabelText('This person agreed to get work texts on this phone');
-    const save = within(details).getByRole('button', { name: 'Save' });
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    let details = form('Edit Dana Ruiz');
+    let phone = within(details).getByLabelText('Phone');
+    let consent = within(details).getByLabelText('This person agreed to get work texts on this phone');
+    let save = within(details).getByRole('button', { name: 'Save' });
     expect(phone).toHaveValue('604-555-0101');
     // The same number in another form is not a new number: digits are compared.
     await user.clear(phone);
@@ -265,18 +280,27 @@ describe('R-5: after a save the form stands as the server answered (AM-482 B 3, 
     expect(within(details).queryByText(NEW_NUMBER_NOTE)).toBeNull();
     expect(consent).toBeChecked();
     expect(consent).toBeEnabled();
-    expect(save).toBeDisabled();
+    // R-14: never `disabled`; nothing to send says so.
+    expect(save).toHaveAttribute('aria-disabled', 'true');
     // A new number: saved, the server clears the tick.
     await user.clear(phone);
     await user.type(phone, '604 555 0177');
     expect(within(details).getByText(NEW_NUMBER_NOTE)).toBeInTheDocument();
     await user.click(save);
-    await waitFor(() => expect(phone).toHaveValue('604-555-0177'));
+    // CON-1c: after a save the box closes and the focus goes to the row.
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit Dana Ruiz' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Dana Ruiz' })).toHaveFocus());
     expect(org.persons.find((p) => p.id === dana.id)!.phone).toBe('+16045550177');
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    details = form('Edit Dana Ruiz');
+    phone = within(details).getByLabelText('Phone');
+    consent = within(details).getByLabelText('This person agreed to get work texts on this phone');
+    save = within(details).getByRole('button', { name: 'Save' });
+    expect(phone).toHaveValue('604-555-0177');
     expect(within(details).queryByText(NEW_NUMBER_NOTE)).toBeNull();
     expect(consent).not.toBeChecked();
     expect(consent).toBeEnabled();
-    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
     await user.click(save);
     await settle();
     expect(writes()).toEqual([`PATCH /persons/${dana.id}/`]);
@@ -286,14 +310,16 @@ describe('R-5: after a save the form stands as the server answered (AM-482 B 3, 
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Kim Wong' }));
-    const details = form('Details of Kim Wong');
+    await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+    const details = form('Edit Kim Wong');
     const name = within(details).getByLabelText('Name');
     await user.clear(name);
     await user.type(name, 'Kim  Wong-Li');
     await user.click(within(details).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(name).toHaveValue('Kim Wong-Li'));
-    expect(within(form('Details of Kim Wong-Li')).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: 'Edit Kim Wong-Li' }));
+    const again = form('Edit Kim Wong-Li');
+    expect(within(again).getByLabelText('Name')).toHaveValue('Kim Wong-Li');
+    expect(within(again).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -311,70 +337,64 @@ describe('AM-475: the words, phones, lines and the new person', () => {
     expect(within(end).getByLabelText('Last day in this crew')).toBeInTheDocument();
   });
 
-  it('(2) a North American number is shown 604-555-0101, another as stored; (3) phone and e-mail on lines of their own on a phone', async () => {
-    seedPerson(org, { full_name: 'Ian Moss', phone: '+442071838750', email: 'ian.moss@example.co.uk' });
+  it('(2) a North American number is shown 604-555-0101, another as stored, in the box; (3) AM-487 B 2: the row shows neither phone nor e-mail', async () => {
+    const ian = seedPerson(org, { full_name: 'Ian Moss', phone: '+442071838750', email: 'ian.moss@example.co.uk' });
+    const user = userEvent.setup();
     renderSetup();
-    await ready('People: 5 · Crews: 2 · Machines: 1');
+    await ready(5);
     const danaRow = document.getElementById(`person-${dana.id}`)!;
-    expect(danaRow.textContent).toContain('604-555-0101');
-    expect(danaRow.textContent).not.toContain('+16045550101');
-    const ianRow = screen.getByRole('button', { name: 'Open Ian Moss' }).closest('li')!;
-    const phone = within(ianRow).getByText('+442071838750');
-    const email = within(ianRow).getByText('ian.moss@example.co.uk');
-    expect(phone.className.split(' ')).toContain('block');
-    expect(email.className.split(' ')).toContain('block');
-    expect(phone.nextElementSibling?.className).toContain('hidden sm:inline');
-    expect(email.className).not.toContain('break-all');
+    const ianRow = document.getElementById(`person-${ian.id}`)!;
+    for (const text of ['604-555-0101', '+16045550101', '6045550101', 'dana@example.com']) expect(danaRow.textContent).not.toContain(text);
+    for (const text of ['+442071838750', 'ian.moss@example.co.uk']) expect(ianRow.textContent).not.toContain(text);
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    expect(within(form('Edit Dana Ruiz')).getByLabelText('Phone')).toHaveValue('604-555-0101');
+    await user.click(screen.getByRole('button', { name: 'Edit Ian Moss' }));
+    expect(within(form('Edit Ian Moss')).getByLabelText('Phone')).toHaveValue('+442071838750');
+    expect(within(form('Edit Ian Moss')).getByLabelText('E-mail')).toHaveValue('ian.moss@example.co.uk');
   });
 
-  it('(4) after "Add the person" the new person opens at once with "Cost per hour" in view', async () => {
-    const scroll = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scroll;
-    try {
-      const user = userEvent.setup();
-      renderSetup();
-      await ready();
-      await user.click(screen.getByRole('button', { name: 'Add a person' }));
-      const add = form('Add a person');
-      await user.type(within(add).getByLabelText('Name'), 'Ana Novak');
-      await user.click(within(add).getByRole('button', { name: 'Add the person' }));
-      const close = await screen.findByRole('button', { name: 'Close Ana Novak' });
-      const row = close.closest('li')!;
-      const heading = within(row).getByRole('heading', { name: 'Cost per hour' });
-      await waitFor(() => expect(heading).toHaveFocus());
-      expect(scroll).toHaveBeenCalled();
-      expect(scroll.mock.contexts.at(-1)).toBe(heading);
-      expect(within(row).getByText('The person is added.')).toBeInTheDocument();
-      expect(screen.queryByRole('form', { name: 'Add a person' })).toBeNull();
-    } finally {
-      Element.prototype.scrollIntoView = original;
-    }
+  it('(4) AM-487: after "Add the person" the row stands in the list with "No cost yet"; the box stays open and empty, the focus in Name', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    const add = form('Add a person');
+    await user.type(within(add).getByLabelText('Name'), 'Ana Novak');
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
+    const list = screen.getByRole('list', { name: 'People' });
+    const row = (await within(list).findByText('Ana Novak')).closest('li')!;
+    expect(within(row).getByText('No cost yet')).toBeInTheDocument();
+    expect(within(add).getByText('Ana Novak is added.')).toHaveAttribute('role', 'status');
+    expect(form('Add a person')).toBe(add);
+    expect(within(add).getByLabelText('Name')).toHaveValue('');
+    expect(within(add).getByLabelText('Name')).toHaveFocus();
   });
 
-  it('(4) "No rate yet" in the people list when the crew already says so, with no call per person', async () => {
+  it('(4) AM-489 B 3: "No cost yet" in the people list from each person\'s cost, one read per person', async () => {
     seedCrew(org, 'Night', [[lee, 'labourer']]);
     const user = userEvent.setup();
     renderSetup();
-    await ready('People: 4 · Crews: 3 · Machines: 1');
+    await ready(4, 'Night');
     const leeRow = document.getElementById(`person-${lee.id}`)!;
-    expect(within(leeRow).getByText('No rate yet')).toBeInTheDocument();
-    expect(within(document.getElementById(`person-${kim.id}`)!).queryByText('No rate yet')).toBeNull();
-    expect(personRateReads()).toBe(0);
-    // Lee gets a rate: the crews are read again and the line goes.
-    await user.click(within(leeRow).getByRole('button', { name: 'Open Lee Park' }));
-    const rateForm = await screen.findByRole('form', { name: 'New rate for Lee Park' });
-    await user.type(within(rateForm).getByLabelText('New rate (dollars an hour)'), '39.00');
-    await user.click(within(rateForm).getByRole('button', { name: 'Save the rate' }));
-    await waitFor(() => expect(within(leeRow).queryByText('No rate yet')).toBeNull());
+    const kimRow = document.getElementById(`person-${kim.id}`)!;
+    expect(within(leeRow).getByText('No cost yet')).toBeInTheDocument();
+    expect(within(kimRow).queryByText('No cost yet')).toBeNull();
+    expect(within(kimRow).getByText('$38.00 an hour')).toBeInTheDocument();
+    expect(personRateReads()).toBe(4);
+    // Lee gets a cost in his box: the tag goes.
+    await user.click(within(leeRow).getByRole('button', { name: 'Edit Lee Park' }));
+    const box = form('Edit Lee Park');
+    await user.type(within(box).getByLabelText('Cost per hour'), '39.00');
+    await user.click(within(box).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(leeRow).queryByText('No cost yet')).toBeNull());
+    expect(within(leeRow).getByText('$39.00 an hour')).toBeInTheDocument();
   });
 
-  it('AM-482 B 7: "Crew: Kim Wong", never "In Kim Wong"', async () => {
+  it('AM-482 B 7 / AM-487 B 2: "Labourer, Kim Wong" (role and crew), never "In Kim Wong"', async () => {
     seedCrew(org, '', [[kim, 'foreman'], [lee, 'labourer']]);
     renderSetup();
-    await ready('People: 4 · Crews: 3 · Machines: 1');
+    await ready(4, 'Kim Wong');
     const leeRow = document.getElementById(`person-${lee.id}`)!;
-    expect(leeRow.textContent).toContain('Crew: Kim Wong');
+    expect(leeRow.textContent).toContain('Labourer, Kim Wong');
     expect(leeRow.textContent).not.toContain('In Kim Wong');
   });
 });
@@ -428,8 +448,8 @@ describe('R-8: a dropped connection on a list read says so', () => {
   });
 });
 
-describe('R-11: the rates of a crew are read when "Who?" is pressed', () => {
-  it('120 people in 30 crews: the first page makes at most 8 calls; "Who?" reads that crew only', async () => {
+describe('R-11 restated by AM-489 B 3: one cost read per person without `rate` in the list, none with it', () => {
+  const bigOrg = () => {
     const big = emptyOrg();
     w.stub.orgs['org-1'] = big;
     const people: StubPerson[] = [];
@@ -441,44 +461,69 @@ describe('R-11: the rates of a crew are read when "Who?" is pressed', () => {
     for (let c = 0; c < 30; c += 1) {
       seedCrew(big, `Crew ${String(c + 1).padStart(2, '0')}`, [0, 1, 2, 3].map((k) => [people[c * 4 + k], k === 0 ? 'foreman' : 'labourer'] as [StubPerson, string]));
     }
-    const user = userEvent.setup();
+    return people;
+  };
+  const LIST_READS = [
+    'GET /settings/',
+    'GET /persons/?page=1&page_size=200',
+    'GET /crews/?page=1&page_size=200',
+    'GET /machines/?page=1&page_size=200',
+    'GET /work-types/?page=1&page_size=200',
+    'GET /areas/?page=1&page_size=200',
+  ];
+
+  it('120 people in 30 crews, no `rate` in the list: the six reads and one cost read per person, none twice; Crew 01 names Worker 004 with no press', async () => {
+    const people = bigOrg();
     renderSetup();
-    await ready('People: 120 · Crews: 30 · Machines: 0');
+    await ready(120);
     await settle();
-    expect(w.sent().length).toBeLessThanOrEqual(8);
-    expect(w.sent().filter((s) => s.includes('/rates/'))).toEqual([]);
+    expect(w.sent().filter((s) => !s.includes('/rates/')).sort()).toEqual([...LIST_READS].sort());
+    expect(w.sent().filter((s) => s.includes('/rates/')).sort()).toEqual(people.map((p) => `GET /persons/${p.id}/rates/`).sort());
     // Crew 01 holds Worker 004 (i = 3), who has no rate.
-    const crew = crewCard('Crew 01');
-    await user.click(within(crew).getByRole('button', { name: 'Who has no rate in Crew 01' }));
-    expect(await within(crew).findByRole('link', { name: 'Worker 004' })).toBeInTheDocument();
-    expect(w.sent().filter((s) => s.includes('/rates/')).sort()).toEqual(
-      [0, 1, 2, 3].map((k) => `GET /persons/${people[k].id}/rates/`).sort(),
-    );
+    expect(within(crewCard('Crew 01')).getByRole('button', { name: 'Add the cost of Worker 004' })).toBeInTheDocument();
+    expect(within(document.getElementById(`person-${people[3].id}`)!).getByText('No cost yet')).toBeInTheDocument();
   });
 
-  it('a failed "Who?" says so and offers Try again', async () => {
+  it('120 people in 30 crews, `rate` in the list: the six reads only', async () => {
+    const people = bigOrg();
+    w.stub.listRates = true;
+    renderSetup();
+    await ready(120);
+    await settle();
+    expect(w.sent().sort()).toEqual([...LIST_READS].sort());
+    expect(within(crewCard('Crew 01')).getByRole('button', { name: 'Add the cost of Worker 004' })).toBeInTheDocument();
+    expect(within(document.getElementById(`person-${people[0].id}`)!).getByText('$40.00 an hour')).toBeInTheDocument();
+  });
+
+  it('a dropped cost read says so in the row and the crew, never "No cost yet"; Try again reads it again', async () => {
     seedCrew(org, 'Night', [[lee, 'labourer'], [kim, 'labourer']]);
+    w.answerNext('GET', (url) => url.includes(`/persons/${lee.id}/rates/`), DROPPED);
     const user = userEvent.setup();
     renderSetup();
-    await ready('People: 4 · Crews: 3 · Machines: 1');
+    await ready(4, 'Night');
+    const leeRow = document.getElementById(`person-${lee.id}`)!;
+    expect(await within(leeRow).findByText('Could not load the cost.')).toBeInTheDocument();
+    expect(within(leeRow).getByRole('button', { name: 'Try again the cost of Lee Park' })).toBeInTheDocument();
+    expect(within(leeRow).queryByText('No cost yet')).toBeNull();
+    expect(screen.getByText('Costs: not known for everybody (a cost could not be loaded)')).toBeInTheDocument();
     const night = crewCard('Night');
-    w.answerNext('GET', (url) => url.includes(`/persons/${lee.id}/rates/`), DROPPED);
-    await user.click(within(night).getByRole('button', { name: 'Who has no rate in Night' }));
-    expect(await within(night).findByText('Could not load the rates.')).toBeInTheDocument();
-    await user.click(within(night).getByRole('button', { name: 'Who has no rate in Night' }));
-    expect(await within(night).findByRole('link', { name: 'Lee Park' })).toBeInTheDocument();
+    expect(within(night).getByText('Could not load the cost of everybody in this crew.')).toBeInTheDocument();
+    await user.click(within(night).getByRole('button', { name: 'Try again the costs of this crew' }));
+    expect(await within(night).findByRole('button', { name: 'Add the cost of Lee Park' })).toBeInTheDocument();
+    expect(w.sent().filter((s) => s === `GET /persons/${lee.id}/rates/`)).toHaveLength(2);
+    expect(personRateReads()).toBe(5);
   });
 
-  it('a crew of one names its person at once: no "Who?", no rate read', async () => {
+  it('a crew of one names its person with nothing to press first; no read for the crew', async () => {
     seedCrew(org, 'Solo', [[lee, 'labourer']]);
     renderSetup();
-    await ready('People: 4 · Crews: 3 · Machines: 1');
+    await ready(4, 'Solo');
     await settle();
     const solo = crewCard('Solo');
-    expect(within(solo).getByText(/No rate yet:/)).toBeInTheDocument();
-    expect(within(solo).getByRole('link', { name: 'Lee Park' })).toBeInTheDocument();
-    expect(within(solo).queryByRole('button', { name: 'Who has no rate in Solo' })).toBeNull();
-    expect(personRateReads()).toBe(0);
+    expect(within(solo).getByText('No cost yet:')).toBeInTheDocument();
+    expect(within(solo).getByRole('button', { name: 'Add the cost of Lee Park' })).toBeInTheDocument();
+    expect(within(solo).queryByRole('button', { name: /Who has no rate/ })).toBeNull();
+    expect(personRateReads()).toBe(4);
   });
 });
 
@@ -488,8 +533,8 @@ describe('R-4: no aria-label carries a name (AM-482 B 4)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
-    await screen.findByRole('form', { name: 'New rate for Dana Ruiz' });
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    await user.click(within(form('Edit Dana Ruiz')).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
     await screen.findByRole('form', { name: 'New rate for CAT 320 excavator' });
     expect(screen.getByRole('form', { name: 'Details of CAT 320 excavator' })).toBeInTheDocument();
@@ -544,8 +589,8 @@ describe('R-9, R-15 and the words of AM-482 B 7', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Kim Wong' }));
-    const details = form('Details of Kim Wong');
+    await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+    const details = form('Edit Kim Wong');
     const phone = within(details).getByLabelText('Phone');
     await user.clear(phone);
     await user.type(phone, '12');
@@ -558,8 +603,9 @@ describe('R-9, R-15 and the words of AM-482 B 7', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
-    const table = await screen.findByRole('table', { name: 'All rates, newest first' });
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    await user.click(within(form('Edit Dana Ruiz')).getByRole('button', { name: 'More' }));
+    const table = await screen.findByRole('table', { name: 'All costs, newest first' });
     const row = within(table).getAllByRole('columnheader')[0].closest('tr')!;
     expect(row.className).toContain('text-gray-600');
     expect(row.className).not.toContain('text-gray-400');
@@ -593,7 +639,6 @@ describe('X12: what was typed stays after a refusal', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Add a person' }));
     const add = form('Add a person');
     await user.type(within(add).getByLabelText('Name'), 'Ana Novak');
     await user.type(within(add).getByLabelText('Phone'), '778 555 0142');

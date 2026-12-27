@@ -116,9 +116,10 @@ describe('the tab for the owner (AM-488 A 1, A 2)', () => {
     expect(w.sent()).toEqual([SETTINGS_READ]);
     await user.click(tab('Construction'));
     expect(await screen.findByRole('region', { name: 'People' })).toBeInTheDocument();
-    await waitFor(() => expect(w.sent()).toHaveLength(6));
+    // CON-1c (AM-489 B): + Dana's cost read.
+    await waitFor(() => expect(w.sent()).toHaveLength(7));
     expect(w.sent().filter((s) => s === SETTINGS_READ)).toHaveLength(1);
-    expect([...w.sent()].sort()).toEqual([SETTINGS_READ, ...LISTS].sort());
+    expect([...w.sent()].sort()).toEqual([SETTINGS_READ, ...LISTS, `GET /persons/${org.persons[0].id}/rates/`].sort());
   });
 
   it('top to bottom: the switch card, then the setup (what is done, People … So a cost is not counted twice)', async () => {
@@ -126,7 +127,7 @@ describe('the tab for the owner (AM-488 A 1, A 2)', () => {
     await screen.findByRole('region', { name: 'People' });
     const headings = screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent);
     expect(headings[0]).toBe('Construction');
-    expect(headings.slice(1)).toEqual(['The order to follow', 'People', 'Crews', 'Machines', 'Work types', 'Areas', 'Overtime', 'So a cost is not counted twice']);
+    expect(headings.slice(1)).toEqual(['What is done and what is missing', 'People', 'Crews', 'Machines', 'Work types', 'Areas', 'Overtime', 'So a cost is not counted twice']);
     // The switch card is one compact card: the switch and Save on one form.
     const form = screen.getByRole('checkbox', { name: 'Turn construction on' }).closest('form')!;
     expect(within(form).getByRole('button', { name: 'Save' })).toBeInTheDocument();
@@ -285,7 +286,7 @@ describe('privacy and typed text when the tab is left (AM-488 A 8, A 9)', () => 
   it('leaving the tab drops a cost from the page; coming back reads it again; nothing in an address or the store', async () => {
     const user = userEvent.setup();
     const { store } = renderSetup();
-    await user.click(await screen.findByRole('button', { name: 'Open Dana Ruiz' }));
+    // CON-1c: her row shows the cost with no press.
     expect(await screen.findByText('$68.37 an hour')).toBeInTheDocument();
     const reads = w.sent().filter((s) => s.includes('/rates/')).length;
     await user.click(tab('Projects'));
@@ -293,7 +294,6 @@ describe('privacy and typed text when the tab is left (AM-488 A 8, A 9)', () => 
     expect(JSON.stringify(store.getState())).not.toContain('68.37');
     expect(location().textContent).not.toMatch(/68|Dana/);
     await user.click(tab('Construction'));
-    await user.click(await screen.findByRole('button', { name: 'Open Dana Ruiz' }));
     expect(await screen.findByText('$68.37 an hour')).toBeInTheDocument();
     expect(w.sent().filter((s) => s.includes('/rates/')).length).toBeGreaterThan(reads);
   });
@@ -301,8 +301,7 @@ describe('privacy and typed text when the tab is left (AM-488 A 8, A 9)', () => 
   it('something typed and not saved, then another tab: dropped, as on every other tab (the panel closes)', async () => {
     const user = userEvent.setup();
     renderSetup();
-    await user.click(await screen.findByRole('button', { name: 'Add a person' }));
-    await user.type(within(screen.getByRole('form', { name: 'Add a person' })).getByLabelText('Name'), 'Ari Cole');
+    await user.type(within(await screen.findByRole('form', { name: 'Add a person' })).getByLabelText('Name'), 'Ari Cole');
     await user.click(tab('Projects'));
     await user.click(tab('Construction'));
     await screen.findByRole('region', { name: 'People' });

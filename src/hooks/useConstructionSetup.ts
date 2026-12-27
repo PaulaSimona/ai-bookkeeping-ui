@@ -16,7 +16,7 @@
 // status-checks: null is silence, undefined is a failure with words (R-7,
 // R-8, R-17; AM-482 B 3). No rate, phone or e-mail is ever put in an address:
 // they travel in request bodies only.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
 import { useOptionalOrgContext, useOrgContext } from '@/context/OrgContext';
 
@@ -95,6 +95,9 @@ export interface Person {
   text_consent_at: string | null;
   active: boolean;
   office_roles: OfficeRole[];
+  // AM-489 B 1: the cost in force today, when the list carries it ("68.00"
+  // or null = no cost today). A missing key: the screen reads it per row.
+  rate?: string | null;
 }
 
 export type CrewRole = 'foreman' | 'operator' | 'labourer' | 'other';
@@ -129,6 +132,8 @@ export interface Machine {
   ownership: Ownership;
   status: MachineStatus;
   aliases: { id: string; alias: string }[];
+  // AM-489 B 1, B 4: as Person.rate.
+  rate?: string | null;
 }
 
 export interface WorkType {
@@ -399,27 +404,120 @@ export const useRates = (url: string | null) => {
   };
 };
 
-// The people of a crew whose rate is null: which of them has no rate today.
-// R-11 (AM-482 B 3): read only when the owner presses "Who?" on that crew,
-// one rate read per open member of that crew, never for the whole page.
-// null: cancelled (the caller went away); otherwise the ids without a rate,
-// or the words of a failure.
-export const readPeopleWithoutRate = async (
-  personIds: string[],
+// ── The cost of each row (AM-489 B; AM-487 B 2; D-5) ────────────────────────
+// A row of the people or the equipment list says its cost today. The list's
+// own `rate` key is used when it is there (the next server); without it one
+// read of the first page of that row's rates (its in_force) per row, at most
+// 4 at a time, never a second for the same row, except on "Try again" or after
+// a cost saved for another day. A refused or dropped read is an error, never
+// "no cost". The answers live in this hook's state only.
+export const COST_FAILED = 'Could not load the cost.';
+export const COST_READS_AT_ONCE = 4;
+
+export const readCostInForce = async (
+  url: string,
   isCancelled: () => boolean,
-): Promise<{ missing: string[] } | { error: string } | null> => {
-  const answers = await Promise.all(
-    personIds.map((pid) =>
-      readRates(personRatesUrl(pid), isCancelled)
-        .then((a) => [pid, a] as const)
-        .catch(() => [pid, { error: RATES_FAILED }] as const),
-    ),
+): Promise<{ rate: string | null } | { error: string } | null> => {
+  try {
+    const res = await api.get(url);
+    if (isCancelled() || res === null) return null;
+    if (res?.status !== 200) return { error: COST_FAILED };
+    const inForce = res.data?.in_force;
+    return { rate: inForce && typeof inForce.rate === 'string' ? inForce.rate : null };
+  } catch {
+    return isCancelled() ? null : { error: COST_FAILED };
+  }
+};
+
+export type RowCost = { state: 'loading' } | { state: 'known'; rate: string | null } | { state: 'error' };
+export interface RowCosts {
+  costOf: (id: string) => RowCost;
+  retry: (id: string) => void;
+  // The cost the screen knows from its own write (no read).
+  setKnown: (id: string, rate: string | null) => void;
+  // A cost written for another day: read that row once more.
+  reread: (id: string) => void;
+}
+
+export const useRowCosts = (rows: { id: string; rate?: string | null }[], urlOf: (id: string) => string): RowCosts => {
+  const [costs, setCosts] = useState<Record<string, RowCost>>({});
+  const known = useRef<Record<string, RowCost>>({});
+  const queue = useRef<string[]>([]);
+  const running = useRef(0);
+  const alive = useRef(true);
+  const urlOfRef = useRef(urlOf);
+  urlOfRef.current = urlOf;
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const put = useCallback((id: string, cost: RowCost) => {
+    known.current = { ...known.current, [id]: cost };
+    setCosts(known.current);
+  }, []);
+
+  const pump = useCallback(() => {
+    while (running.current < COST_READS_AT_ONCE && queue.current.length > 0) {
+      const id = queue.current.shift()!;
+      running.current += 1;
+      void readCostInForce(urlOfRef.current(id), () => !alive.current).then((answer) => {
+        running.current -= 1;
+        if (!alive.current || answer === null) return;
+        put(id, 'rate' in answer ? { state: 'known', rate: answer.rate } : { state: 'error' });
+        pump();
+      });
+    }
+  }, [put]);
+
+  const ask = useCallback(
+    (id: string) => {
+      // Never two reads of one row at once (two presses of Try again).
+      if (known.current[id]?.state === 'loading') return;
+      put(id, { state: 'loading' });
+      queue.current.push(id);
+      pump();
+    },
+    [put, pump],
   );
-  if (isCancelled() || answers.some(([, a]) => a === null)) return null;
-  if (answers.some(([, a]) => a !== null && 'error' in a)) return { error: RATES_FAILED };
+
+  useEffect(() => {
+    for (const row of rows) {
+      if ('rate' in row && row.rate !== undefined) {
+        const cost = known.current[row.id];
+        if (!(cost?.state === 'known' && cost.rate === row.rate)) put(row.id, { state: 'known', rate: row.rate });
+      } else if (!known.current[row.id]) {
+        ask(row.id);
+      }
+    }
+  }, [rows, put, ask]);
+
   return {
-    missing: answers.filter(([, a]) => a !== null && 'rates' in a && a.rates.inForce === null).map(([pid]) => pid),
+    costOf: (id) => costs[id] ?? known.current[id] ?? { state: 'loading' },
+    retry: ask,
+    setKnown: (id, rate) => put(id, { state: 'known', rate }),
+    reread: ask,
   };
+};
+
+// ── The company's day (D-1) ─────────────────────────────────────────────────
+// The settings answer's `today` when it is there, else the browser's day.
+const browserToday = (): string => {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+export const companyToday = (settings: { today?: string | null } | null | undefined): string => settings?.today ?? browserToday();
+// AM-487 B 5: the first cost counts from one year before the company's day
+// (29 February → 28 February), so a report or an estimate for a past day
+// never lacks it.
+export const oneYearBefore = (iso: string): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const day = m === 2 && d === 29 ? 28 : d;
+  return `${String(y - 1).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 };
 
 // ── Phone numbers as people write them (AM-475, 2) ──────────────────────────
@@ -464,8 +562,11 @@ export const addCrewMember = (
   crewId: string,
   body: { person_id: string; role: CrewRole; role_label?: string },
 ) => api.post(crewMembersUrl(crewId), body);
-export const updateCrewMember = (crewId: string, memberId: string, body: { active_to?: string }) =>
-  api.patch(crewMemberUrl(crewId, memberId), body);
+export const updateCrewMember = (
+  crewId: string,
+  memberId: string,
+  body: { active_to?: string; role?: CrewRole; role_label?: string },
+) => api.patch(crewMemberUrl(crewId, memberId), body);
 
 export const createMachine = (body: { name: string; ownership: Ownership; status?: MachineStatus }) =>
   api.post(MACHINES_URL, body);

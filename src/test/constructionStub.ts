@@ -18,6 +18,13 @@
 // business chosen with two memberships is 400, an unknown one 404; the tick's
 // time is now(); a person made inactive leaves the open crew; one open place
 // per person, in the seed too.
+//
+// CON-1c (f6f4a27, setup_service.update_member, setup_serializers
+// MemberPatchInput): the PATCH of a place takes role, role_label and position
+// too; a new role Foreman needs a phone and an e-mail (field role) and no
+// other open foreman. AM-489 B 1 / C: `listRates` (off = the server of
+// f6f4a27) makes the people and machine lists carry `rate`, the cost in force
+// today ("68.00") or null, as the crews list does.
 
 type Body = Record<string, unknown>;
 export type Answer = { status: number; data: unknown };
@@ -176,6 +183,11 @@ export class ConstructionStub {
   maxPageSize = 200;
   // Every request, in order: [method, path, body or params, org].
   calls: [string, string, unknown, string | null][] = [];
+  // AM-489 C: the lists carry each row's cost (the next server).
+  listRates = false;
+  // D-1: off = the server of f6f4a27 (no `today` in the settings answer); on
+  // = the owner's settings answer carries the company's day, `today`.
+  sendsToday = false;
 
   constructor(private activeOrg: () => string | null) {}
 
@@ -299,6 +311,10 @@ export class ConstructionStub {
     return { ...p, office_roles: [...p.office_roles].sort() };
   }
 
+  private rateToday(rows: StubRate[]): string | null {
+    return this.inForce(rows).current?.rate ?? null;
+  }
+
   handle(method: string, url: string, body?: Body, params?: Body): Answer {
     const orgId = this.activeOrg();
     this.calls.push([method, url, method === 'GET' ? params ?? {} : body ?? {}, orgId]);
@@ -318,6 +334,7 @@ export class ConstructionStub {
         if (o!.role !== 'owner') return { status: 200, data: { enabled: v.available && v.enabled } };
         const answer: Body = { enabled: v.enabled, ...Object.fromEntries(NUMBERS.map((n) => [n, v[n]])) };
         if (o!.sendsAvailable) answer.available = v.available;
+        if (this.sendsToday) answer.today = this.today;
         return { status: 200, data: answer };
       }
       if (method === 'PATCH') {
@@ -437,7 +454,7 @@ export class ConstructionStub {
 
     if (path === '/persons/') {
       if (method === 'GET') {
-        return this.page([...org.persons].sort((x, y) => x.full_name.localeCompare(y.full_name) || x.id.localeCompare(y.id)).map((p) => this.personAnswer(p)), params, url);
+        return this.page([...org.persons].sort((x, y) => x.full_name.localeCompare(y.full_name) || x.id.localeCompare(y.id)).map((p) => (this.listRates ? { ...this.personAnswer(p), rate: this.rateToday(org.personRates.filter((r) => r.owner === p.id)) } : this.personAnswer(p))), params, url);
       }
       if (method === 'POST') {
         const [errors, data] = personInput(false);
@@ -579,12 +596,24 @@ export class ConstructionStub {
     if ((m = path.match(/^\/crews\/([^/]+)\/members\/([^/]+)\/$/)) && method === 'PATCH') {
       const errors: Record<string, string[]> = {};
       if ('active_to' in b && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.active_to))) errors.active_to = ['Date has wrong format. Use one of these formats instead: YYYY-MM-DD.'];
+      if ('role' in b && !['foreman', 'operator', 'labourer', 'other'].includes(String(b.role))) errors.role = ['Not a valid choice.'];
+      const label = text(errors, b, 'role_label', 40, { blank: true });
+      if ('position' in b && !(Number.isInteger(b.position) && Number(b.position) >= 0 && Number(b.position) <= 999)) errors.position = ['A valid integer is required.'];
       if (Object.keys(errors).length) return invalid(errors);
       const crew = org.crews.find((c) => c.id === m![1]);
       if (!crew) return notFound();
       const member = org.members.find((x) => x.id === m![2] && x.crew === crew.id);
       if (!member) return notFound();
       if (member.active_to !== null) return refusal(409, 'membership_ended', 'This membership has ended.');
+      if (b.role === 'foreman' && member.role !== 'foreman') {
+        const person = org.persons.find((p) => p.id === member.person_id)!;
+        if (!(person.phone && person.email)) return refusal(400, 'foreman_needs_contact', 'A foreman needs a phone number and an e-mail.', 'role');
+        if (this.openMembers(org, crew.id).some((x) => x.role === 'foreman')) return refusal(409, 'crew_has_foreman', 'This crew already has a foreman.');
+      }
+      if ('active_to' in b && String(b.active_to) < member.active_from) return refusal(400, 'ends_before_start', 'The end may not be before the start.', 'active_to');
+      if ('role' in b) member.role = String(b.role);
+      if (label !== undefined) member.role_label = label;
+      if ('position' in b) member.position = Number(b.position);
       if ('active_to' in b) {
         if (String(b.active_to) < member.active_from) return refusal(400, 'ends_before_start', 'The end may not be before the start.', 'active_to');
         member.active_to = String(b.active_to);
@@ -606,7 +635,7 @@ export class ConstructionStub {
       if (!allowed.includes(String(b[name]))) errors[name] = ['Not a valid choice.'];
     };
     if (path === '/machines/') {
-      if (method === 'GET') return this.page([...org.machines].sort((x, y) => x.name.localeCompare(y.name)).map((x) => this.machineAnswer(org, x)), params, url);
+      if (method === 'GET') return this.page([...org.machines].sort((x, y) => x.name.localeCompare(y.name)).map((x) => (this.listRates ? { ...this.machineAnswer(org, x), rate: this.rateToday(org.machineRates.filter((r) => r.owner === x.id)) } : this.machineAnswer(org, x))), params, url);
       if (method === 'POST') {
         const errors: Record<string, string[]> = {};
         const name = text(errors, b, 'name', 80, { required: true, name: true });

@@ -123,10 +123,12 @@ describe('DENY: the Construction tab in Settings', () => {
     renderSetup({ path: TAB });
     expect(await screen.findByRole('region', { name: 'People' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Turn construction on' })).toBeChecked();
-    await waitFor(() => expect(w.sent()).toHaveLength(6));
+    // CON-1c (AM-489 B): + one cost read per person (Dana).
+    await waitFor(() => expect(w.sent()).toHaveLength(7));
     expect([...w.sent()].sort()).toEqual(
       [
         SETTINGS_READ,
+        `GET /persons/${w.stub.orgs['org-1'].persons[0].id}/rates/`,
         'GET /persons/?page=1&page_size=200',
         'GET /crews/?page=1&page_size=200',
         'GET /machines/?page=1&page_size=200',
@@ -215,11 +217,13 @@ describe('DENY: the old address /accounting/construction/setup (AM-488 A 3)', ()
   it('the owner, available and on: the tab; the old page\'s settings read, then one settings read and the five lists', async () => {
     renderSetup({ path: OLD });
     expect(await screen.findByRole('region', { name: 'People' })).toBeInTheDocument();
-    await waitFor(() => expect(w.sent()).toHaveLength(7));
+    // CON-1c (AM-489 B): + one cost read per person (Dana).
+    await waitFor(() => expect(w.sent()).toHaveLength(8));
     expect(w.sent()[0]).toBe(SETTINGS_READ);
     expect([...w.sent()].slice(1).sort()).toEqual(
       [
         SETTINGS_READ,
+        `GET /persons/${w.stub.orgs['org-1'].persons[0].id}/rates/`,
         'GET /persons/?page=1&page_size=200',
         'GET /crews/?page=1&page_size=200',
         'GET /machines/?page=1&page_size=200',

@@ -25,6 +25,7 @@ import {
   Hidden,
   readSetupRefusal,
   SetupSection,
+  TryAgainList,
   useFocusFirstError,
   useOneWrite,
 } from './parts';
@@ -253,8 +254,13 @@ const MachineRow: FC<{ machine: Machine; onChanged: () => void }> = ({ machine, 
 
 export const MachinesSection: FC<{ machines: ListState<Machine> }> = ({ machines }) => (
   <SetupSection id="machines" title="Machines" intro="Your own machines and the ones you rent.">
-    <Banner text={machines.error} className="mb-3" />
-    {machines.isLoading ? (
+    {/* D-4: a list that failed shows no empty line and offers to read it again. */}
+    {machines.error ? (
+      <div className="mb-3">
+        <Banner text={machines.error} className="" />
+        <TryAgainList words="the list of machines" onRetry={machines.refetch} />
+      </div>
+    ) : machines.isLoading ? (
       <p className="text-sm text-gray-500">Loading…</p>
     ) : machines.items.length === 0 ? (
       <p className="text-sm text-gray-600">No machine yet.</p>
