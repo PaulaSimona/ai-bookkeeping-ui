@@ -9,6 +9,7 @@ import type { ReviewEntry } from '@/hooks/useInternalReview';
 // AM-125 D4.
 export const QUEUE_REASON_LABELS: ReadonlyMap<string, string> = new Map([
   ['total_mismatch', 'Total does not match the document'],
+  ['own_business_counterparty', 'The other side is this business itself. Check if it is a bill or a sale.'],
 ]);
 
 export const queueReasonLabel = (code: string | null | undefined): string =>

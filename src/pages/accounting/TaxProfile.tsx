@@ -12,7 +12,7 @@ import { TaxProfileForm } from '@/components/accounting/TaxProfileForm';
 const Toast: FC<{ message: string | null }> = ({ message }) => {
   if (!message) return null;
   return (
-    <div className="fixed top-5 right-5 z-50 flex items-center gap-3 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-medium text-white shadow-lg">
+    <div className="fixed top-5 right-5 not-print:max-md:top-[4.5rem] z-50 flex items-center gap-3 rounded-xl bg-emerald-500 px-5 py-3.5 text-sm font-medium text-white shadow-lg">
       <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
       </svg>
