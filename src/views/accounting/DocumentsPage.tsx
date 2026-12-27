@@ -300,8 +300,15 @@ export const DocumentsPage: FC = () => {
   if (!canView) return null; // redirect in flight — don't flash the page
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-gray-50 text-gray-900">
-      <div className="flex min-h-0 flex-1 flex-col px-6 py-8" data-testid="documents-page">
+    // S98 G61b (R-3): under 1024 px the page scrolls as a whole and the list
+    // has its natural height (on a phone the cards above left it 0 px). From
+    // 1024 px up the page keeps the screen's height and the list fills what is
+    // left, but never less than 24rem (DocumentStatusList's frame): page,
+    // section and card keep their automatic minimum there (lg:min-h-auto), so
+    // the 24rem reaches this column, whose floor is its min-content height. A
+    // low screen scrolls the page; a taller one changes nothing.
+    <div className="flex h-full min-h-0 flex-col bg-gray-50 text-gray-900 max-lg:h-auto max-lg:min-h-full lg:min-h-min">
+      <div className="flex min-h-0 flex-1 flex-col px-6 py-8 lg:min-h-auto" data-testid="documents-page">
 
         <PageHeader
           title="Documents"
@@ -362,7 +369,7 @@ export const DocumentsPage: FC = () => {
 
         {/* Status list + single-select filter chips. From here down the page
             is a flex column: the list's frame takes the remaining height. */}
-        <section className="mt-8 flex min-h-0 flex-1 flex-col">
+        <section className="mt-8 flex min-h-0 flex-1 flex-col lg:min-h-auto">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[13px] font-semibold uppercase tracking-wider text-gray-500">
               Document status

@@ -131,6 +131,13 @@ const DuplicateLine: FC<{ row: DocumentRow; onOpen?: (documentId: number | null)
   );
 };
 
+// S98 G61b (R-3): the empty and the error row span a table of at least 56rem,
+// so centred text sat past the right edge of a phone. Under 1024 px it starts
+// at the left and wraps inside the part of the frame that can be seen: the
+// screen less the page's and the cell's padding, and from 768 px the menu too.
+const MESSAGE_CELL = 'px-6 py-12 text-center text-sm text-gray-500 max-lg:text-left';
+const MESSAGE_TEXT = 'max-md:max-w-[calc(100vw-7.5rem)] md:max-lg:max-w-[calc(100vw-23rem)]';
+
 const SkeletonRow: FC = () => (
   <tr>
     {[80, 200, 70, 60, 70, 40].map((w, i) => (
@@ -269,10 +276,15 @@ export const DocumentStatusList: FC<Props> = ({
   };
 
   return (
-    <Card className="flex min-h-0 flex-1 flex-col">
+    <Card className="flex min-h-0 flex-1 flex-col lg:min-h-auto">
       {/* The one scrolling frame (O-S89-E7): both ways, filling the height
-          the page gives it; the header sticks inside it. */}
-      <div className="min-h-0 flex-1 overflow-auto" data-testid="document-table-frame">
+          the page gives it; the header sticks inside it. S98 G61b (R-3): from
+          1024 px up never lower than 24rem (a 0-px basis, not flex-1's 0 %,
+          makes the floor, not the rows, its share of the page's min-content
+          height; with room to spare both give the same); under 1024 px the
+          page gives it no height, so it takes its rows' and scrolls only
+          sideways. */}
+      <div className="min-h-0 flex-1 overflow-auto lg:basis-0 lg:min-h-96" data-testid="document-table-frame">
         <table className="w-full min-w-[56rem] text-sm">
           <thead className="sticky top-0 z-10 bg-white shadow-[inset_0_-1px_0_0_theme(colors.gray.100)]">
             <tr>
@@ -288,14 +300,14 @@ export const DocumentStatusList: FC<Props> = ({
               Array.from({ length: 4 }).map((_, i) => <SkeletonRow key={i} />)
             ) : error ? (
               <tr>
-                <td colSpan={6} className="px-6 py-12 text-center text-sm text-gray-500">
-                  Couldn't load document status — retrying shortly.
+                <td colSpan={6} className={MESSAGE_CELL}>
+                  <div className={MESSAGE_TEXT}>Couldn't load document status — retrying shortly.</div>
                 </td>
               </tr>
             ) : visibleItems.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-6 py-12 text-center text-sm text-gray-500">
-                  {emptyMessage ?? 'No documents yet — upload your first receipt above.'}
+                <td colSpan={6} className={MESSAGE_CELL}>
+                  <div className={MESSAGE_TEXT}>{emptyMessage ?? 'No documents yet — upload your first receipt above.'}</div>
                 </td>
               </tr>
             ) : (

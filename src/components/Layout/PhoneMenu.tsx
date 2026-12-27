@@ -25,10 +25,12 @@ export const WIDE_QUERY = '(min-width: 48rem)';
 // <aside> only, never on a wrapper: the logout question is rendered beside the
 // <aside> and its position:fixed must stay relative to the screen.
 const ASIDE = 'flex flex-col w-60 h-screen bg-[#0A1628] shrink-0';
+// z-[45] (G61b, R-8): above the Tier 2 document panel (z-40) from 449 to
+// 767 px, under the dialogs (z-50) such as the logout question.
 // The drawer is a little wider than the computer's menu (288 px, at most 85 %
 // of the screen) so that the close button clears the logo.
 const ASIDE_PHONE =
-  'not-print:max-md:fixed not-print:max-md:inset-y-0 not-print:max-md:left-0 not-print:max-md:z-40 not-print:max-md:w-[min(18rem,85vw)] not-print:max-md:h-dvh not-print:max-md:overflow-y-auto not-print:max-md:overscroll-contain motion-safe:not-print:max-md:transition-transform';
+  'not-print:max-md:fixed not-print:max-md:inset-y-0 not-print:max-md:left-0 not-print:max-md:z-[45] not-print:max-md:w-[min(18rem,85vw)] not-print:max-md:h-dvh not-print:max-md:overflow-y-auto not-print:max-md:overscroll-contain motion-safe:not-print:max-md:transition-transform';
 export const ASIDE_OPEN = 'not-print:max-md:translate-x-0';
 export const ASIDE_CLOSED = 'not-print:max-md:invisible not-print:max-md:-translate-x-full';
 export const menuAsideClass = (open: boolean): string =>

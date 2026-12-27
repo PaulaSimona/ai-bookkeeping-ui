@@ -57,7 +57,7 @@ const TOAST_STYLES: Record<ToastMsg['variant'], string> = {
 const Toast: FC<{ toast: ToastMsg | null }> = ({ toast }) => {
   if (!toast) return null;
   return (
-    <div className={`fixed top-5 right-5 z-50 max-w-md rounded-xl px-5 py-3.5 text-sm font-medium text-white shadow-lg ${TOAST_STYLES[toast.variant]}`}>
+    <div className={`fixed top-5 right-5 not-print:max-md:top-[4.5rem] z-50 max-w-md rounded-xl px-5 py-3.5 text-sm font-medium text-white shadow-lg ${TOAST_STYLES[toast.variant]}`}>
       {toast.message}
     </div>
   );
