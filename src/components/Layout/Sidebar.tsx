@@ -9,6 +9,15 @@ import { setUser, setInProgress } from '@/store/features/authSlice';
 import { useOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { useStaffMe } from '@/hooks/useStaffMe';
+import { MENU_ID, MenuCloseButton, menuAsideClass, trapMenuTab } from './PhoneMenu';
+
+// S98 G61 (AM-447, Paula's Tier 1 exception 2026-12-26): AppShell owns the
+// phone drawer's state; the <aside> below is the drawer under 768 px and the
+// menu exactly as before from 768 px up (PhoneMenu.tsx). Mounted once.
+interface MenuProps {
+  menuOpen?: boolean;
+  onCloseMenu?: () => void;
+}
 
 // Heroicons outline paths (24×24 viewBox, stroke)
 const Icon: FC<{ path: string }> = ({ path }) => (
@@ -227,7 +236,7 @@ const ClientSwitcher: FC = () => {
   );
 };
 
-const AccountantSidebar: FC = () => {
+const AccountantSidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
@@ -245,7 +254,9 @@ const AccountantSidebar: FC = () => {
 
   return (
     <>
-      <aside className="flex flex-col w-60 h-screen bg-[#0A1628] shrink-0">
+      <aside id={MENU_ID} className={menuAsideClass(menuOpen)} onKeyDown={menuOpen ? trapMenuTab : undefined}>
+        {/* S98 G61: the drawer's close button (phone only, display:none from 768 px). */}
+        <MenuCloseButton onClose={onCloseMenu} />
         {/* Logo — shared with the owner sidebar. */}
         <div className="flex flex-col gap-1.5 px-5 py-4 border-b border-white/10">
           <img src={logoSvg} alt="AI Bookkeeping" className="h-[30px] w-auto" />
@@ -291,7 +302,7 @@ const AccountantSidebar: FC = () => {
   );
 };
 
-export const Sidebar: FC = () => {
+export const Sidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => {
   const navigate  = useNavigate();
   const dispatch  = useDispatch();
   const auth      = useSelector((s: RootState) => s.auth);
@@ -325,12 +336,15 @@ export const Sidebar: FC = () => {
   };
 
   // Accountant persona swaps in a wholly separate sidebar; the owner/Tier-1
-  // return below is byte-preserved.
-  if (isAccountantPersona) return <AccountantSidebar />;
+  // return below is byte-preserved (S98 G61: but for the phone drawer's id,
+  // classes, Tab loop and close button on the <aside>).
+  if (isAccountantPersona) return <AccountantSidebar menuOpen={menuOpen} onCloseMenu={onCloseMenu} />;
 
   return (
     <>
-      <aside className="flex flex-col w-60 h-screen bg-[#0A1628] shrink-0">
+      <aside id={MENU_ID} className={menuAsideClass(menuOpen)} onKeyDown={menuOpen ? trapMenuTab : undefined}>
+        {/* S98 G61: the drawer's close button (phone only, display:none from 768 px). */}
+        <MenuCloseButton onClose={onCloseMenu} />
         {/* Logo */}
         <div className="flex flex-col gap-1.5 px-5 py-4 border-b border-white/10">
           <img src={logoSvg} alt="AI Bookkeeping" className="h-[30px] w-auto" />

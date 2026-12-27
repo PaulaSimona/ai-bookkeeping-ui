@@ -122,12 +122,25 @@ interface Refusal {
 export const PORTAL_REREADS = 5;
 export const PORTAL_REREAD_MS = 3000;
 
-// The line under a first trial's button (the cards' and the chosen plan's box).
+// A first trial's button and the line under it, on the cards (the chosen
+// plan's box has its own words since S98 G61).
 const FIRST_TRIAL_LABEL = 'Start Free Trial';
 const FIRST_TRIAL_BELOW = '15-day free trial · no card needed · cancel anytime';
-// S98 G60 (AM-444): the words of the chosen plan's box.
+// S98 G60 (AM-444): the chosen plan's card says so.
 const CHOSEN_BADGE = 'Your choice';
-const CHOSEN_OTHER = 'Want another plan? Choose it below.';
+// S98 G61 (AM-448): the box's words, approved by Paula. The name, the number
+// of documents and the price come from T2_PLANS, never from the address.
+const CHOSEN_BUTTON = 'Start my free trial';
+const CHOSEN_BELOW = 'No card needed. Nothing is charged during the 15 days. Cancel anytime.';
+export const chosenTerms = (plan: { docs: string; price: string }): string =>
+  `${plan.docs} a month. ${plan.price} after your 15-day free trial.`;
+// S98 G61 (R-2): once the answer is "go to Stripe" the button stays busy while
+// the browser leaves. A page restored by Back (pageshow, persisted) is live
+// again at once; a page that never leaves is live again after this long.
+export const LEAVING_MS = 15000;
+
+// Who pressed: the box or a card (only the pressed one says "Starting…").
+type Busy = { key: string; from: 'box' | 'card' } | null;
 
 const LIVE_STATUSES = ['trialing', 'active', 'past_due'];
 const STOPPED_STATUSES = ['paused', 'unpaid', 'incomplete'];
@@ -139,11 +152,12 @@ const PlanCard: FC<{
   plan: PlanDef;
   view: CardView;
   busy: boolean;
+  startsOff: boolean;
   portalBusy: boolean;
   chosen: boolean;
   onCheckout: (p: PlanDef) => void;
   onPortal: () => void;
-}> = ({ plan, view, busy, portalBusy, chosen, onCheckout, onPortal }) => {
+}> = ({ plan, view, busy, startsOff, portalBusy, chosen, onCheckout, onPortal }) => {
   const cardCls = plan.highlight
     ? 'bg-gray-900 text-white border border-gray-900'
     : 'bg-white text-gray-900 border border-gray-200';
@@ -164,7 +178,8 @@ const PlanCard: FC<{
           <span
             data-testid={`plan-badge-${plan.key}`}
             className={`rounded-full px-3 py-1 text-xs font-semibold ${
-              plan.highlight ? 'bg-[var(--color-primary)]/20 text-blue-300' : 'bg-[var(--color-primary)]/10 text-[var(--color-primary)]'
+              // S98 G61 (R-7): on a white card the darker blue reaches 4.5 : 1.
+              plan.highlight ? 'bg-[var(--color-primary)]/20 text-blue-300' : 'bg-[var(--color-primary)]/10 text-[var(--color-primary-hover)]'
             }`}
           >
             {tag}
@@ -183,7 +198,8 @@ const PlanCard: FC<{
         <>
           <button
             type="button"
-            disabled={!plan.priceId || busy}
+            // S98 G61 (R-9): while any start is out, every start button is off.
+            disabled={!plan.priceId || startsOff}
             onClick={() => onCheckout(plan)}
             className={btnCls}
           >
@@ -229,7 +245,8 @@ export const AdvancedPlans: FC = () => {
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;
 
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [manageHidden, setManageHidden] = useState(false);
@@ -257,7 +274,9 @@ export const AdvancedPlans: FC = () => {
     s.can_start_checkout === true &&
     !s.had_trial;
   // S98 G60 (AM-444): the box above the cards, ONLY in that state.
-  const chosenPlan = firstTrialPossible ? chosenPlanDef : null;
+  // S98 G61 (R-4): and only with a price ID; without one the page is as
+  // without a choice (no box, no badge).
+  const chosenPlan = firstTrialPossible && chosenPlanDef?.priceId ? chosenPlanDef : null;
 
   // ── The portal return (trace 7.3) ──────────────────────────────────────────
   // The marker is taken (and removed) FIRST, once per mount; then at most 5
@@ -298,10 +317,28 @@ export const AdvancedPlans: FC = () => {
     const marker = markerRef.current;
     if (marker && s && differsFromMarker(s, marker)) pollStop.current = true;
   }, [s]);
-  // A return by the Back button can restore the page without a load.
+  // A start is over: the guard and the busy state are released.
+  const releaseStart = () => {
+    if (leaveTimer.current !== null) clearTimeout(leaveTimer.current);
+    leaveTimer.current = null;
+    checkoutInFlight.current = false;
+    setBusy(null);
+  };
+  const releaseRef = useRef(releaseStart);
+  releaseRef.current = releaseStart;
+  useEffect(
+    () => () => {
+      if (leaveTimer.current !== null) clearTimeout(leaveTimer.current);
+    },
+    [],
+  );
+  // A return by the Back button can restore the page without a load (and,
+  // after Stripe, as it was: "Starting…" and all; R-2).
   useEffect(() => {
     const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) void refetchRef.current();
+      if (!e.persisted) return;
+      releaseRef.current();
+      void refetchRef.current();
     };
     window.addEventListener('pageshow', onShow);
     return () => window.removeEventListener('pageshow', onShow);
@@ -338,17 +375,23 @@ export const AdvancedPlans: FC = () => {
   }, [wantsReceiptPlan]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
-  const handleCheckout = async (plan: PlanDef) => {
+  const handleCheckout = async (plan: PlanDef, from: 'box' | 'card') => {
     if (!plan.priceId || !mayPress) return;
     // S98 G60 (AM-444): one press, one call, even for two presses before a
-    // render (the chosen plan's box and its card share this busy state).
+    // render (the chosen plan's box and every card share this guard).
     if (checkoutInFlight.current) return;
     checkoutInFlight.current = true;
     setNotice(null);
-    setBusyKey(plan.key);
+    setBusy({ key: plan.key, from });
+    let leaving = false;
     try {
       const out = await createCheckout(plan.priceId);
-      if (out.kind === 'refused') {
+      if (out.kind === 'redirect') {
+        // S98 G61 (R-2): the page is navigating to Stripe; stay busy, so a
+        // second press cannot make a second Stripe page.
+        leaving = true;
+        leaveTimer.current = setTimeout(() => releaseRef.current(), LEAVING_MS);
+      } else if (out.kind === 'refused') {
         // Read the status again and render that state; if the read fails,
         // the 409's code decides (never "already active" from the 409 alone).
         const again = await refetch({ keepOnFailure: true });
@@ -358,10 +401,8 @@ export const AdvancedPlans: FC = () => {
       } else if (out.kind === 'error') {
         setNotice({ kind: 'error', text: out.message });
       }
-      // 'redirect' → the page is navigating to Stripe; nothing to do.
     } finally {
-      checkoutInFlight.current = false;
-      setBusyKey(null);
+      if (!leaving) releaseStart();
     }
   };
 
@@ -619,19 +660,17 @@ export const AdvancedPlans: FC = () => {
             className="mb-6 rounded-2xl border-2 border-[var(--color-primary)] bg-white p-6 shadow-sm"
           >
             <h2 className="text-lg font-semibold text-gray-900">You chose {chosenPlan.name}</h2>
-            <p className="mt-1 text-sm text-gray-600">
-              {chosenPlan.price} after the free trial. {chosenPlan.docs}.
-            </p>
+            <p className="mt-1 text-sm text-gray-600">{chosenTerms(chosenPlan)}</p>
+            {/* On a phone the button has the full width of the box. */}
             <button
               type="button"
-              disabled={!chosenPlan.priceId || busyKey === chosenPlan.key}
-              onClick={() => void handleCheckout(chosenPlan)}
-              className="mt-4 inline-flex h-11 items-center justify-center rounded-lg bg-[var(--color-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={busy !== null}
+              onClick={() => void handleCheckout(chosenPlan, 'box')}
+              className="mt-4 inline-flex h-11 items-center justify-center rounded-lg bg-[var(--color-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50 max-md:w-full"
             >
-              {busyKey === chosenPlan.key ? 'Starting…' : FIRST_TRIAL_LABEL}
+              {busy?.from === 'box' ? 'Starting…' : CHOSEN_BUTTON}
             </button>
-            <p className="mt-2 text-xs text-gray-500">{FIRST_TRIAL_BELOW}</p>
-            <p className="mt-3 text-sm text-gray-700">{CHOSEN_OTHER}</p>
+            <p className="mt-2 text-xs text-gray-500">{CHOSEN_BELOW}</p>
           </div>
         )}
 
@@ -641,10 +680,11 @@ export const AdvancedPlans: FC = () => {
               key={plan.key}
               plan={plan}
               view={cardViewOf(plan)}
-              busy={busyKey === plan.key}
+              busy={busy?.from === 'card' && busy.key === plan.key}
+              startsOff={busy !== null}
               portalBusy={opening}
               chosen={chosenPlan?.key === plan.key}
-              onCheckout={handleCheckout}
+              onCheckout={(p) => void handleCheckout(p, 'card')}
               onPortal={handleStatePortal}
             />
           ))}

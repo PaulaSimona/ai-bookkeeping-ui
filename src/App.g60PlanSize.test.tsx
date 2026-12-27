@@ -44,9 +44,10 @@ type SizeRow = {
   index: number;
 };
 const SIZE_ROWS: SizeRow[] = [
-  { size: 'starter', name: 'Starter', line: '$99 CAD/USD per month after the free trial. 150 documents.', priceId: 'price_test_starter', index: 0 },
-  { size: 'growth', name: 'Growth', line: '$199 CAD/USD per month after the free trial. 250 documents.', priceId: 'price_test_growth', index: 1 },
-  { size: 'pro', name: 'Pro', line: '$399 CAD/USD per month after the free trial. 500 documents.', priceId: 'price_test_pro', index: 2 },
+  // S98 G61 (AM-448): the box's words as Paula approved them (restated from G60's).
+  { size: 'starter', name: 'Starter', line: '150 documents a month. $99 CAD/USD per month after your 15-day free trial.', priceId: 'price_test_starter', index: 0 },
+  { size: 'growth', name: 'Growth', line: '250 documents a month. $199 CAD/USD per month after your 15-day free trial.', priceId: 'price_test_growth', index: 1 },
+  { size: 'pro', name: 'Pro', line: '500 documents a month. $399 CAD/USD per month after your 15-day free trial.', priceId: 'price_test_pro', index: 2 },
 ];
 const GROWTH = SIZE_ROWS[1];
 
@@ -54,7 +55,11 @@ const PASSWORD = 'Str0ng!pass';
 const OTHER_SESSION =
   'You are signed in to another account in this browser. Signing in to your new account signs that one out.';
 const BELOW = '15-day free trial · no card needed · cancel anytime';
+// S98 G61 (AM-448): G60's last line of the box is gone; the box has its own
+// button and line, the cards keep theirs.
 const OTHER_PLAN = 'Want another plan? Choose it below.';
+const BOX_BUTTON = 'Start my free trial';
+const BOX_BELOW = 'No card needed. Nothing is charged during the 15 days. Cancel anytime.';
 
 // ─── A server that answers as the backend's routes do ───────────────────────
 
@@ -275,14 +280,24 @@ const expectTheBox = async (row: SizeRow) => {
   expect(scope.getByRole('heading').textContent).toBe(`You chose ${row.name}`);
   expect(scope.getByText(row.line)).toBeInTheDocument();
   expect(scope.getAllByRole('button')).toHaveLength(1);
-  expect(scope.getByRole('button', { name: 'Start Free Trial' })).toBeEnabled();
-  expect(scope.getByText(BELOW)).toBeInTheDocument();
-  expect(scope.getByText(OTHER_PLAN)).toBeInTheDocument();
+  expect(scope.getByRole('button', { name: BOX_BUTTON })).toBeEnabled();
+  expect(scope.getByText(BOX_BELOW)).toBeInTheDocument();
+  expect(scope.queryByText(BELOW)).toBeNull();
+  expect(screen.queryByText(OTHER_PLAN)).toBeNull();
+  // The box's four lines, exactly, in this order.
+  expect(Array.from(box.children).map((el) => el.textContent)).toEqual([
+    `You chose ${row.name}`,
+    row.line,
+    BOX_BUTTON,
+    BOX_BELOW,
+  ]);
   expect(badgeTexts()).toEqual(
     ['starter', 'growth', 'pro'].map((k) => (k === row.size ? 'Your choice' : k === 'growth' ? 'Most chosen' : null)),
   );
-  // Every plan stays one press away.
-  expect(screen.getAllByRole('button', { name: 'Start Free Trial' })).toHaveLength(4);
+  // Every plan stays one press away; the cards keep their own words.
+  expect(screen.getAllByRole('button', { name: 'Start Free Trial' })).toHaveLength(3);
+  expect(screen.getAllByText(BELOW)).toHaveLength(3);
+  expect(screen.getAllByRole('button', { name: BOX_BUTTON })).toHaveLength(1);
 };
 
 const expectNoBox = async () => {
@@ -293,7 +308,7 @@ const expectNoBox = async () => {
 };
 
 const pressTheBox = async () => {
-  const button = within(chosenBox()!).getByRole('button', { name: 'Start Free Trial' });
+  const button = within(chosenBox()!).getByRole('button', { name: BOX_BUTTON });
   await act(async () => {
     fireEvent.click(button);
   });
@@ -354,7 +369,7 @@ describe('G60 the same browser', () => {
     expect(localStorage.getItem(signupChoice.keyFor(email))).toBeNull();
     expect(localStorage.getItem(signupChoice.sizeKeyFor(email))).toBeNull();
     // A double press: one call.
-    const button = within(chosenBox()!).getByRole('button', { name: 'Start Free Trial' });
+    const button = within(chosenBox()!).getByRole('button', { name: BOX_BUTTON });
     await act(async () => {
       fireEvent.click(button);
       fireEvent.click(button);
