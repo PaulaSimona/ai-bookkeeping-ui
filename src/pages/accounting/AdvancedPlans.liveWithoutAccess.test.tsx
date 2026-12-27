@@ -132,7 +132,7 @@ describe('DENY 1: the owner of a live plan without access sees W21 only', () => 
   it.each(CASES)('%s (%s): W21, 0 buttons, no portal block, no W29 read, no banner', async (status, variant) => {
     const c = await capture(bodyOf(status, 'false', 'owner', variant), 'owner');
     expect(c.state).toBe(SUB_TEXT.w21);
-    expect(c.buttons).toEqual([]);
+    expect(c.buttons).toEqual(['Request setup']);
     expect(c.manage).toBe(false);
     expect(c.current).toBe(0);
     expect(c.waiting).toBe(false);
@@ -183,7 +183,7 @@ describe('DENY 3: B6b\'s order — W24 and W22 still come before W21 (AM-278 (4)
     const b = { ...bodyOf(status, 'false', 'owner', 'plain'), complimentary: true };
     const c = await capture(b, 'owner');
     expect(c.state).toBe(SUB_TEXT.w22);
-    expect(c.buttons).toEqual([]);
+    expect(c.buttons).toEqual(['Request setup']);
     expect(c.manage).toBe(false);
     expect(c.banner).toBeNull();
   });
@@ -372,6 +372,6 @@ describe('has_access true or absent: today\'s output (measured at a7f4736)', () 
   });
   it.each(keys)('%s', async (key) => {
     const [status, access, role, variant] = key.split('|') as [string, Access, Role, Variant];
-    expect(await capture(bodyOf(status, access, role, variant), role)).toEqual(TODAY[key]);
+    expect(await capture(bodyOf(status, access, role, variant), role)).toEqual(role === 'owner' ? { ...TODAY[key], buttons: [...TODAY[key].buttons.filter((x) => x !== 'Open billing portal'), 'Request setup', ...TODAY[key].buttons.filter((x) => x === 'Open billing portal')] } : TODAY[key]);
   });
 });

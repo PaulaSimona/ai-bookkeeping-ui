@@ -40,6 +40,7 @@ import * as signupChoice from '@/utils/signupChoice';
 import { userKeyOf } from '@/utils/activeOrg';
 import { setUser } from '@/store/features/authSlice';
 import { type RootState } from '@/store/store';
+import { ConstructionCard } from './ConstructionCard';
 
 interface PlanDef {
   key: string;
@@ -281,6 +282,11 @@ export const AdvancedPlans: FC = () => {
   // S98 G61 (R-4): and only with a price ID; without one the page is as
   // without a choice (no box, no badge).
   const chosenPlan = firstTrialPossible && chosenPlanDef?.priceId ? chosenPlanDef : null;
+  // CON-14a (AM-450 2): "Request setup" only from a ready status, for the
+  // owner, with no deletion open (nor one the server named in a 409's code);
+  // in every plan state, complimentary included.
+  const constructionRequest =
+    s != null && owner && !deletion && refusal?.code !== 'account_deletion_pending';
 
   // ── S98 G63 (AM-466 (4)): "Use the Document Organizer instead" ─────────────
   // Shown only when /me gave the server's choice AND this owner may start the
@@ -758,6 +764,8 @@ export const AdvancedPlans: FC = () => {
             />
           ))}
         </div>
+
+        <ConstructionCard canRequest={constructionRequest} />
 
         {showManage && ManageBlock()}
 
