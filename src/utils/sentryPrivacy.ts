@@ -88,7 +88,11 @@ export function privateBreadcrumb(breadcrumb: Breadcrumb, hint?: BreadcrumbHint)
   }
 }
 
-/** Sentry's beforeSend: the page's own address and the referrer cut; each part that cannot be cleaned is removed. */
+/**
+ * Sentry's beforeSend: the page's own address and the referrer cut; the copy of a
+ * thrown or rejected object (extra.__serialized__) removed; each part that cannot
+ * be cleaned is removed.
+ */
 export function privateEvent(event: ErrorEvent): ErrorEvent {
   try {
     if (event.request) {
@@ -119,6 +123,18 @@ export function privateEvent(event: ErrorEvent): ErrorEvent {
     }
   } catch {
     try { delete event.exception; } catch { /* nothing more can be done for this part */ }
+  }
+  // A plain object or an Event thrown or rejected arrives as a copy of its fields
+  // (for an Event, its target as Sentry's element text with aria-label, title, alt
+  // and name). The message "Object captured ... with keys: ..." stays (R-3).
+  try {
+    if (event.extra && '__serialized__' in event.extra) {
+      const extra = { ...event.extra };
+      delete extra.__serialized__;
+      event.extra = extra;
+    }
+  } catch {
+    try { delete event.extra; } catch { /* nothing more can be done for this part */ }
   }
   return event;
 }

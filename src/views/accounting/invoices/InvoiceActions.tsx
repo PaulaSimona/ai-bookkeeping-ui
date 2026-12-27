@@ -316,11 +316,11 @@ const CreditNoteDialog: FC<{ busy: boolean; error?: string | null; onClose: () =
             </div>
             <label className={PHONE_LABELLED}>
               <span className={PHONE_LABEL}>Qty</span>
-              <input className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Qty" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
+              <input className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Qty" aria-label="Qty" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
             </label>
             <label className={PHONE_LABELLED}>
               <span className={PHONE_LABEL}>Unit price</span>
-              <input className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+              <input className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Price" aria-label="Unit price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
             </label>
           </div>
         ))}

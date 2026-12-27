@@ -119,6 +119,13 @@ describe('the credit note\'s lines on a phone (G61c, AM-482)', () => {
       expect(label?.querySelector('span')?.className).toBe(PHONE_LABEL);
     }
   });
+
+  it('Qty and Unit price have their own names at every width (R-1): aria-label, the placeholder "Price" stays', async () => {
+    const user = userEvent.setup();
+    await openDialog(user);
+    expect(screen.getByPlaceholderText('Qty').getAttribute('aria-label')).toBe('Qty');
+    expect(screen.getByPlaceholderText('Price').getAttribute('aria-label')).toBe('Unit price');
+  });
 });
 
 describe('Record payment below 376 px (G61c, R-5, F-3)', () => {

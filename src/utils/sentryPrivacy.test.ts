@@ -218,3 +218,55 @@ describe('a function of ours that fails drops the record, never the report, and 
     ]);
   });
 });
+
+describe('a thrown or rejected object arrives without its copy (extra.__serialized__, R-3; the real Sentry client)', () => {
+  const sent: string[] = [];
+  const reports = () => sent.flatMap((body) => {
+    const lines = body.split('\n').filter(Boolean);
+    return lines.slice(1).filter((_, i) => i % 2 === 1).map((l) => JSON.parse(l)).filter((p) => p.exception);
+  });
+
+  beforeAll(() => {
+    Sentry.init({
+      dsn: 'http://publickey@127.0.0.1:9/1',
+      beforeBreadcrumb: privateBreadcrumb,
+      beforeSend: privateEvent,
+      transport: (options) =>
+        Sentry.createTransport(options, (request) => {
+          sent.push(decode(request.body));
+          return Promise.resolve({ statusCode: 200 });
+        }),
+    });
+    Sentry.setExtra('kept', 'yes');
+  });
+
+  afterAll(async () => {
+    await Sentry.close(2000);
+  });
+
+  it('a plain object: its fields are not sent; the message with its keys, the other extras and the report stay', async () => {
+    sent.length = 0;
+    Sentry.captureException({ client: `CNRYobj ${NAME}`, amount: 'CNRYamount' });
+    await Sentry.flush(2000);
+    expect(reports()).toHaveLength(1);
+    const ev = reports()[0];
+    expect(ev.exception.values[0].value).toBe('Object captured as exception with keys: amount, client');
+    expect(ev.extra).toEqual({ kept: 'yes' });
+    expect(sent.join('')).not.toMatch(/CNRY|Ruiz/);
+  });
+
+  it('an Event whose target has an aria-label: the label, title and name of the element are not sent; the message stays', async () => {
+    sent.length = 0;
+    const button = add('button', { class: 'pay', 'aria-label': `CNRYevtaria ${NAME}`, title: 'CNRYevttitle', name: 'CNRYevtname' });
+    let clicked: Event | undefined;
+    button.addEventListener('click', (e) => { clicked = e; });
+    button.click();
+    Sentry.captureException(clicked);
+    await Sentry.flush(2000);
+    expect(reports()).toHaveLength(1);
+    const ev = reports()[0];
+    expect(ev.exception.values[0].value).toMatch(/^Event `MouseEvent` \(type=click\) captured as exception/);
+    expect(ev.extra).toEqual({ kept: 'yes' });
+    expect(sent.join('')).not.toMatch(/CNRY|Ruiz/);
+  });
+});

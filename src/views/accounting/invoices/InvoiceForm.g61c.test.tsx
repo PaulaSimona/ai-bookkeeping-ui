@@ -197,6 +197,21 @@ describe('InvoiceForm: a line on a phone (G61c, AM-482)', () => {
     );
   });
 
+  it('each field of a line has its own name at every width, and the remove button is "Remove line" (R-1, R-5)', async () => {
+    // From 768 px up the small label word is display:none, so the field's name
+    // comes from aria-label (jsdom has no CSS: the attribute itself is pinned).
+    renderAt('/accounting/invoices/new');
+    await accountsLoaded();
+    const row = lineRow();
+    expect(screen.getByPlaceholderText('Qty').getAttribute('aria-label')).toBe('Qty');
+    expect(screen.getByPlaceholderText('Unit price').getAttribute('aria-label')).toBe('Unit price');
+    expect(row.querySelector('select')?.getAttribute('aria-label')).toBe('Tax');
+    const remove = screen.getByTitle('Remove line');
+    expect(remove.getAttribute('aria-label')).toBe('Remove line');
+    expect(screen.getByRole('button', { name: 'Remove line' })).toBe(remove);
+    expect(remove.textContent?.trim()).toBe('✕');
+  });
+
   it('the Customer select stays inside its card on a phone (R-4); as before from 768 px up', async () => {
     renderAt('/accounting/invoices/new');
     await waitFor(() => expect(screen.getByRole('option', { name: 'Birch Inc' })).toBeInTheDocument());

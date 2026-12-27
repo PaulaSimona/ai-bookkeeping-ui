@@ -243,14 +243,14 @@ export const InvoiceForm: FC = () => {
                 <label className={PHONE_LABELLED}>
                   <span className={PHONE_LABEL}>Qty</span>
                   <input
-                    className={`${inputCls} col-span-1 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Qty" inputMode="decimal"
+                    className={`${inputCls} col-span-1 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Qty" aria-label="Qty" inputMode="decimal"
                     value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })}
                   />
                 </label>
                 <label className={PHONE_LABELLED}>
                   <span className={PHONE_LABEL}>Unit price</span>
                   <input
-                    className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Unit price" inputMode="decimal"
+                    className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Unit price" aria-label="Unit price" inputMode="decimal"
                     value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })}
                   />
                 </label>
@@ -258,7 +258,7 @@ export const InvoiceForm: FC = () => {
                   <label className={`${PHONE_LABELLED} not-print:max-md:flex-1`}>
                     <span className={PHONE_LABEL}>Tax</span>
                     <select
-                      className={`${inputCls} col-span-1 ${PHONE_FIELD}`}
+                      className={`${inputCls} col-span-1 ${PHONE_FIELD}`} aria-label="Tax"
                       value={l.tax_treatment} onChange={(e) => setLine(i, { tax_treatment: e.target.value as TaxTreatment })}
                     >
                       {TAX_TREATMENTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -266,7 +266,7 @@ export const InvoiceForm: FC = () => {
                   </label>
                   <button
                     className={`col-span-1 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30 ${PHONE_REMOVE}`}
-                    onClick={() => removeLine(i)} disabled={lines.length <= 1} title="Remove line"
+                    onClick={() => removeLine(i)} disabled={lines.length <= 1} title="Remove line" aria-label="Remove line"
                   >
                     ✕
                   </button>
