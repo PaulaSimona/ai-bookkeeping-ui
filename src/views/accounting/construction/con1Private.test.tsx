@@ -106,7 +106,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
     await user.click(within(details).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(w.sent().filter((x) => !x.startsWith('GET'))).toEqual([`PATCH /persons/${danaId}/`, `POST /persons/${danaId}/rates/`]));
     expect(await within(danaRow).findByText(`$${RATE_TYPED} an hour`)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
+    // CON-1c: the equipment row shows its cost with no press.
     await screen.findAllByText(`$${RATE} an hour`);
     // A person added with a phone and an e-mail of their own.
     const add = screen.getByRole('form', { name: 'Add a person' });

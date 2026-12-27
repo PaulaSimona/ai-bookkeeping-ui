@@ -1,6 +1,6 @@
 // The construction setup (CON-1 screens; AM-488: it stands in Settings →
 // Construction, under the switch, while construction is on). People, crews,
-// machines, work types, areas, overtime and "So a cost is not counted twice".
+// equipment, work types, areas, overtime and "So a cost is not counted twice".
 // Owner only: the tab is drawn for the owner of a business whose settings
 // answer says available: true. Nothing is kept outside this component's own
 // state, so leaving the tab drops the rates; the caller gives it the active
@@ -14,6 +14,7 @@ import {
   companyToday,
   CREWS_URL,
   MACHINES_URL,
+  machineRatesUrl,
   PERSONS_URL,
   personRatesUrl,
   useConstructionList,
@@ -39,7 +40,7 @@ import { PeopleSection, personAnchor } from './PeopleSection';
 export const STEPS = [
   { id: 'people', label: 'People' },
   { id: 'crews', label: 'Crews' },
-  { id: 'machines', label: 'Machines' },
+  { id: 'machines', label: 'Equipment' },
   { id: 'work-types', label: 'Work types' },
   { id: 'areas', label: 'Areas' },
   { id: 'overtime', label: 'Overtime' },
@@ -54,7 +55,7 @@ const NotCountedTwice: FC = () => (
         {NOT_COUNTED_TWICE_TITLE}
       </h2>
       <p className="mt-2 text-sm text-gray-700">
-        The wages of your people, and the fuel and repairs of your own machines, are already in the cost per hour. So
+        The wages of your people, and the fuel and repairs of your own equipment, are already in the cost per hour. So
         in Settings → Projects, the accounts for wages, fuel and repairs should have no job cost category.
       </p>
       <p className="mt-2 text-sm text-gray-700">
@@ -94,6 +95,8 @@ export const ConstructionSetup: FC<{
   // is there, else one read per person (at most 4 at a time, never twice).
   const activePeople = useMemo(() => people.items.filter((p) => p.active), [people.items]);
   const costs = useRowCosts(activePeople, personRatesUrl);
+  // D-5 / AM-489 B 4: the same for each piece of equipment.
+  const machineCosts = useRowCosts(machines.items, machineRatesUrl);
 
   // Where each person is now (open places of active crews).
   const placeOf = useMemo(() => {
@@ -183,7 +186,7 @@ export const ConstructionSetup: FC<{
         onChanged={refetchPeopleAndCrews}
       />
       <CrewsSection crews={crews} costs={costs} today={today} onChanged={refetchPeopleAndCrews} onAddCost={addCost} />
-      <MachinesSection machines={machines} />
+      <MachinesSection machines={machines} costs={machineCosts} today={today} />
       <WorkTypesSection workTypes={workTypes} />
       <AreasSection areas={areas} />
       <OvertimeSection settings={settings} save={save} refetch={refetchSettings} />

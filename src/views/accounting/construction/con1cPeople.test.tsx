@@ -588,7 +588,7 @@ describe('D-4: a list that failed shows no empty line, no count, and Try again',
     expect(await screen.findByText('People: 4 added')).toBeInTheDocument();
   });
 
-  it('crews, machines, work types and areas', async () => {
+  it('crews, equipment, work types and areas', async () => {
     for (const part of ['/crews/', '/machines/', '/work-types/', '/areas/']) w.answerNext('GET', (url) => url.endsWith(part), DROPPED);
     const user = userEvent.setup();
     renderSetup();
@@ -596,7 +596,7 @@ describe('D-4: a list that failed shows no empty line, no count, and Try again',
     expect(screen.getByText('Equipment: could not load the list')).toBeInTheDocument();
     for (const [region, empty, words] of [
       ['Crews', /No crew yet/, 'the list of crews'],
-      ['Machines', /No machine yet/, 'the list of machines'],
+      ['Equipment', /No equipment yet/, 'the list of equipment'],
       ['Work types', /No work type yet/, 'the list of work types'],
       ['Areas', /No area yet/, 'the list of areas'],
     ] as [string, RegExp, string][]) {

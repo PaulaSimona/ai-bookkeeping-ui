@@ -535,9 +535,9 @@ describe('R-4: no aria-label carries a name (AM-482 B 4)', () => {
     await ready();
     await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
     await user.click(within(form('Edit Dana Ruiz')).getByRole('button', { name: 'More' }));
-    await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
-    await screen.findByRole('form', { name: 'New rate for CAT 320 excavator' });
-    expect(screen.getByRole('form', { name: 'Details of CAT 320 excavator' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit CAT 320 excavator' }));
+    expect(screen.getByRole('form', { name: 'Edit CAT 320 excavator' })).toBeInTheDocument();
+    await user.click(within(form('Edit CAT 320 excavator')).getByRole('button', { name: 'More' }));
     expect(screen.getByRole('list', { name: 'Other names of CAT 320 excavator' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove the other name 320' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));

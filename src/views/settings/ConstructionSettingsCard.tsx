@@ -23,7 +23,7 @@ import { ConstructionSetup } from '@/views/accounting/construction/ConstructionS
 import { Banner, button2Cls, buttonCls, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
 
 export const SWITCH_PROJECTS_FIRST = 'Switch Projects on first.';
-export const OFF_KEEPS = 'Switching construction off deletes nothing. Your people, crews, machines and rates are kept.';
+export const OFF_KEEPS = 'Switching construction off deletes nothing. Your people, crews, equipment and rates are kept.';
 
 // A read that failed (not a "no"): said in the tab, with Try again (R-7).
 export const ConstructionSettingsFailed: FC<{ retry: () => void }> = ({ retry }) => (
@@ -83,7 +83,7 @@ export const ConstructionSettingsTab: FC<{ construction: ConstructionSettingsSta
             Construction
           </h2>
           <p className="mt-1 text-sm text-gray-600">
-            Your people, crews and machines, and what an hour of each costs you. Only you see this.
+            Your people, crews and equipment, and what an hour of each costs you. Only you see this.
           </p>
 
           {/* R-6 (AM-482 B 3): the line is chosen once Projects is read, so

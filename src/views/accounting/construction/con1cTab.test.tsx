@@ -127,7 +127,7 @@ describe('the tab for the owner (AM-488 A 1, A 2)', () => {
     await screen.findByRole('region', { name: 'People' });
     const headings = screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent);
     expect(headings[0]).toBe('Construction');
-    expect(headings.slice(1)).toEqual(['What is done and what is missing', 'People', 'Crews', 'Machines', 'Work types', 'Areas', 'Overtime', 'So a cost is not counted twice']);
+    expect(headings.slice(1)).toEqual(['What is done and what is missing', 'People', 'Crews', 'Equipment', 'Work types', 'Areas', 'Overtime', 'So a cost is not counted twice']);
     // The switch card is one compact card: the switch and Save on one form.
     const form = screen.getByRole('checkbox', { name: 'Turn construction on' }).closest('form')!;
     expect(within(form).getByRole('button', { name: 'Save' })).toBeInTheDocument();

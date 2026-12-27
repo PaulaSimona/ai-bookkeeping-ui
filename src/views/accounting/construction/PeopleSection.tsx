@@ -101,15 +101,23 @@ export const personAnchor = (personId: string) => `person-${personId}`;
 export const REMOVE_KEEPS = 'Their past hourly costs stay in your records, without their name.';
 
 export const costWords = (rate: string) => `${money(rate)} an hour`;
-const twoDecimals = (typed: string) => {
+export const twoDecimals = (typed: string) => {
   const m = /^\s*(\d+)(?:\.(\d{1,2}))?\s*$/.exec(typed);
   return m ? `${Number(m[1])}.${(m[2] ?? '').padEnd(2, '0')}` : typed.trim();
 };
 // The name as the server keeps it, near enough to know our own new row.
-const sameName = (a: string, b: string) => a.normalize('NFC').replace(/\s+/g, ' ').trim() === b.normalize('NFC').replace(/\s+/g, ' ').trim();
-const join = (parts: string[]) =>
+export const sameName = (a: string, b: string) => a.normalize('NFC').replace(/\s+/g, ' ').trim() === b.normalize('NFC').replace(/\s+/g, ' ').trim();
+export const join = (parts: string[]) =>
   parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// After a cost is saved: a cost in force today is known from the answer; one
+// from a later day, or a back-dated one that a later cost may cover, is read
+// again (one read).
+export const afterCostSaved = (costs: RowCosts, id: string, cost: { rate: string; effective_from: string }, today: string) => {
+  if (cost.effective_from <= today && (costs.costOf(id).state !== 'known' || cost.effective_from === today)) costs.setKnown(id, cost.rate);
+  else costs.reread(id);
+};
 
 // ── The cost in a row ────────────────────────────────────────────────────────
 export const CostLine: FC<{ cost: RowCost; nameId: string; onRetry: () => void }> = ({ cost, nameId, onRetry }) => {
@@ -172,10 +180,10 @@ const BOX_FIELD: Record<string, string> = {
 };
 const MORE_FIELDS = ['officeRoles', 'roleLabel', 'costFrom'];
 
-type Res = { status?: number; data?: any } | null | undefined;
+export type Res = { status?: number; data?: any } | null | undefined;
 
 // Walks a list (at most 5 pages of 200) for a row not known before.
-const findNew = async <T extends { id: string },>(url: string, known: Set<string>, match: (row: T) => boolean): Promise<T | null | 'failed'> => {
+export const findNew = async <T extends { id: string },>(url: string, known: Set<string>, match: (row: T) => boolean): Promise<T | null | 'failed'> => {
   for (let page = 1; page <= 5; page += 1) {
     // eslint-disable-next-line no-await-in-loop
     const res: Res = await api.get(url, { params: { page, page_size: 200 } });
@@ -713,7 +721,7 @@ export const PersonBox: FC<{
                 {(p) => <input {...p} type="date" className={fieldCls} value={costFrom} readOnly={ro} onChange={(e) => setCostFrom(e.target.value)} />}
               </Field>
             )}
-            {mode === 'edit' && person && <OlderCosts personId={person.id} nameId={nameId!} />}
+            {mode === 'edit' && person && <CostHistory url={personRatesUrl(person.id)} />}
             {mode === 'edit' && person && person.active && (
               <div className="sm:col-span-2">
                 <RemoveDetails person={person} onRemoved={() => onSaved({ person: { ...person, active: false }, cost: null, complete: true })} />
@@ -754,8 +762,8 @@ export const PersonBox: FC<{
 };
 
 // ── The older costs (under "More", read when it opens) ───────────────────────
-const OlderCosts: FC<{ personId: string; nameId: string }> = ({ personId }) => {
-  const { rates, error, isLoading, refetch } = useRates(personRatesUrl(personId));
+export const CostHistory: FC<{ url: string }> = ({ url }) => {
+  const { rates, error, isLoading, refetch } = useRates(url);
   return (
     <div className="sm:col-span-2">
       {isLoading ? (
@@ -955,10 +963,7 @@ export const PeopleSection: FC<{
                   focusCost={focusCost}
                   onSaved={({ person: answer, cost, complete }) => {
                     if (answer) keep(answer);
-                    if (cost) {
-                      if (cost.effective_from <= today && (costs.costOf(person.id).state !== 'known' || cost.effective_from === today)) costs.setKnown(person.id, cost.rate);
-                      else costs.reread(person.id);
-                    }
+                    if (cost) afterCostSaved(costs, person.id, cost, today);
                     onChanged();
                     if (complete) {
                       setEdit(null);

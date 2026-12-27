@@ -162,14 +162,16 @@ describe('every refusal of setup_service.py at its place', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    const add = form('Add a machine');
+    // CON-1c (AM-487 B 4): the word is "equipment"; the server's own
+    // sentences follow with CON-4 (AM-487 C).
+    const add = form('Add equipment');
     const name = within(add).getByLabelText('Name');
     await user.type(name, 'cat 320 excavator');
-    await user.click(within(add).getByRole('button', { name: 'Add the machine' }));
+    await user.click(within(add).getByRole('button', { name: 'Add the equipment' }));
     await waitFor(() => expect(describedText(name)).toContain('A machine with this name exists.'));
     await user.clear(name);
     await user.type(name, '320');
-    await user.click(within(add).getByRole('button', { name: 'Add the machine' }));
+    await user.click(within(add).getByRole('button', { name: 'Add the equipment' }));
     await waitFor(() => expect(describedText(name)).toContain('This name is another name of a machine.'));
     expect(describedText(name)).not.toContain('A machine with this name exists.');
     expect(alertsWith('This name is another name of a machine.')).toHaveLength(0);
@@ -181,8 +183,9 @@ describe('every refusal of setup_service.py at its place', () => {
     renderSetup();
     await ready();
     await screen.findByText('Equipment: 2 added');
-    await user.click(screen.getByRole('button', { name: 'Open Roller' }));
-    const row = screen.getByRole('button', { name: 'Close Roller' }).closest('li')!;
+    await user.click(screen.getByRole('button', { name: 'Edit Roller' }));
+    await user.click(within(form('Edit Roller')).getByRole('button', { name: 'More' }));
+    const row = form('Edit Roller').closest('li')!;
     const add = form('Add another name for Roller');
     await user.type(within(add).getByLabelText('Another name'), 'CAT 320 excavator');
     await user.click(within(add).getByRole('button', { name: 'Add the name' }));
@@ -192,7 +195,7 @@ describe('every refusal of setup_service.py at its place', () => {
     await user.type(within(add).getByLabelText('Another name'), '320');
     await user.click(within(add).getByRole('button', { name: 'Add the name' }));
     await waitFor(() => expect(describedText(within(add).getByLabelText('Another name'))).toContain('This other name is already used.'));
-    expect(within(form('Add a machine')).queryByText('This other name is already used.')).toBeNull();
+    expect(within(form('Add equipment')).queryByText('This other name is already used.')).toBeNull();
   });
 
   it('work_type_name_taken and area_code_taken stand in their own forms', async () => {
@@ -304,11 +307,12 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'POST',
       match: (url) => url.endsWith('/aliases/'),
       act: async (user) => {
-        await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
+        await user.click(screen.getByRole('button', { name: 'Edit CAT 320 excavator' }));
+        await user.click(within(form('Edit CAT 320 excavator')).getByRole('button', { name: 'More' }));
         const add = form('Add another name for CAT 320 excavator');
         await user.type(within(add).getByLabelText('Another name'), 'Excavator 2');
         await user.click(within(add).getByRole('button', { name: 'Add the name' }));
-        return screen.getByRole('button', { name: 'Close CAT 320 excavator' }).closest('li')!;
+        return add.closest('li')!;
       },
       at: (root) => expect(alertsWith('At most 20 other names a machine.', root)).toHaveLength(1),
     },
