@@ -3,6 +3,11 @@ import { useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { MENU_ID, PhoneMenuBar, WIDE_QUERY } from './PhoneMenu';
 
+// S98 G61b (R-2): after a press on the dark layer, a clear layer stays this
+// long and takes a second quick press, so it never lands on the page behind
+// (on the plans page that was "Start my free trial").
+export const PRESS_GUARD_MS = 350;
+
 interface AppShellProps {
   children: ReactNode;
 }
@@ -23,13 +28,23 @@ export const AppShell: FC<AppShellProps> = ({ children }) => {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const focusBack = useRef(false);
+  const [pressGuard, setPressGuard] = useState(false);
   const { key } = useLocation();
 
   // A new location closes it: a menu link, the link of the page one is on,
   // Back. Choosing a client changes no location, so the drawer stays open.
+  // A new page also takes the clear layer away at once.
   useEffect(() => {
     setMenuOpen(false);
+    setPressGuard(false);
   }, [key]);
+
+  // The clear layer goes by itself; unmounting clears its timer.
+  useEffect(() => {
+    if (!pressGuard) return;
+    const timer = window.setTimeout(() => setPressGuard(false), PRESS_GUARD_MS);
+    return () => window.clearTimeout(timer);
+  }, [pressGuard]);
 
   // From 768 px up there is no drawer: close it when the screen gets wide.
   useEffect(() => {
@@ -46,6 +61,18 @@ export const AppShell: FC<AppShellProps> = ({ children }) => {
   const closeMenu = useCallback(() => {
     focusBack.current = true;
     setMenuOpen(false);
+  }, []);
+
+  // A press on the dark layer: closed, and the clear layer catches a second press.
+  const closeFromLayer = useCallback(() => {
+    setPressGuard(true);
+    closeMenu();
+  }, [closeMenu]);
+
+  // Opened again (from the keyboard, while the clear layer is up): it goes.
+  const openMenu = useCallback(() => {
+    setPressGuard(false);
+    setMenuOpen(true);
   }, []);
 
   useEffect(() => {
@@ -75,13 +102,23 @@ export const AppShell: FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="flex h-screen bg-gray-50 not-print:max-md:h-dvh not-print:max-md:flex-col">
-      <PhoneMenuBar open={menuOpen} onOpen={() => setMenuOpen(true)} barRef={barRef} buttonRef={buttonRef} />
+      <PhoneMenuBar open={menuOpen} onOpen={openMenu} barRef={barRef} buttonRef={buttonRef} />
+      {/* z-[45] (G61b, R-8): above the Tier 2 document panel (z-40), under the
+          dialogs (z-50). */}
       {menuOpen && (
         <div
           data-testid="menu-layer"
           aria-hidden="true"
-          onClick={closeMenu}
-          className="fixed inset-0 z-40 hidden bg-black/50 not-print:max-md:block"
+          onClick={closeFromLayer}
+          className="fixed inset-0 z-[45] hidden bg-black/50 not-print:max-md:block"
+        />
+      )}
+      {/* G61b (R-2): clear, takes presses only; no focus, no keys, no screen reader. */}
+      {pressGuard && !menuOpen && (
+        <div
+          data-testid="menu-press-guard"
+          aria-hidden="true"
+          className="fixed inset-0 z-[45] hidden not-print:max-md:block"
         />
       )}
       <Sidebar menuOpen={menuOpen} onCloseMenu={closeMenu} />
