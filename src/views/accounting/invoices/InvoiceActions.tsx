@@ -25,6 +25,7 @@ import {
 } from '@/hooks/useSalesInvoices';
 import type { AccountType } from '@/types/account';
 import type { InvoiceLineInput, SalesInvoice, TaxTreatment } from '@/types/salesInvoice';
+import { LINE_ROW, PHONE_FIELD, PHONE_FULL, PHONE_LABEL, PHONE_LABELLED } from './InvoiceForm';
 
 // Credit-note lines post to revenue accounts only, like invoice lines.
 const REVENUE_ONLY: AccountType[] = ['revenue'];
@@ -232,7 +233,8 @@ const PaymentDialog: FC<{ busy: boolean; error?: string | null; onClose: () => v
   const [method, setMethod] = useState('');
   return (
     <Modal title="Record payment" onClose={onClose}>
-      <div className="grid grid-cols-2 gap-3">
+      {/* S98 G61c (R-5): under 376 px (up to 375), Amount and Date one under the other, so the date is read in full (F-3). */}
+      <div className="grid grid-cols-2 gap-3 not-print:max-[376px]:grid-cols-1">
         <label className="flex flex-col gap-1">
           <span className="text-xs font-medium text-gray-500">Amount</span>
           <input className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
@@ -241,7 +243,7 @@ const PaymentDialog: FC<{ busy: boolean; error?: string | null; onClose: () => v
           <span className="text-xs font-medium text-gray-500">Date</span>
           <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
-        <label className="col-span-2 flex flex-col gap-1">
+        <label className="col-span-2 flex flex-col gap-1 not-print:max-[376px]:col-span-1">
           <span className="text-xs font-medium text-gray-500">Method (optional)</span>
           <input className={inputCls} value={method} onChange={(e) => setMethod(e.target.value)} />
         </label>
@@ -296,9 +298,9 @@ const CreditNoteDialog: FC<{ busy: boolean; error?: string | null; onClose: () =
       <p className="mb-3 text-sm text-gray-600">Enter the lines to credit. A linked credit note is issued immediately.</p>
       <div className="space-y-2">
         {lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-12 gap-2">
-            <input className={`${inputCls} col-span-4`} placeholder="Description" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />
-            <div className="col-span-4">
+          <div key={i} className={LINE_ROW}>
+            <input className={`${inputCls} col-span-4 ${PHONE_FULL}`} placeholder="Description" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />
+            <div className={`col-span-4 ${PHONE_FULL}`}>
               <AccountPicker
                 id={`credit-note-line-account-${i}`}
                 ariaLabel="Revenue account"
@@ -312,8 +314,14 @@ const CreditNoteDialog: FC<{ busy: boolean; error?: string | null; onClose: () =
                 placeholder="Revenue account…"
               />
             </div>
-            <input className={`${inputCls} col-span-2 text-right tabular-nums`} placeholder="Qty" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
-            <input className={`${inputCls} col-span-2 text-right tabular-nums`} placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+            <label className={PHONE_LABELLED}>
+              <span className={PHONE_LABEL}>Qty</span>
+              <input className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Qty" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
+            </label>
+            <label className={PHONE_LABELLED}>
+              <span className={PHONE_LABEL}>Unit price</span>
+              <input className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+            </label>
           </div>
         ))}
       </div>

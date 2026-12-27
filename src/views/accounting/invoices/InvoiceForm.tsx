@@ -44,6 +44,20 @@ const TAX_TREATMENTS: { value: TaxTreatment; label: string }[] = [
   { value: 'exempt', label: 'Exempt' },
 ];
 
+// S98 G61c (AM-482): an invoice line on a phone (under 768 px, never on
+// paper, the way G61b does it). Description and the account each across the
+// full width, Qty and Unit price side by side, then Tax beside a 44-px remove
+// button; Qty, Unit price and Tax each with a small label of its own. On a
+// wider screen and on paper the label wrappers are `display: contents`, their
+// words hidden, and the 12-column row is exactly as before.
+export const LINE_ROW = 'grid grid-cols-12 gap-2 not-print:max-md:grid-cols-2 not-print:max-md:gap-y-3';
+export const PHONE_FULL = 'not-print:max-md:col-span-2';
+export const PHONE_LABELLED = 'contents not-print:max-md:flex not-print:max-md:min-w-0 not-print:max-md:flex-col not-print:max-md:gap-1';
+export const PHONE_LABEL = 'hidden text-xs font-medium text-gray-500 not-print:max-md:block';
+export const PHONE_FIELD = 'not-print:max-md:w-full not-print:max-md:min-w-0';
+export const PHONE_TAX_ROW = 'contents not-print:max-md:col-span-2 not-print:max-md:flex not-print:max-md:items-end not-print:max-md:gap-2';
+export const PHONE_REMOVE = 'not-print:max-md:h-11 not-print:max-md:w-11 not-print:max-md:shrink-0';
+
 const blankLine = (): InvoiceLineInput => ({
   description: '', quantity: '1', unit_price: '', account: '', tax_treatment: 'taxable',
 });
@@ -175,7 +189,7 @@ export const InvoiceForm: FC = () => {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Customer">
               <div className="flex items-center gap-2">
-                <select className={`${inputCls} flex-1`} value={counterparty} onChange={(e) => setCounterparty(e.target.value)}>
+                <select className={`${inputCls} flex-1 not-print:max-md:min-w-0`} value={counterparty} onChange={(e) => setCounterparty(e.target.value)}>
                   <option value="">Select a customer…</option>
                   {counterparties.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
@@ -206,12 +220,12 @@ export const InvoiceForm: FC = () => {
           </div>
           <div className="space-y-3">
             {lines.map((l, i) => (
-              <div key={i} className="grid grid-cols-12 gap-2">
+              <div key={i} className={LINE_ROW}>
                 <input
-                  className={`${inputCls} col-span-4`} placeholder="Description"
+                  className={`${inputCls} col-span-4 ${PHONE_FULL}`} placeholder="Description"
                   value={l.description} onChange={(e) => setLine(i, { description: e.target.value })}
                 />
-                <div className="col-span-3">
+                <div className={`col-span-3 ${PHONE_FULL}`}>
                   <AccountPicker
                     id={`invoice-line-account-${i}`}
                     ariaLabel="Revenue account"
@@ -226,26 +240,37 @@ export const InvoiceForm: FC = () => {
                     placeholder="Revenue account…"
                   />
                 </div>
-                <input
-                  className={`${inputCls} col-span-1 text-right tabular-nums`} placeholder="Qty" inputMode="decimal"
-                  value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })}
-                />
-                <input
-                  className={`${inputCls} col-span-2 text-right tabular-nums`} placeholder="Unit price" inputMode="decimal"
-                  value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })}
-                />
-                <select
-                  className={`${inputCls} col-span-1`}
-                  value={l.tax_treatment} onChange={(e) => setLine(i, { tax_treatment: e.target.value as TaxTreatment })}
-                >
-                  {TAX_TREATMENTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </select>
-                <button
-                  className="col-span-1 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30"
-                  onClick={() => removeLine(i)} disabled={lines.length <= 1} title="Remove line"
-                >
-                  ✕
-                </button>
+                <label className={PHONE_LABELLED}>
+                  <span className={PHONE_LABEL}>Qty</span>
+                  <input
+                    className={`${inputCls} col-span-1 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Qty" inputMode="decimal"
+                    value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })}
+                  />
+                </label>
+                <label className={PHONE_LABELLED}>
+                  <span className={PHONE_LABEL}>Unit price</span>
+                  <input
+                    className={`${inputCls} col-span-2 text-right tabular-nums ${PHONE_FIELD}`} placeholder="Unit price" inputMode="decimal"
+                    value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })}
+                  />
+                </label>
+                <div className={PHONE_TAX_ROW}>
+                  <label className={`${PHONE_LABELLED} not-print:max-md:flex-1`}>
+                    <span className={PHONE_LABEL}>Tax</span>
+                    <select
+                      className={`${inputCls} col-span-1 ${PHONE_FIELD}`}
+                      value={l.tax_treatment} onChange={(e) => setLine(i, { tax_treatment: e.target.value as TaxTreatment })}
+                    >
+                      {TAX_TREATMENTS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  </label>
+                  <button
+                    className={`col-span-1 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 disabled:opacity-30 ${PHONE_REMOVE}`}
+                    onClick={() => removeLine(i)} disabled={lines.length <= 1} title="Remove line"
+                  >
+                    ✕
+                  </button>
+                </div>
               </div>
             ))}
           </div>
