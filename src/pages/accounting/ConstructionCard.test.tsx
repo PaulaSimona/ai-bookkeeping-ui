@@ -252,6 +252,9 @@ describe('DENY: one press, one call', () => {
     });
     expect(supportCalls()).toHaveLength(1);
     expect(within(card()).getByRole('button', { name: W.sending })).toHaveAttribute('aria-disabled', 'true');
+    // F-10 (review): the fields are read-only while the request is out.
+    expect(screen.getByLabelText(W.phone)).toHaveAttribute('readonly');
+    expect(screen.getByLabelText(W.message)).toHaveAttribute('readonly');
   });
 
   it('a press while "Sending…" sends nothing more; Enter in a field neither', async () => {
@@ -465,6 +468,7 @@ describe('the request: POST /api/support/ as it is', () => {
           subject: 'Construction setup request',
           message: 'Business: Business org-1\nPhone: 604 555 0100\n\nThree crews.\nStart in March.',
         },
+        { timeout: 30000 }, // review F-2 (AM-484 3)
       ],
     ]);
     expect(SUBJECT).toBe('Construction setup request');
@@ -579,7 +583,12 @@ describe('its place on the page', () => {
   });
 
   it('no Construction card inside the three cards or the chosen plan\'s box', async () => {
-    await renderPlans(ok(STATE.none));
+    // F-9 (review): with a chosen plan, so the box is really there.
+    serveGet(get, { [STATUS_URL]: ok(STATE.none) });
+    renderWithStatus(<AdvancedPlans />, { path: '/accounting/subscription?size=growth' });
+    const box = await screen.findByTestId('plan-chosen');
+    for (const words of [W.title, W.price, W.button, W.after]) expect(within(box).queryByText(words)).not.toBeInTheDocument();
+    expect(box.contains(card())).toBe(false);
     expect(within(screen.getByTestId('plan-cards')).queryByText(W.title)).not.toBeInTheDocument();
     expect(screen.getAllByTestId(/^plan-card-/).map((el) => el.dataset.testid)).toEqual([
       'plan-card-starter',

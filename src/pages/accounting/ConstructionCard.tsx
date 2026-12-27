@@ -55,6 +55,14 @@ export const MESSAGE_MAX = 1000;
 const NAME_MAX = 255;
 // When neither the status nor the account's list names the business.
 export const NO_BUSINESS = 'not given';
+// Review F-2 (AM-484 3): this one request ends after 30 seconds; the client
+// then resolves undefined and the card says "Could not send …". A late 201
+// after that is a second ticket only if the person presses again.
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+// Review F-1: a line break in a name becomes one space, so nothing a name
+// holds can start a line of its own in the mail to us.
+const oneLine = (v: string): string => v.replace(/\s*[\r\n\u0085\u2028\u2029\v\f]+\s*/g, ' ').trim();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const accountField = (account: any, field: string): string => {
@@ -71,10 +79,12 @@ export const requestBody = (
   message: string,
 ): { name: string; email: string; subject: string; message: string } => {
   const email = accountField(account, 'email');
-  const fullName = [accountField(account, 'first_name'), accountField(account, 'last_name')].filter(Boolean).join(' ');
+  const fullName = oneLine(
+    [accountField(account, 'first_name'), accountField(account, 'last_name')].filter(Boolean).join(' '),
+  );
   const p = phone.trim().slice(0, PHONE_MAX);
   const m = message.trim().slice(0, MESSAGE_MAX);
-  const business = businessName?.trim() || NO_BUSINESS;
+  const business = oneLine(businessName ?? '') || NO_BUSINESS;
   return {
     name: (fullName || email).slice(0, NAME_MAX),
     email,
@@ -110,7 +120,13 @@ const outcomeOf = (res: unknown): { outcome: Outcome; ticket: string | null } =>
 const fieldCls =
   'block w-full min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 md:text-sm scroll-mt-20 scroll-mb-8 focus:border-[var(--color-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/30';
 
-export const ConstructionCard: FC<{ canRequest: boolean }> = ({ canRequest }) => {
+// onRequestOut (review F-6): the page is told when a request goes out and
+// when it is answered; it may refuse the start (false) while the page is
+// leaving by "Use the Document Organizer instead".
+export const ConstructionCard: FC<{ canRequest: boolean; onRequestOut?: (out: boolean) => boolean }> = ({
+  canRequest,
+  onRequestOut,
+}) => {
   const account = useSelector((st: RootState) => st.auth.user);
   const org = useOptionalOrgContext();
   const key = `${userKeyOf(account) ?? ''}|${org?.activeOrgId ?? ''}`;
@@ -165,16 +181,18 @@ export const ConstructionCard: FC<{ canRequest: boolean }> = ({ canRequest }) =>
     const k = key;
     const current = drafts[k] ?? EMPTY;
     if (inFlight.current.has(k) || current.outcome === 'sent' || !canRequest) return;
+    if (onRequestOut && !onRequestOut(true)) return;
     inFlight.current.add(k);
     const payload = requestBody(account, businessName, current.phone, current.message);
     update(k, { outcome: 'sending' });
     let result: { outcome: Outcome; ticket: string | null };
     try {
-      result = outcomeOf(await api.post(SUPPORT_URL, payload));
+      result = outcomeOf(await api.post(SUPPORT_URL, payload, { timeout: REQUEST_TIMEOUT_MS }));
     } catch (err) {
       result = outcomeOf((err as { response?: unknown } | null)?.response);
     }
     inFlight.current.delete(k);
+    onRequestOut?.(false);
     if (!mounted.current) return;
     if (result.outcome === 'sent' && k === keyRef.current) focusNext.current = 'sent';
     update(k, result.outcome === 'sent' ? { ...result, open: false } : result);

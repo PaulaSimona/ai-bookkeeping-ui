@@ -282,11 +282,6 @@ export const AdvancedPlans: FC = () => {
   // S98 G61 (R-4): and only with a price ID; without one the page is as
   // without a choice (no box, no badge).
   const chosenPlan = firstTrialPossible && chosenPlanDef?.priceId ? chosenPlanDef : null;
-  // CON-14a (AM-450 2): "Request setup" only from a ready status, for the
-  // owner, with no deletion open (nor one the server named in a 409's code);
-  // in every plan state, complimentary included.
-  const constructionRequest =
-    s != null && owner && !deletion && refusal?.code !== 'account_deletion_pending';
 
   // ── S98 G63 (AM-466 (4)): "Use the Document Organizer instead" ─────────────
   // Shown only when /me gave the server's choice AND this owner may start the
@@ -306,6 +301,27 @@ export const AdvancedPlans: FC = () => {
   const showDismiss = serverChoice !== null && firstTrialPossible;
   const dismissInFlight = useRef(false);
   const [dismissing, setDismissing] = useState(false);
+  // CON-14a (AM-450 2): "Request setup" only from a ready status, for the
+  // owner, with no deletion open (nor one the server named in a 409's code);
+  // in every plan state, complimentary included.
+  // Review F-6 (AM-484 3): and nothing of the card once the dismissal is pressed.
+  const constructionRequest =
+    s != null && owner && !deletion && refusal?.code !== 'account_deletion_pending' && !dismissing;
+  // Review F-6: while a Construction request is out the dismissal is off
+  // (a count, as requests for two businesses can be out at once); while the
+  // dismissal is on its way the card may not start one.
+  const requestsOut = useRef(0);
+  const [requestOut, setRequestOut] = useState(false);
+  const onRequestOut = (out: boolean): boolean => {
+    if (out) {
+      if (dismissInFlight.current) return false;
+      requestsOut.current += 1;
+    } else {
+      requestsOut.current = Math.max(0, requestsOut.current - 1);
+    }
+    setRequestOut(requestsOut.current > 0);
+    return true;
+  };
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -314,7 +330,7 @@ export const AdvancedPlans: FC = () => {
     };
   }, []);
   const handleDismiss = async () => {
-    if (dismissInFlight.current || checkoutInFlight.current || busy !== null) return;
+    if (dismissInFlight.current || checkoutInFlight.current || busy !== null || requestsOut.current > 0) return;
     dismissInFlight.current = true;
     setDismissing(true);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -341,7 +357,7 @@ export const AdvancedPlans: FC = () => {
       type="button"
       data-testid="plan-dismiss"
       onClick={() => void handleDismiss()}
-      disabled={busy !== null || dismissing}
+      disabled={busy !== null || dismissing || requestOut}
       className="mt-1 inline-flex min-h-11 items-center text-left text-sm font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50"
     >
       {signupChoice.DISMISS_LABEL}
@@ -765,7 +781,7 @@ export const AdvancedPlans: FC = () => {
           ))}
         </div>
 
-        <ConstructionCard canRequest={constructionRequest} />
+        <ConstructionCard canRequest={constructionRequest} onRequestOut={onRequestOut} />
 
         {showManage && ManageBlock()}
 
