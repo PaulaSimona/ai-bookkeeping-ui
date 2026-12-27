@@ -13,8 +13,9 @@ const TOKENS =
   'When you sign in, the service uses authentication tokens stored on your device solely to keep you signed in; they are removed when you sign out.';
 const W62 = 'Advertising measurement: Google (Google Ads)';
 const OLD = 'We do not use advertising cookies, analytics services, or tracking technologies.';
-// W63 (AM-295): its own last commit, replaceable on the release day.
-const W63 = 'Effective date: December 19, 2026 · Time2Win Inc.';
+// W63 (AM-295): its own last commit, replaceable on the release day. CON-1
+// screens (commit 3, approved by Paula on 2026-12-27): December 28, 2026.
+const W63 = 'Effective date: December 28, 2026 · Time2Win Inc.';
 
 const renderPolicy = () =>
   render(
