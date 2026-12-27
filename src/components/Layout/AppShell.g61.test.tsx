@@ -271,6 +271,29 @@ describe('G61: every way of closing the phone menu', () => {
     expectOpen();
   });
 
+  it('Escape while closed changes nothing: no focus moves, nothing opens', async () => {
+    await renderShell('owner2');
+    const support = within(aside()).getByRole('link', { name: 'Support' });
+    support.focus();
+
+    fireEvent.keyDown(support, { key: 'Escape' });
+
+    expect(support).toHaveFocus();
+    expectClosed();
+  });
+
+  it('opened again after a close: focus goes into the drawer again', async () => {
+    await renderShell('owner2');
+    openMenu();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' });
+    expect(menuButton()).toHaveFocus();
+
+    openMenu();
+
+    expectOpen();
+    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveFocus();
+  });
+
   it('loading a page never opens it, nor does moving between pages while closed', async () => {
     await renderShell('tier1', '/dashboard');
     expectClosed();

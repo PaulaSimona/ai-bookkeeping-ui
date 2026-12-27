@@ -2,7 +2,7 @@
 // box and no "Your choice" badge: the page is as without a choice. The price
 // IDs are read when the page's module loads, so this file builds without
 // Growth's.
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import api from '@/utils/api';
 import { CHECKOUT_URL, ok, renderWithStatus, serveGet, STATE, STATUS_URL, statusCalls } from '@/test/subscriptionFixtures';
@@ -63,5 +63,17 @@ describe('G61 R-4: no price ID for the chosen plan', () => {
 
     expect(screen.getByTestId('plan-chosen')).toHaveTextContent('You chose Starter');
     expect(screen.getByTestId('plan-badge-starter')).toHaveTextContent('Your choice');
+  });
+
+  it('the card without a price ID: its button is off and a press sends nothing (the others still start)', async () => {
+    await renderPlans('');
+    const growth = within(screen.getByTestId('plan-card-growth')).getByRole('button');
+
+    expect(growth).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(growth);
+    });
+    expect(post.mock.calls.filter(([u]) => u === CHECKOUT_URL)).toHaveLength(0);
+    expect(within(screen.getByTestId('plan-card-pro')).getByRole('button')).toBeEnabled();
   });
 });
