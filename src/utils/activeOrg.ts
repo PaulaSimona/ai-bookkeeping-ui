@@ -119,6 +119,10 @@ export const staffAwareHomePath = (payload: any, tier1Fallback: string): string 
   if (isInternalStaffOf(payload)) return '/internal/queue';
   // S98 G60 (AM-444): with a stored size, that size's constant destination.
   if (!hasTier2Of(payload)) {
+    // S98 G63 (AM-466 (4)): first the server's choice (every sign-in, any
+    // device), through the same constants; nothing from the answer is copied.
+    const chosen = signupChoice.serverDestination(signupChoice.serverChoiceOf(payload));
+    if (chosen) return chosen;
     const destination = signupChoice.freshDestination(userKeyOf(payload), Date.now());
     if (destination) return destination;
   }

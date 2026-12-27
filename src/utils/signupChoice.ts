@@ -110,3 +110,47 @@ export const freshDestination = (email: string | null, now: number): string | nu
     return DESTINATION;
   }
 };
+
+// S98 G63 (AM-466 (4)): the server keeps the choice too. /api/user/me's
+// user.signup_choice is null, or { plan: "bookkeeping", size: "starter" |
+// "growth" | "pro" | null }, until the business's first trial starts or the
+// person presses "Use the Document Organizer instead". The key is optional:
+// an older backend does not send it, and then everything is as today.
+// Read like the browser's flag: plan with === against MARKER_VALUE, size
+// through sizeOf; anything else (another word, a list, an object, a number)
+// is no choice. Only a constant destination is ever returned.
+export interface ServerChoice {
+  plan: typeof MARKER_VALUE;
+  size: Size | null;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export const serverChoiceOf = (payload: any): ServerChoice | null => {
+  const raw = payload?.user?.signup_choice ?? payload?.signup_choice ?? null;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (raw.plan !== MARKER_VALUE) return null;
+  if (raw.size === null) return { plan: MARKER_VALUE, size: null };
+  const size = sizeOf(raw.size);
+  return size ? { plan: MARKER_VALUE, size } : null;
+};
+
+// The payload without the server's choice (null), every other key kept: what
+// the store holds after the dismissal.
+export const withoutServerChoice = (payload: any): any => {
+  if (!payload || typeof payload !== 'object') return payload;
+  if (payload.user && typeof payload.user === 'object') {
+    return { ...payload, user: { ...payload.user, signup_choice: null } };
+  }
+  return { ...payload, signup_choice: null };
+};
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export const serverDestination = (choice: ServerChoice | null): string | null =>
+  choice ? destinationFor(choice.size) : null;
+
+// The dismissal: one POST, no body; the page leaves after DISMISS_WAIT_MS
+// whatever the answer (the next sign-in asks again when it failed).
+export const DISMISS_URL = '/api/accounting/signup-choice/dismiss/';
+export const DISMISS_WAIT_MS = 5000;
+export const DISMISS_LABEL = 'Use the Document Organizer instead';
+export const DISMISS_TARGET = '/dashboard';
