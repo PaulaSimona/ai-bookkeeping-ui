@@ -19,7 +19,8 @@
 // billing portal the page re-reads at most 5 times, 3 seconds apart.
 // Words: G15_B6_TEXTS_APPROVED ([B6] items), through SUB_TEXT.
 import { type FC, type ReactElement, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
 import api from '@/utils/api';
 import {
   differsFromMarker,
@@ -36,6 +37,9 @@ import {
 } from '@/hooks/useSubscriptionStatus';
 import { useClearSignupChoice } from '@/hooks/useSignupChoice';
 import * as signupChoice from '@/utils/signupChoice';
+import { userKeyOf } from '@/utils/activeOrg';
+import { setUser } from '@/store/features/authSlice';
+import { type RootState } from '@/store/store';
 
 interface PlanDef {
   key: string;
@@ -277,6 +281,64 @@ export const AdvancedPlans: FC = () => {
   // S98 G61 (R-4): and only with a price ID; without one the page is as
   // without a choice (no box, no badge).
   const chosenPlan = firstTrialPossible && chosenPlanDef?.priceId ? chosenPlanDef : null;
+
+  // ── S98 G63 (AM-466 (4)): "Use the Document Organizer instead" ─────────────
+  // Shown only when /me gave the server's choice AND this owner may start the
+  // business's first trial. One press, one call, off while a start is out:
+  // the POST (no body), then the browser's own flag removed, the choice taken
+  // out of the account's data in the store, then /dashboard. A failed POST or
+  // DISMISS_WAIT_MS without an answer leaves all the same (the next sign-in
+  // asks again). Nothing else on the page changes.
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const account = useSelector((st: RootState) => st.auth.user);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const serverChoice = signupChoice.serverChoiceOf(account);
+  const showDismiss = serverChoice !== null && firstTrialPossible;
+  const dismissInFlight = useRef(false);
+  const [dismissing, setDismissing] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const handleDismiss = async () => {
+    if (dismissInFlight.current || checkoutInFlight.current || busy !== null) return;
+    dismissInFlight.current = true;
+    setDismissing(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        api.post(signupChoice.DISMISS_URL),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, signupChoice.DISMISS_WAIT_MS);
+        }),
+      ]);
+    } catch {
+      /* a failed POST leaves all the same */
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    const latest = accountRef.current;
+    signupChoice.remove(userKeyOf(latest));
+    dispatch(setUser(signupChoice.withoutServerChoice(latest)));
+    if (mounted.current) navigate(signupChoice.DISMISS_TARGET);
+  };
+  // At least 44 px high, 4.5 : 1 (gray-600 on white or gray-50), reachable by Tab.
+  const dismissLink = (
+    <button
+      type="button"
+      data-testid="plan-dismiss"
+      onClick={() => void handleDismiss()}
+      disabled={busy !== null || dismissing}
+      className="mt-1 inline-flex min-h-11 items-center text-left text-sm font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {signupChoice.DISMISS_LABEL}
+    </button>
+  );
 
   // ── The portal return (trace 7.3) ──────────────────────────────────────────
   // The marker is taken (and removed) FIRST, once per mount; then at most 5
@@ -605,13 +667,14 @@ export const AdvancedPlans: FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    <div className="min-h-full bg-gray-50 text-gray-900">
       <div className="mx-auto max-w-5xl px-6 py-8">
         <div className="mb-8">
           <h1 className="text-2xl font-bold text-gray-900">Bookkeeping Service</h1>
           <p className="mt-1 text-sm text-gray-500">
             Full double-entry books, human review, and tax-ready reports — kept current for you.
           </p>
+          {showDismiss && !chosenPlan && dismissLink}
         </div>
 
         {phase === 'unknown' && (
@@ -671,6 +734,7 @@ export const AdvancedPlans: FC = () => {
               {busy?.from === 'box' ? 'Starting…' : CHOSEN_BUTTON}
             </button>
             <p className="mt-2 text-xs text-gray-500">{CHOSEN_BELOW}</p>
+            {showDismiss && <div>{dismissLink}</div>}
           </div>
         )}
 
