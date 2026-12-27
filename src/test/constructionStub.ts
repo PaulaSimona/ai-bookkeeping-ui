@@ -8,6 +8,16 @@
 //
 // Every business is its own set of rows, chosen by the org that is active
 // when a request is SENT (like the X-Org-Id header).
+//
+// Corrected to CON-2 (con/con2-estimates e284fe2, the review's nine
+// differences, con1_ui_review.md §2): the erase ends the open crew place on
+// the company's day and clears the role words; a new number clears the tick;
+// names are cleaned as construction/names.py cleans them; the CON-2 limits
+// (areas 200, people, machines and work types 1,000); the rate history `next`
+// is an absolute URL; a page below 1 or not a number is "Invalid page."; no
+// business chosen with two memberships is 400, an unknown one 404; the tick's
+// time is now(); a person made inactive leaves the open crew; one open place
+// per person, in the seed too.
 
 type Body = Record<string, unknown>;
 export type Answer = { status: number; data: unknown };
@@ -56,7 +66,10 @@ const DEFAULTS = {
   dt_after_day_hours: '12.00', ot_after_week_hours: '40.00',
 };
 const NUMBERS = Object.keys(DEFAULTS) as (keyof typeof DEFAULTS)[];
-const MAX_AREAS = 50;
+const MAX_AREAS = 200;
+const MAX_PEOPLE = 1000;
+const MAX_MACHINES = 1000;
+const MAX_WORK_TYPES = 1000;
 const MAX_ACTIVE_CREWS = 200;
 const MAX_CREW_PEOPLE = 30;
 const MAX_ALIASES = 20;
@@ -85,12 +98,28 @@ const REQUIRED = 'This field is required.';
 const BLANK = 'This field may not be blank.';
 const maxLen = (n: number) => `Ensure this field has no more than ${n} characters.`;
 
-const text = (errors: Record<string, string[]>, body: Body, name: string, max: number, opts: { required?: boolean; blank?: boolean } = {}) => {
+// construction/names.py clean_name: NFC; control and invisible characters
+// (Cc, Cf) dropped; every run of white space one space; the ends stripped; a
+// text of only blank-looking characters is blank. White space is Python's
+// str.isspace(), listed here (JS \s differs: it holds U+FEFF, not U+001C–1F).
+const PY_SPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u;
+const BLANK_LOOKING = new Set(['\u3164', '\u2800', '\u034f', '\ufe0f']);
+export const cleanName = (raw: string): string => {
+  const kept = Array.from(String(raw).normalize('NFC'))
+    .filter((ch) => PY_SPACE.test(ch) || !/[\p{Cc}\p{Cf}]/u.test(ch))
+    .map((ch) => (PY_SPACE.test(ch) ? ' ' : ch))
+    .join('');
+  const text = kept.replace(/ +/g, ' ').trim();
+  return Array.from(text).every((ch) => ch === ' ' || BLANK_LOOKING.has(ch)) ? '' : text;
+};
+
+const text = (errors: Record<string, string[]>, body: Body, name: string, max: number, opts: { required?: boolean; blank?: boolean; name?: boolean } = {}) => {
   if (!(name in body)) {
     if (opts.required) errors[name] = [REQUIRED];
     return undefined;
   }
-  const value = String(body[name] ?? '').trim();
+  // NameField cleans; a plain CharField (role_label) trims.
+  const value = opts.name ? cleanName(String(body[name] ?? '')) : String(body[name] ?? '').trim();
   if (!value && !opts.blank) errors[name] = [BLANK];
   else if (value.length > max) errors[name] = [maxLen(max)];
   return value;
@@ -150,9 +179,14 @@ export class ConstructionStub {
 
   constructor(private activeOrg: () => string | null) {}
 
-  private org(): StubOrg | null {
+  // permissions.resolve_membership: with the header, that business or 404;
+  // without it, the one membership, or 400 when there are two or more.
+  private resolve(): StubOrg | Answer | null {
     const id = this.activeOrg();
-    return id ? this.orgs[id] ?? null : null;
+    if (id) return this.orgs[id] ?? { status: 404, data: { detail: 'Organization not found.' } };
+    const all = Object.values(this.orgs);
+    if (all.length > 1) return { status: 400, data: { detail: 'Organization context required.' } };
+    return all[0] ?? null;
   }
 
   // gates.gate, in its order.
@@ -169,10 +203,12 @@ export class ConstructionStub {
   }
 
   private page<T>(rows: T[], params: Body | undefined, path: string): Answer {
-    const page = Number(params?.page ?? 1);
+    // DRF: a page that is not a whole number, below 1 or past the end.
+    const raw = String(params?.page ?? 1);
+    const page = /^\d+$/.test(raw) ? Number(raw) : NaN;
     const size = Math.min(Number(params?.page_size ?? 50), this.maxPageSize);
     const pages = Math.max(1, Math.ceil(rows.length / size));
-    if (page > pages) return { status: 404, data: { detail: 'Invalid page.' } };
+    if (!(page >= 1) || page > pages) return { status: 404, data: { detail: 'Invalid page.' } };
     const results = rows.slice((page - 1) * size, page * size);
     return {
       status: 200,
@@ -233,7 +269,7 @@ export class ConstructionStub {
     return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
   }
 
-  private ratesAnswer(rows: StubRate[], params: Body | undefined) {
+  private ratesAnswer(rows: StubRate[], params: Body | undefined, path: string) {
     const { sorted, current } = this.inForce(rows);
     const shape = (r: StubRate) => ({ id: r.id, rate: r.rate, effective_from: r.effective_from, created_at: r.created_at });
     if (this.ratePageSize === null) return { status: 200, data: { in_force: current && shape(current), history: sorted.map(shape) } };
@@ -246,8 +282,8 @@ export class ConstructionStub {
         in_force: current && shape(current),
         history: sorted.slice((page - 1) * size, page * size).map(shape),
         count: sorted.length,
-        next: page < pages ? `?page=${page + 1}` : null,
-        previous: page > 1 ? `?page=${page - 1}` : null,
+        next: page < pages ? `http://testserver${path}?page=${page + 1}` : null,
+        previous: page > 1 ? `http://testserver${path}?page=${page - 1}` : null,
       },
     };
   }
@@ -266,7 +302,9 @@ export class ConstructionStub {
   handle(method: string, url: string, body?: Body, params?: Body): Answer {
     const orgId = this.activeOrg();
     this.calls.push([method, url, method === 'GET' ? params ?? {} : body ?? {}, orgId]);
-    const o = this.org();
+    const resolved = this.resolve();
+    if (resolved && 'status' in resolved && 'data' in resolved && !('persons' in resolved)) return resolved as Answer;
+    const o = resolved as StubOrg | null;
     const path = url.replace(/^\/api\/accounting\/construction/, '');
     const b = body ?? {};
     let m: RegExpMatchArray | null;
@@ -336,7 +374,7 @@ export class ConstructionStub {
         const code = String(b.code ?? '');
         if (!('code' in b)) errors.code = [REQUIRED];
         else if (!/^[A-Za-z]{1,6}$/.test(code)) errors.code = ['Use 1 to 6 letters.'];
-        const name = text(errors, b, 'name', 80, { required: true });
+        const name = text(errors, b, 'name', 80, { required: true, name: true });
         if (Object.keys(errors).length) return invalid(errors);
         if (org.areas.length >= MAX_AREAS) return refusal(409, 'area_limit', `At most ${MAX_AREAS} areas.`);
         if (org.areas.some((a) => a.code.toLowerCase() === code.toLowerCase())) return refusal(409, 'area_code_taken', 'An area with this code exists.');
@@ -348,7 +386,7 @@ export class ConstructionStub {
     if ((m = path.match(/^\/areas\/([^/]+)\/$/)) && method === 'PATCH') {
       if ('code' in b) return invalid({ code: ['The code cannot be changed.'] });
       const errors: Record<string, string[]> = {};
-      const name = text(errors, b, 'name', 80);
+      const name = text(errors, b, 'name', 80, { name: true });
       if (Object.keys(errors).length) return invalid(errors);
       const area = org.areas.find((a) => a.id === m![1]);
       if (!area) return notFound();
@@ -361,7 +399,7 @@ export class ConstructionStub {
     const personInput = (partial: boolean): [Record<string, string[]>, Body] => {
       const errors: Record<string, string[]> = {};
       const out: Body = {};
-      const name = text(errors, b, 'full_name', 120, { required: !partial });
+      const name = text(errors, b, 'full_name', 120, { required: !partial, name: true });
       if (name !== undefined) out.full_name = name;
       if ('phone' in b) {
         const raw = String(b.phone ?? '');
@@ -387,6 +425,13 @@ export class ConstructionStub {
       }
       return [errors, out];
     };
+    // _end_open_membership: the open place ends on the company's day, never
+    // before the day it began.
+    const endOpenPlace = (personId: string) => {
+      for (const x of org.members) {
+        if (x.person_id === personId && x.active_to === null) x.active_to = x.active_from > this.today ? x.active_from : this.today;
+      }
+    };
     const openForeman = (personId: string) =>
       org.members.some((x) => x.person_id === personId && x.role === 'foreman' && x.active_to === null && org.crews.find((c) => c.id === x.crew)?.active);
 
@@ -397,9 +442,10 @@ export class ConstructionStub {
       if (method === 'POST') {
         const [errors, data] = personInput(false);
         if (Object.keys(errors).length) return invalid(errors);
+        if (org.persons.length >= MAX_PEOPLE) return refusal(409, 'person_limit', `At most ${MAX_PEOPLE.toLocaleString('en-US')} people.`);
         const person: StubPerson = {
           id: stubId('person'), full_name: String(data.full_name), phone: String(data.phone ?? ''), email: String(data.email ?? ''),
-          text_consent: data.text_consent === true, text_consent_at: data.text_consent === true ? `${this.today}T12:00:00Z` : null,
+          text_consent: data.text_consent === true, text_consent_at: data.text_consent === true ? new Date().toISOString() : null,
           active: data.active !== false, office_roles: (data.office_roles as string[]) ?? [],
         };
         if (person.text_consent && !person.phone) return refusal(400, 'consent_needs_phone', 'A person who agreed to get work texts needs a phone number.', 'text_consent');
@@ -416,9 +462,13 @@ export class ConstructionStub {
         if (!person) return notFound();
         const next = { ...person };
         for (const k of ['full_name', 'phone', 'email', 'active'] as const) if (k in data) (next as Body)[k] = data[k];
-        if ('text_consent' in data && data.text_consent !== person.text_consent) {
-          next.text_consent = data.text_consent === true;
-          next.text_consent_at = next.text_consent ? `${this.today}T12:00:00Z` : null;
+        // F-R11: a new number clears the tick, unless the same request sets
+        // it; a tick given with a new number is a new tick.
+        const newNumber = 'phone' in data && data.phone !== person.phone;
+        const consent = newNumber && !('text_consent' in data) && person.text_consent ? { ...data, text_consent: false } : data;
+        if ('text_consent' in consent && (consent.text_consent !== person.text_consent || (newNumber && consent.text_consent === true))) {
+          next.text_consent = consent.text_consent === true;
+          next.text_consent_at = next.text_consent ? new Date().toISOString() : null;
         }
         if (next.text_consent && !next.phone) return refusal(400, 'consent_needs_phone', 'A person who agreed to get work texts needs a phone number.', 'text_consent');
         if (org.members.some((x) => x.person_id === person.id && x.role === 'foreman' && x.active_to === null)) {
@@ -426,7 +476,9 @@ export class ConstructionStub {
           if (!(next.phone && next.email)) return refusal(400, 'foreman_needs_contact', 'A foreman needs a phone number and an e-mail.');
         }
         if ('office_roles' in data) next.office_roles = data.office_roles as string[];
+        const leaves = person.active && !next.active;
         Object.assign(person, next);
+        if (leaves) endOpenPlace(person.id);
         return { status: 200, data: this.personAnswer(person) };
       }
     }
@@ -435,11 +487,14 @@ export class ConstructionStub {
       if (!person) return notFound();
       if (openForeman(person.id)) return refusal(409, 'foreman_of_active_crew', "End this person's place as foreman first.");
       Object.assign(person, { full_name: ERASED_NAME, phone: '', email: '', text_consent: false, text_consent_at: null, active: false, office_roles: [] });
+      // F-R10: the role words go with the name; F-R9: the open place ends.
+      for (const x of org.members) if (x.person_id === person.id) x.role_label = '';
+      endOpenPlace(person.id);
       return { status: 200, data: this.personAnswer(person) };
     }
     if ((m = path.match(/^\/persons\/([^/]+)\/rates\/$/))) {
       const person = org.persons.find((p) => p.id === m![1]);
-      if (method === 'GET') return person ? this.ratesAnswer(org.personRates.filter((r) => r.owner === person.id), params) : notFound();
+      if (method === 'GET') return person ? this.ratesAnswer(org.personRates.filter((r) => r.owner === person.id), params, url) : notFound();
       if (method === 'POST') {
         const errors = rateErrors(b, '0.01');
         if (Object.keys(errors).length) return invalid(errors);
@@ -465,7 +520,7 @@ export class ConstructionStub {
       }
       if (method === 'POST') {
         const errors: Record<string, string[]> = {};
-        const name = text(errors, b, 'name', 80, { blank: true }) ?? '';
+        const name = text(errors, b, 'name', 80, { blank: true, name: true }) ?? '';
         if (Object.keys(errors).length) return invalid(errors);
         if (org.crews.filter((c) => c.active).length >= MAX_ACTIVE_CREWS) return refusal(409, 'crew_limit', `At most ${MAX_ACTIVE_CREWS} active crews.`);
         if (crewNameTaken(name)) return refusal(409, 'crew_name_taken', 'A crew with this name exists.');
@@ -479,7 +534,7 @@ export class ConstructionStub {
       if (method === 'GET') return crew ? { status: 200, data: this.crewAnswer(org, crew) } : notFound();
       if (method === 'PATCH') {
         const errors: Record<string, string[]> = {};
-        const name = text(errors, b, 'name', 80, { blank: true });
+        const name = text(errors, b, 'name', 80, { blank: true, name: true });
         if (Object.keys(errors).length) return invalid(errors);
         if (!crew) return notFound();
         if (name !== undefined) {
@@ -554,10 +609,11 @@ export class ConstructionStub {
       if (method === 'GET') return this.page([...org.machines].sort((x, y) => x.name.localeCompare(y.name)).map((x) => this.machineAnswer(org, x)), params, url);
       if (method === 'POST') {
         const errors: Record<string, string[]> = {};
-        const name = text(errors, b, 'name', 80, { required: true });
+        const name = text(errors, b, 'name', 80, { required: true, name: true });
         choice(errors, 'ownership', ['owned', 'rented'], true);
         choice(errors, 'status', ['available', 'in_repair', 'retired'], false);
         if (Object.keys(errors).length) return invalid(errors);
+        if (org.machines.length >= MAX_MACHINES) return refusal(409, 'machine_limit', `At most ${MAX_MACHINES.toLocaleString('en-US')} machines.`);
         const rule = machineNameRules(name!);
         if (rule) return rule;
         const machine = { id: stubId('machine'), name: name!, ownership: String(b.ownership), status: String(b.status ?? 'available') };
@@ -570,7 +626,7 @@ export class ConstructionStub {
       if (method === 'GET') return machine ? { status: 200, data: this.machineAnswer(org, machine) } : notFound();
       if (method === 'PATCH') {
         const errors: Record<string, string[]> = {};
-        const name = text(errors, b, 'name', 80);
+        const name = text(errors, b, 'name', 80, { name: true });
         choice(errors, 'ownership', ['owned', 'rented'], false);
         choice(errors, 'status', ['available', 'in_repair', 'retired'], false);
         if (Object.keys(errors).length) return invalid(errors);
@@ -587,7 +643,7 @@ export class ConstructionStub {
     }
     if ((m = path.match(/^\/machines\/([^/]+)\/rates\/$/))) {
       const machine = org.machines.find((x) => x.id === m![1]);
-      if (method === 'GET') return machine ? this.ratesAnswer(org.machineRates.filter((r) => r.owner === machine.id), params) : notFound();
+      if (method === 'GET') return machine ? this.ratesAnswer(org.machineRates.filter((r) => r.owner === machine.id), params, url) : notFound();
       if (method === 'POST') {
         const errors = rateErrors(b, '0.00');
         if (Object.keys(errors).length) return invalid(errors);
@@ -599,7 +655,7 @@ export class ConstructionStub {
     }
     if ((m = path.match(/^\/machines\/([^/]+)\/aliases\/$/)) && method === 'POST') {
       const errors: Record<string, string[]> = {};
-      const alias = text(errors, b, 'alias', 80, { required: true });
+      const alias = text(errors, b, 'alias', 80, { required: true, name: true });
       if (Object.keys(errors).length) return invalid(errors);
       const machine = org.machines.find((x) => x.id === m![1]);
       if (!machine) return notFound();
@@ -628,9 +684,10 @@ export class ConstructionStub {
       if (method === 'GET') return this.page([...org.workTypes].sort((x, y) => x.name.localeCompare(y.name)), params, url);
       if (method === 'POST') {
         const errors: Record<string, string[]> = {};
-        const name = text(errors, b, 'name', 80, { required: true });
-        const code = text(errors, b, 'code', 16, { blank: true }) ?? '';
+        const name = text(errors, b, 'name', 80, { required: true, name: true });
+        const code = text(errors, b, 'code', 16, { blank: true, name: true }) ?? '';
         if (Object.keys(errors).length) return invalid(errors);
+        if (org.workTypes.length >= MAX_WORK_TYPES) return refusal(409, 'work_type_limit', `At most ${MAX_WORK_TYPES.toLocaleString('en-US')} work types.`);
         const rule = workTypeRules({ name, code });
         if (rule) return rule;
         const row = { id: stubId('worktype'), name: name!, code, active: true };
@@ -640,8 +697,8 @@ export class ConstructionStub {
     }
     if ((m = path.match(/^\/work-types\/([^/]+)\/$/)) && method === 'PATCH') {
       const errors: Record<string, string[]> = {};
-      const name = text(errors, b, 'name', 80);
-      const code = text(errors, b, 'code', 16, { blank: true });
+      const name = text(errors, b, 'name', 80, { name: true });
+      const code = text(errors, b, 'code', 16, { blank: true, name: true });
       if (Object.keys(errors).length) return invalid(errors);
       const row = org.workTypes.find((w) => w.id === m![1]);
       if (!row) return notFound();
@@ -674,6 +731,10 @@ export const seedPersonRate = (org: StubOrg, personId: string, rate: string, eff
 export const seedCrew = (org: StubOrg, name: string, members: [StubPerson, string, string?][] = []) => {
   const crew = { id: stubId('crew'), name, active: true };
   org.crews.push(crew);
+  // con_person_one_open_crew: a seed may not put a person in two open places.
+  for (const [person] of members) {
+    if (org.members.some((x) => x.person_id === person.id && x.active_to === null)) throw new Error(`seedCrew: ${person.id} already has an open place`);
+  }
   members.forEach(([person, role, label], i) =>
     org.members.push({ id: stubId('member'), crew: crew.id, person_id: person.id, role, role_label: label ?? '', position: i, active_from: '2026-03-02', active_to: null }),
   );

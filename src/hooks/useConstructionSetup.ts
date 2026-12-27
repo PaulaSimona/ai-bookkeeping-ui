@@ -11,8 +11,10 @@
 //
 // Every read belongs to the business it was asked for: an answer that
 // arrives after the business changed is dropped. The api interceptor
-// resolves non-401 errors and resolves a cancelled request to null, so every
-// caller status-checks. No rate, phone or e-mail is ever put in an address:
+// resolves non-401 errors, resolves a cancelled request to null and a
+// dropped connection (no response at all) to undefined, so every caller
+// status-checks: null is silence, undefined is a failure with words (R-7,
+// R-8, R-17; AM-482 B 3). No rate, phone or e-mail is ever put in an address:
 // they travel in request bodies only.
 import { useCallback, useEffect, useState } from 'react';
 import api from '@/utils/api';
@@ -163,9 +165,22 @@ interface LoadedSettings {
   orgId: string;
   settings: ConstructionSettings | null;
   error: string | null;
+  // A real "no" from the server (403, 404): the person may not use it. Any
+  // other failure (5xx, 429, a dropped connection) is not a "no" (R-7).
+  denied: boolean;
 }
 
-const SETTINGS_FAILED = 'Could not load the construction settings.';
+export const SETTINGS_FAILED = 'Could not load the construction settings.';
+
+const settingsAnswer = (orgId: string, res: { status?: number; data?: any } | undefined): LoadedSettings => {
+  if (res?.status === 200 && res.data && typeof res.data === 'object') {
+    return { orgId, settings: settingsOf(res.data), error: null, denied: false };
+  }
+  if (res?.status === 403 || res?.status === 404) {
+    return { orgId, settings: null, error: res.data?.detail ?? SETTINGS_FAILED, denied: true };
+  }
+  return { orgId, settings: null, error: SETTINGS_FAILED, denied: false };
+};
 
 // `wanted`: the caller is the owner of a business with Tier 2. Otherwise no
 // call is made at all.
@@ -175,6 +190,11 @@ export const useConstructionSettings = (wanted: boolean) => {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
   const [revision, setRevision] = useState(0);
   const refetch = useCallback(() => setRevision((r) => r + 1), []);
+  // "Try again" after a failed read: the loader shows until the new answer.
+  const retry = useCallback(() => {
+    setLoaded(null);
+    setRevision((r) => r + 1);
+  }, []);
 
   useEffect(() => {
     if (!orgId) return;
@@ -182,15 +202,11 @@ export const useConstructionSettings = (wanted: boolean) => {
     api
       .get(CONSTRUCTION_SETTINGS_URL)
       .then((res) => {
-        if (cancelled || res == null) return;
-        if (res.status === 200 && res.data && typeof res.data === 'object') {
-          setLoaded({ orgId, settings: settingsOf(res.data), error: null });
-        } else {
-          setLoaded({ orgId, settings: null, error: res.data?.detail ?? SETTINGS_FAILED });
-        }
+        if (cancelled || res === null) return;
+        setLoaded(settingsAnswer(orgId, res));
       })
       .catch((err) => {
-        if (!cancelled) setLoaded({ orgId, settings: null, error: err?.response?.data?.detail ?? SETTINGS_FAILED });
+        if (!cancelled) setLoaded(settingsAnswer(orgId, err?.response));
       });
     return () => {
       cancelled = true;
@@ -205,7 +221,7 @@ export const useConstructionSettings = (wanted: boolean) => {
       if (res?.status === 200 && orgId) {
         setLoaded((prev) =>
           prev && prev.orgId === orgId
-            ? { orgId, settings: { ...settingsOf(res.data), available: prev.settings?.available === true || res.data?.available === true }, error: null }
+            ? { orgId, settings: { ...settingsOf(res.data), available: prev.settings?.available === true || res.data?.available === true }, error: null, denied: false }
             : prev,
         );
       }
@@ -214,12 +230,16 @@ export const useConstructionSettings = (wanted: boolean) => {
     [orgId],
   );
 
+  // "Try again": the failed answer stays until the new one arrives.
   const current = orgId && loaded?.orgId === orgId ? loaded : null;
   return {
     settings: current?.settings ?? null,
     error: current?.error ?? null,
     isLoading: orgId !== null && current === null,
+    // The read failed without a "no": the page says so and offers Try again.
+    failed: current !== null && current.settings === null && !current.denied,
     refetch,
+    retry,
     save,
   };
 };
@@ -264,14 +284,14 @@ export const useConstructionList = <T,>(url: string, enabled = true, limit = LIS
       for (let page = 1; items.length < limit; page += 1) {
         // eslint-disable-next-line no-await-in-loop
         const res = await api.get(url, { params: { page, page_size: PAGE_SIZE } });
-        if (cancelled || res == null) return;
-        if (res.status !== 200) {
+        if (cancelled || res === null) return;
+        if (res?.status !== 200) {
           setLoaded((prev) => ({
             orgId,
             // A failed re-read keeps the list that is shown.
             items: prev?.orgId === orgId ? prev.items : [],
             count: prev?.orgId === orgId ? prev.count : 0,
-            error: res.data?.detail ?? LIST_FAILED,
+            error: res?.data?.detail ?? LIST_FAILED,
           }));
           return;
         }
@@ -323,8 +343,8 @@ export const readRates = async (
   for (let page = 1; page <= RATE_PAGES_LIMIT; page += 1) {
     // eslint-disable-next-line no-await-in-loop
     const res = await api.get(url, page === 1 ? undefined : { params: { page } });
-    if (isCancelled() || res == null) return null;
-    if (res.status !== 200) return { error: res.data?.detail ?? RATES_FAILED };
+    if (isCancelled() || res === null) return null;
+    if (res?.status !== 200) return { error: res?.data?.detail ?? RATES_FAILED };
     if (page === 1) inForce = res.data?.in_force ?? null;
     const rows: RateRow[] = Array.isArray(res.data?.history) ? res.data.history : [];
     history.push(...rows);
@@ -373,36 +393,48 @@ export const useRates = (url: string | null) => {
 };
 
 // The people of a crew whose rate is null: which of them has no rate today.
-// One rate read per open member, only for a crew the server says has no rate.
-export const usePeopleWithoutRate = (personIds: string[], enabled: boolean) => {
-  const { activeOrgId } = useOrgContext();
-  const ids = personIds.join(',');
-  const key = enabled && activeOrgId && ids ? `${activeOrgId} ${ids}` : null;
-  const [loaded, setLoaded] = useState<{ key: string; missing: string[]; error: string | null } | null>(null);
+// R-11 (AM-482 B 3): read only when the owner presses "Who?" on that crew,
+// one rate read per open member of that crew, never for the whole page.
+// null: cancelled (the caller went away); otherwise the ids without a rate,
+// or the words of a failure.
+export const readPeopleWithoutRate = async (
+  personIds: string[],
+  isCancelled: () => boolean,
+): Promise<{ missing: string[] } | { error: string } | null> => {
+  const answers = await Promise.all(
+    personIds.map((pid) =>
+      readRates(personRatesUrl(pid), isCancelled)
+        .then((a) => [pid, a] as const)
+        .catch(() => [pid, { error: RATES_FAILED }] as const),
+    ),
+  );
+  if (isCancelled() || answers.some(([, a]) => a === null)) return null;
+  if (answers.some(([, a]) => a !== null && 'error' in a)) return { error: RATES_FAILED };
+  return {
+    missing: answers.filter(([, a]) => a !== null && 'rates' in a && a.rates.inForce === null).map(([pid]) => pid),
+  };
+};
 
-  useEffect(() => {
-    if (!key) return;
-    let cancelled = false;
-    Promise.all(ids.split(',').map((pid) => readRates(personRatesUrl(pid), () => cancelled).then((a) => [pid, a] as const)))
-      .then((answers) => {
-        if (cancelled) return;
-        if (answers.some(([, a]) => a === null)) return;
-        const failed = answers.find(([, a]) => a !== null && 'error' in a);
-        const missing = answers
-          .filter(([, a]) => a !== null && 'rates' in a && a.rates.inForce === null)
-          .map(([pid]) => pid);
-        setLoaded({ key, missing, error: failed ? RATES_FAILED : null });
-      })
-      .catch(() => {
-        if (!cancelled) setLoaded({ key, missing: [], error: RATES_FAILED });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [key, ids]);
-
-  const current = key && loaded?.key === key ? loaded : null;
-  return { missing: current?.missing ?? null, error: current?.error ?? null };
+// ── Phone numbers as people write them (AM-475, 2) ──────────────────────────
+// A North American number (+1 and ten digits) is shown 604-555-0101; any
+// other is shown as stored. The stored value never changes; the field
+// accepts both forms.
+export const showPhone = (stored: string): string => {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(stored);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : stored;
+};
+// The number a typed text stands for, compared by its digits as the server
+// normalises them (setup_serializers.normalise_phone): "604 555 0101",
+// "604-555-0101" and "+16045550101" are one number. A text the server would
+// refuse is compared as typed.
+export const phoneKey = (typed: string): string => {
+  const text = typed.replace(/[\s().-]/g, '');
+  if (text === '') return '';
+  const plus = text.startsWith('+');
+  let digits = plus ? text.slice(1) : text;
+  if (!/^[0-9]+$/.test(digits)) return typed.trim();
+  if (!plus && digits.length === 10) digits = `1${digits}`;
+  return `+${digits}`;
 };
 
 // ── Writes (the house pattern: the api util; callers status-check) ───────────

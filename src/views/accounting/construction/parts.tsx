@@ -86,6 +86,42 @@ export const useOneWrite = () => {
   return { busy, run };
 };
 
+// ── The first field in error gets the focus (R-9, AM-482 B 3) ────────────────
+// After a refusal, the first field marked aria-invalid in the form takes the
+// focus, so on a phone the words under it come into view. `fields` is the
+// form's field errors; a new object each time a refusal is shown.
+export const useFocusFirstError = (fields: Record<string, string | undefined>) => {
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!Object.values(fields).some(Boolean)) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [fields]);
+  return formRef;
+};
+
+// ── Accessible names without a name in an attribute (R-4, AM-482 B 4) ────────
+// No aria-label on these screens carries a person's, a machine's or a crew's
+// name (Sentry keeps aria-label in its click breadcrumbs). A control is named
+// by aria-labelledby: its own words and the id of the visible name. Words a
+// control does not show stand in a hidden span (referenced, so still read).
+export const Hidden: FC<{ id: string; children: string }> = ({ id, children }) => (
+  <span id={id} hidden>
+    {children}
+  </span>
+);
+
+// ── Days as the browser's date, as YYYY-MM-DD strings ────────────────────────
+export const localToday = (): string => {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+// The day after or before a YYYY-MM-DD day, across a month's and a year's end.
+export const addDays = (iso: string, days: number): string => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+
 // ── Layout ───────────────────────────────────────────────────────────────────
 export const SetupSection: FC<{ id: string; title: string; intro?: ReactNode; children: ReactNode }> = ({
   id,

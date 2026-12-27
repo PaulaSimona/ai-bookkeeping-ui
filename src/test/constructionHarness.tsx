@@ -26,11 +26,18 @@ interface Hold {
   release: Promise<void>;
 }
 
+// What the api interceptor resolves when there is no answer at all: a dropped
+// connection resolves to undefined, a cancelled request to null (utils/api).
+export const DROPPED = 'dropped' as const;
+export const CANCELLED = 'cancelled' as const;
+type Forced = Answer | typeof DROPPED | typeof CANCELLED;
+
 export interface Wired {
   stub: ConstructionStub;
   // The next matching request gets this answer instead of the stub's (a
-  // refusal the screens cannot provoke, a 409 of a race, a 429).
-  answerNext: (method: string, match: (url: string) => boolean, answer: Answer) => void;
+  // refusal the screens cannot provoke, a 409 of a race, a 429, a dropped
+  // connection).
+  answerNext: (method: string, match: (url: string) => boolean, answer: Forced) => void;
   holdNext: (method: string, match: (url: string) => boolean) => () => void;
   // Every construction request: "GET /persons/?page=1&page_size=200".
   sent: () => string[];
@@ -38,19 +45,20 @@ export interface Wired {
   addresses: () => string[];
 }
 
-const asResponse = (a: Answer) => ({ status: a.status, data: a.data });
+const asResponse = (a: Forced) =>
+  a === DROPPED ? undefined : a === CANCELLED ? null : { status: a.status, data: a.data };
 
 export const wireApi = (api: ApiMock, activeOrg: () => string | null): Wired => {
   const stub = new ConstructionStub(activeOrg);
   const holds: Hold[] = [];
-  const forced: { method: string; match: (url: string) => boolean; answer: Answer }[] = [];
+  const forced: { method: string; match: (url: string) => boolean; answer: Forced }[] = [];
   const addresses: string[] = [];
   const answer = async (method: string, url: string, body?: Record<string, unknown>, params?: Record<string, unknown>) => {
     const query = params ? `?${new URLSearchParams(params as Record<string, string>).toString()}` : '';
     addresses.push(`${url}${query}`);
     // Answered as at send time, from the business active now.
     const f = forced.findIndex((x) => x.method === method && x.match(url));
-    const a = f >= 0
+    const a: Forced = f >= 0
       ? (stub.calls.push([method, url, method === 'GET' ? params ?? {} : body ?? {}, activeOrg()]), forced.splice(f, 1)[0].answer)
       : url.startsWith('/api/accounting/construction/')
       ? stub.handle(method, url, body, params)
@@ -88,13 +96,17 @@ export const wireApi = (api: ApiMock, activeOrg: () => string | null): Wired => 
   };
 };
 
-export const Location = () => <output data-testid="location">{useLocation().pathname}</output>;
+// The whole address the router holds: its query and its fragment too (X7).
+export const Location = () => {
+  const { pathname, search, hash } = useLocation();
+  return <output data-testid="location">{`${pathname}${search}${hash}`}</output>;
+};
 
-export const projectsValue = (on: boolean): ProjectSettingsValue =>
+export const projectsValue = (on: boolean, isLoading = false): ProjectSettingsValue =>
   ({
-    settings: { projects_enabled: on, projects_tracking_from: on ? '2026-01-01' : null, projects_on: on },
-    projectsOn: on,
-    isLoading: false,
+    settings: isLoading ? null : { projects_enabled: on, projects_tracking_from: on ? '2026-01-01' : null, projects_on: on },
+    projectsOn: isLoading ? false : on,
+    isLoading,
     error: null,
     refetch: () => {},
     save: (async () => null) as never,
@@ -110,13 +122,15 @@ export const makeTestStore = (hasTier2 = true, role = 'owner') => {
   return store;
 };
 
-export const renderSetup = (opts: { store?: ReturnType<typeof makeStore>; projectsOn?: boolean; path?: string } = {}) => {
+export const renderSetup = (
+  opts: { store?: ReturnType<typeof makeStore>; projectsOn?: boolean; projectsLoading?: boolean; path?: string } = {},
+) => {
   const store = opts.store ?? makeTestStore();
   // A fresh element each time: the same element again would be skipped, and
   // a business switch (the mocked context changed) would never re-render.
   const tree = () => (
     <Provider store={store}>
-      <ProjectSettingsContext.Provider value={projectsValue(opts.projectsOn ?? true)}>
+      <ProjectSettingsContext.Provider value={projectsValue(opts.projectsOn ?? true, opts.projectsLoading ?? false)}>
         <MemoryRouter initialEntries={[opts.path ?? '/accounting/construction/setup']}>
           <Routes>
             <Route path="/accounting/construction/setup" element={<ConstructionSetupPage />} />

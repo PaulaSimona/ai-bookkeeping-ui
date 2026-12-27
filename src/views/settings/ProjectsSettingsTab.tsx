@@ -526,14 +526,21 @@ const JobTypesCard: FC<ListCardProps> = ({ canWrite, locked, showReason }) => {
 // when the server answers reason_required. The server's count is shown.
 const lineWord = (n: number) => `${n.toLocaleString('en-CA')} ${n === 1 ? 'line' : 'lines'}`;
 
-const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = ({ row, onClose }) => {
+// R-16 (AM-482 B 3): the answer is kept by the card, keyed by the account
+// (`done`, `onDone`), so it is not lost when the page of the list changes
+// while the apply is on its way.
+const ApplyFromDateForm: FC<{
+  row: AccountCategoryRow;
+  done: string | null;
+  onDone: (text: string | null) => void;
+  onClose: () => void;
+}> = ({ row, done, onDone, onClose }) => {
   const { refetch: refetchSettings } = useProjectSettings();
   const [fromDate, setFromDate] = useState('');
   const [reason, setReason] = useState('');
   const [needReason, setNeedReason] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [dateError, setDateError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // A second click of the same tick must not send again.
   const sending = useRef(false);
@@ -561,7 +568,7 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
     setBusy(true);
     setNotice(null);
     setDateError(null);
-    setDone(null);
+    onDone(null);
     const body = needReason ? { from_date: fromDate, reason: reason.trim() } : { from_date: fromDate };
     const res = await attempt(() => applyCategoryFromDate(row.account_id, body));
     sending.current = false;
@@ -570,7 +577,7 @@ const ApplyFromDateForm: FC<{ row: AccountCategoryRow; onClose: () => void }> = 
       const result = res.data as AssignResult;
       setNeedReason(false);
       setReason('');
-      setDone(`${row.code} ${row.name}: ${lineWord(result.changed ?? 0)} changed.`);
+      onDone(`${row.code} ${row.name}: ${lineWord(result.changed ?? 0)} changed.`);
       return;
     }
     const refusal = readRefusal(res, 'Could not apply the category.', ['from_date']);
@@ -665,6 +672,8 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
   const [saved, setSaved] = useState<{ id: string; text: string } | null>(null);
   // The account whose "apply from a date" form is open (one at a time).
   const [applying, setApplying] = useState<AccountCategoryRow | null>(null);
+  // R-16: the last apply's answer, by account; it outlives the page.
+  const [applied, setApplied] = useState<{ id: string; text: string } | null>(null);
   // Each row's "Apply to existing lines…" button, to give the focus back.
   const openers = useRef(new Map<string, HTMLButtonElement>());
   const closeApply = () => {
@@ -755,6 +764,13 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
         <p className={noteCls}>Turn Projects on to change job cost categories.</p>
       )}
       {error && <ErrorBanner className="mt-3">{error}</ErrorBanner>}
+      {/* R-16: an apply whose row is not on this page of the list (the page
+          changed while it was on its way) still says what it changed. */}
+      {applied && !items.some((row) => row.account_id === applied.id) && (
+        <div className="mt-3">
+          <RowStatus tone="ok">{applied.text}</RowStatus>
+        </div>
+      )}
 
       <div className="@container mt-4 rounded-lg border border-gray-100">
         <TableShell
@@ -769,14 +785,25 @@ const AccountCategoriesCard: FC<ListCardProps> = ({ canWrite, locked, showReason
             const rowSaved = saved?.id === row.account_id ? saved.text : null;
             const rowNotice = notice?.id === row.account_id ? notice.notice : null;
             const rowApply = canWrite && !locked && applying?.account_id === row.account_id;
+            const rowApplied = applied?.id === row.account_id ? applied.text : null;
             return (
               <Fragment key={row.account_id}>
                 <TableRow columns={CATEGORY_COLUMNS} cells={[accountCell(row), categoryCell(row)]} />
-                {(rowSaved || rowNotice || rowApply) && (
+                {(rowSaved || rowNotice || rowApply || rowApplied) && (
                   <RowPanel pinned>
                     {rowSaved && <RowStatus tone="ok">{rowSaved}</RowStatus>}
                     {rowNotice && <RowStatus tone="error">{noticeWords(rowNotice)}</RowStatus>}
-                    {rowApply && <ApplyFromDateForm key={applying.account_id} row={applying} onClose={closeApply} />}
+                    {rowApply ? (
+                      <ApplyFromDateForm
+                        key={applying.account_id}
+                        row={applying}
+                        done={rowApplied}
+                        onDone={(text) => setApplied(text === null ? null : { id: row.account_id, text })}
+                        onClose={closeApply}
+                      />
+                    ) : (
+                      rowApplied && <RowStatus tone="ok">{rowApplied}</RowStatus>
+                    )}
                   </RowPanel>
                 )}
               </Fragment>

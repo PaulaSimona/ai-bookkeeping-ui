@@ -116,12 +116,20 @@ describe('every refusal of setup_service.py at its place', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'End the place of Sam Lee' }));
-    const end = form('End the place of Sam Lee');
+    // AM-475 (1): "Take out of the crew". The field's min (the day before
+    // the start) keeps the browser from sending an earlier day, so the
+    // server's refusal (a place changed in another window) is forced here.
+    w.answerNext('PATCH', (url) => url.includes('/members/'), {
+      status: 400,
+      data: { active_to: ['The end may not be before the start.'] },
+    });
+    await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
+    const end = form('Take out of the crew Sam Lee');
     const day = within(end).getByLabelText('Last day in this crew');
+    expect(day).toHaveAttribute('min', '2026-03-01');
     await user.clear(day);
     await user.type(day, '2026-03-01');
-    await user.click(within(end).getByRole('button', { name: 'End the place' }));
+    await user.click(within(end).getByRole('button', { name: 'Take out of the crew' }));
     await waitFor(() => expect(describedText(day)).toContain('The end may not be before the start.'));
     expect(alertsWith('The end may not be before the start.')).toHaveLength(0);
   });
@@ -265,10 +273,11 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'PATCH',
       match: (url) => url.includes('/members/'),
       act: async (user) => {
-        await user.click(screen.getByRole('button', { name: 'End the place of Sam Lee' }));
-        const end = form('End the place of Sam Lee');
+        await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
+        const end = form('Take out of the crew Sam Lee');
+        await user.clear(within(end).getByLabelText('Last day in this crew'));
         await user.type(within(end).getByLabelText('Last day in this crew'), '2026-12-24');
-        await user.click(within(end).getByRole('button', { name: 'End the place' }));
+        await user.click(within(end).getByRole('button', { name: 'Take out of the crew' }));
         return end;
       },
       at: (root) => expect(alertsWith('This membership has ended.', root)).toHaveLength(1),
@@ -402,11 +411,14 @@ describe('every refusal of setup_service.py at its place', () => {
 
 describe('a crew with a person who has no rate', () => {
   it('names who has no rate, with a link to that person, and never shows a partial sum or 0.00', async () => {
+    // R-11 (AM-482 B 3): the names are read when "Who?" is pressed.
+    const user = userEvent.setup();
     seedCrew(org, 'Night', [[lee, 'labourer'], [kim, 'labourer']]);
     renderSetup();
     await screen.findByText('People: 4 · Crews: 3 · Machines: 1');
     const night = crewCard('Night');
     expect(await within(night).findByText('No cost per hour for this crew yet: somebody in it has no rate.')).toBeInTheDocument();
+    await user.click(within(night).getByRole('button', { name: 'Who has no rate in Night' }));
     const link = await within(night).findByRole('link', { name: 'Lee Park' });
     expect(link).toHaveAttribute('href', `#person-${lee.id}`);
     expect(within(night).queryByRole('link', { name: 'Kim Wong' })).toBeNull();
@@ -574,7 +586,8 @@ describe("removing a person's details", () => {
     await user.click(opener);
     const dialog = screen.getByRole('dialog', { name: 'Remove the details of Lee Park?' });
     expect(within(dialog).getByText('Their name, phone number and e-mail address are removed. This cannot be undone.')).toBeInTheDocument();
-    expect(within(dialog).getByText('Their hours and their cost stay in your job records, without their name.')).toBeInTheDocument();
+    // AM-482 B 8 (text 53): true on the day it goes out.
+    expect(within(dialog).getByText('Their past hourly costs stay in your records, without their name.')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -595,7 +608,8 @@ describe("removing a person's details", () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove the details' }));
     await waitFor(() => expect(screen.queryByText('Kim Wong')).toBeNull());
     expect(screen.queryByText(/kim@example\.com/)).toBeNull();
-    expect(screen.queryByText(/6045550104/)).toBeNull();
+    // AM-475 (2): the phone is shown 604-555-0104; neither form stays.
+    expect(screen.queryByText(/604-555-0104|6045550104/)).toBeNull();
     expect(writes()).toEqual([`POST /persons/${kim.id}/erase/`]);
     expect(org.persons.find((p) => p.id === kim.id)!.email).toBe('');
   });

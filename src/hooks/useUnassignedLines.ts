@@ -104,8 +104,10 @@ export const useUnassignedLines = (enabled = true) => {
       api
         .get(UNASSIGNED_URL, { params: { page: 1, page_size: pageSize } })
         .then((first) => {
-          if (cancelled || first == null) return false;
-          if (first.status !== 200) return toFirstPage();
+          // R-17 (AM-482 B 3): null = cancelled; undefined = the connection
+          // dropped, which goes to page 1 like any other failed count read.
+          if (cancelled || first === null) return false;
+          if (first?.status !== 200) return toFirstPage();
           const total = typeof first.data?.count === 'number' ? first.data.count : 0;
           const last = Math.max(1, Math.ceil(total / pageSize));
           setPage(Math.max(1, Math.min(last, page - 1)));
@@ -116,12 +118,12 @@ export const useUnassignedLines = (enabled = true) => {
     api
       .get(UNASSIGNED_URL, { params: { page, page_size: pageSize } })
       .then(async (res) => {
-        if (cancelled || res == null) return;
-        if (res.status === 404 && page > 1 && readRefusal(res, LOAD_FAILED).code === null) {
+        if (cancelled || res === null) return;
+        if (res?.status === 404 && page > 1 && readRefusal(res, LOAD_FAILED).code === null) {
           if (await toLastPage()) return;
           if (cancelled) return;
         }
-        if (res.status === 200) {
+        if (res?.status === 200) {
           const data = res.data as PaginatedEnvelope<UnassignedLine> | null;
           setItems(Array.isArray(data?.results) ? data.results : []);
           setCount(typeof data?.count === 'number' ? data.count : 0);

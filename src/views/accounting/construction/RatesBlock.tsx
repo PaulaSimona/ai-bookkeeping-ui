@@ -3,22 +3,29 @@
 // on screen; held in its own state, so leaving drops it. Money is the
 // server's string, right-aligned, never a number. The rate typed is sent as
 // typed: the server checks it and its words are shown under the field.
-import { useState, type FC, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { type Rates, useRates } from '@/hooks/useConstructionSetup';
 import { formatIsoDate } from '@/utils/dates';
-import { Banner, button2Cls, Field, fieldCls, money, readSetupRefusal, useOneWrite } from './parts';
+import { Banner, button2Cls, Field, fieldCls, Hidden, money, readSetupRefusal, useFocusFirstError, useOneWrite } from './parts';
 
 type AddRate = (body: { rate: string; effective_from?: string }) => Promise<unknown>;
 
 export const todayRateText = (rates: Rates | null): string =>
   rates?.inForce ? `${money(rates.inForce.rate)} an hour` : 'No rate yet';
 
+// `subjectId`: the id of the visible name of the person or machine (R-4: the
+// form is named by aria-labelledby, never by an aria-label with the name).
+// `onSaved`: after a new rate (R-3: the crews are read again). `reveal`: the
+// block scrolls into view and its heading takes the focus once (AM-475 4).
 export const RatesBlock: FC<{
   url: string;
-  subject: string;
+  subjectId: string;
   addRate: AddRate;
   note: ReactNode;
-}> = ({ url, subject, addRate, note }) => {
+  onSaved?: () => void;
+  reveal?: boolean;
+  onRevealed?: () => void;
+}> = ({ url, subjectId, addRate, note, onSaved, reveal = false, onRevealed }) => {
   const { rates, error, isLoading, refetch } = useRates(url);
   const [rate, setRate] = useState('');
   const [from, setFrom] = useState('');
@@ -26,6 +33,16 @@ export const RatesBlock: FC<{
   const [banner, setBanner] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const { busy, run } = useOneWrite();
+  const formRef = useFocusFirstError(fields);
+  const wordsId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!reveal) return;
+    headingRef.current?.scrollIntoView?.({ block: 'start' });
+    headingRef.current?.focus();
+    onRevealed?.();
+  }, [reveal, onRevealed]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -43,6 +60,7 @@ export const RatesBlock: FC<{
       setFrom('');
       setSaved('The new rate is saved.');
       refetch();
+      onSaved?.();
       return;
     }
     const refusal = readSetupRefusal(res, 'Could not save the rate.', ['rate', 'effective_from']);
@@ -53,7 +71,9 @@ export const RatesBlock: FC<{
   return (
     <div className="grid gap-4 md:grid-cols-[1fr_16rem]">
       <div className="min-w-0">
-        <h4 className="text-sm font-semibold text-gray-900">Cost per hour</h4>
+        <h4 ref={headingRef} tabIndex={-1} className="scroll-mt-4 text-sm font-semibold text-gray-900">
+          Cost per hour
+        </h4>
         {isLoading ? (
           <p className="mt-1 text-sm text-gray-500">Loading…</p>
         ) : (
@@ -66,7 +86,8 @@ export const RatesBlock: FC<{
         )}
         <Banner text={error} />
 
-        <form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2" aria-label={`New rate for ${subject}`}>
+        <form ref={formRef} onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2" aria-labelledby={`${wordsId} ${subjectId}`}>
+          <Hidden id={wordsId}>New rate for</Hidden>
           <Field label="New rate (dollars an hour)" error={fields.rate}>
             {(p) => (
               <input
@@ -110,7 +131,7 @@ export const RatesBlock: FC<{
           <table className="mt-4 w-full text-sm">
             <caption className="text-left text-sm font-semibold text-gray-900">All rates, newest first</caption>
             <thead>
-              <tr className="border-b border-gray-100 text-[11px] uppercase tracking-[0.06em] text-gray-400">
+              <tr className="border-b border-gray-100 text-[11px] uppercase tracking-[0.06em] text-gray-600">
                 <th scope="col" className="py-2 text-left font-semibold">
                   From
                 </th>

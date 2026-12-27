@@ -246,8 +246,10 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
 
     api.get('/api/accounting/entries/', { params })
       .then((res) => {
-        if (cancelled || res == null) return;
-        if (res.status === 200) {
+        // R-17 (AM-482 B 3): null = cancelled (silent); undefined = the
+        // connection dropped, a failure.
+        if (cancelled || res === null) return;
+        if (res?.status === 200) {
           const data = res.data as Envelope | null;
           setItems(Array.isArray(data?.results) ? data.results : []);
           setCount(typeof data?.count === 'number' ? data.count : 0);
@@ -256,7 +258,7 @@ export const useAccountantLedger = (status = '', filters: AccountantLedgerFilter
         } else {
           setItems([]);
           setCount(0);
-          setError(res.data?.detail ?? 'Failed to load the ledger.');
+          setError(res?.data?.detail ?? 'Failed to load the ledger.');
         }
       })
       .catch((err) => {

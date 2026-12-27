@@ -1,6 +1,8 @@
 // CON-1 screens, commit 3: the two paragraphs about the people who work for a
-// construction business, character for character, as Paula approved them in
-// the build tab on 2026-12-27, and in their places: Section 3 right after
+// construction business, character for character, in the words of AM-482 B 8
+// (true on the day they go out: no hours are recorded before CON-6; restated
+// from the words Paula approved in the build tab on 2026-12-27), and in their
+// places: Section 3 right after
 // "Financial records you upload or connect" and its list (its first sentence
 // bold); Section 9 as its new last bullet. Nothing else of these sections
 // moves.
@@ -10,10 +12,10 @@ import { describe, expect, it } from 'vitest';
 import { PrivacyPolicy } from './PrivacyPolicy';
 
 const PEOPLE =
-  'People who work for you. If you use the construction tools, you may enter the names, phone numbers and e-mail addresses of your crew members and office staff, the hourly cost you set for each crew member, and the hours they work on each job. You decide what to enter. We use it only to run those tools for you.';
+  'People who work for you. If you use the construction tools, you may enter the names, phone numbers and e-mail addresses of your crew members and office staff, and the hourly cost you set for each crew member. You decide what to enter. We use it only to run those tools for you.';
 const PEOPLE_BOLD = 'People who work for you.';
 const REMOVE =
-  "You can remove a crew member's details at any time. Their hours stay in your job records without their name.";
+  "You can remove a crew member's details at any time. Their past hourly costs stay in your records without their name.";
 
 const renderPolicy = () =>
   render(

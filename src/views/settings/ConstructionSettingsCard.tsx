@@ -24,7 +24,7 @@ export const ConstructionSettingsCard: FC = () => {
   const { activeRole } = useOrgContext();
   const isOwner = activeRole === 'owner';
   const { settings, refetch, save } = useConstructionSettings(isOwner);
-  const { projectsOn } = useProjectSettings();
+  const { projectsOn, isLoading: projectsLoading } = useProjectSettings();
   const [draft, setDraft] = useState<boolean | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -68,7 +68,11 @@ export const ConstructionSettingsCard: FC = () => {
           Your crews, machines and what an hour of work costs you. Only you see this.
         </p>
 
-        {!projectsOn && !settings.enabled ? (
+        {/* R-6 (AM-482 B 3): the line is chosen once Projects is read, so
+            "Switch Projects on first" is never drawn while Projects is on. */}
+        {projectsLoading && !settings.enabled ? (
+          <p className="mt-3 text-sm text-gray-500">Loading…</p>
+        ) : !projectsOn && !settings.enabled ? (
           <p className="mt-3 text-sm text-gray-700">
             Switch Projects on first, in the card above. Then you can switch construction on.
           </p>

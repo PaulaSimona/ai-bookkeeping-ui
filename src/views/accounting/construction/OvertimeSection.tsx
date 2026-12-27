@@ -20,6 +20,7 @@ import {
   readSetupRefusal,
   SetupSection,
   toHundredths,
+  useFocusFirstError,
   useOneWrite,
 } from './parts';
 
@@ -48,11 +49,16 @@ export const overtimeExample = (values: Record<OvertimeField, string>): string |
   const regular = Math.min(day, otAfter);
   const overtime = Math.min(day, dtAfter) - otAfter;
   const doubleTime = day - dtAfter;
+  // AM-482 B 7: a multiplier of 1 is "the regular rate", never "1 times the
+  // rate"; "an" before 8, 11 and 18 ("An 11.5-hour day").
+  const at = (times: number) => (times === 100 ? 'the regular rate' : `${fromHundredths(times)} times the rate`);
   const parts = [`${hours(regular)} at the regular rate`];
-  if (overtime > 0) parts.push(`${hours(overtime)} at ${fromHundredths(otTimes)} times the rate`);
-  if (doubleTime > 0) parts.push(`${hours(doubleTime)} at ${fromHundredths(dtTimes)} times the rate`);
+  if (overtime > 0) parts.push(`${hours(overtime)} at ${at(otTimes)}`);
+  if (doubleTime > 0) parts.push(`${hours(doubleTime)} at ${at(dtTimes)}`);
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-  return `A ${fromHundredths(day)}-hour day is paid as ${list}.`;
+  const dayWords = fromHundredths(day);
+  const article = /^(8|11|18)(\.|$)/.test(dayWords) ? 'An' : 'A';
+  return `${article} ${dayWords}-hour day is paid as ${list}.`;
 };
 
 export const OvertimeSection: FC<{
@@ -65,6 +71,7 @@ export const OvertimeSection: FC<{
   const [banner, setBanner] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const { busy, run } = useOneWrite();
+  const formRef = useFocusFirstError(fields);
 
   const shown = Object.fromEntries(
     OVERTIME_FIELDS.map((f) => [f, draft[f] ?? settings[f]]),
@@ -98,7 +105,7 @@ export const OvertimeSection: FC<{
 
   return (
     <SetupSection id="overtime" title="Overtime" intro="When overtime and double time start, and what they pay.">
-      <form onSubmit={submit} aria-label="Overtime numbers" className="grid gap-4 sm:grid-cols-2">
+      <form ref={formRef} onSubmit={submit} aria-label="Overtime numbers" className="grid gap-4 sm:grid-cols-2">
         {OVERTIME_FIELDS.map((f) => (
           <Field
             key={f}

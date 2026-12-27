@@ -259,3 +259,42 @@ describe('job types: a refusal stands where it was asked for', () => {
     expect(banner.nextElementSibling?.contains(screen.getByLabelText('New job type'))).toBe(true);
   });
 });
+
+describe('R-16 (AM-482 B 3): an apply answer outlives a change of page', () => {
+  it('the page changes while the apply is on its way: its answer is shown, and back on page 1 it stands at its row', async () => {
+    const SECOND = account('7100', 'Fuel', 'equipment');
+    get.mockImplementation((url, config) => {
+      if (url === TYPES_URL) return Promise.resolve(page([RENOVATION, NEW_BUILD]));
+      if (url === CATEGORIES_URL) {
+        return Promise.resolve(config?.params?.page === 2
+          ? { status: 200, data: { count: 75, next: null, previous: 'http://testserver/prev', results: [SECOND] } }
+          : page([MATERIALS, LABOUR, OFFICE]));
+      }
+      return Promise.resolve({ status: 404, data: {} });
+    });
+    let answer: (value: unknown) => void = () => {};
+    post.mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve;
+    }));
+    renderTab();
+    expect(await screen.findByText('Office supplies')).toBeInTheDocument();
+    await userEvent.click(materialsButton());
+    const form = screen.getByRole('form', { name: 'Apply Materials to existing lines of 5010' });
+    fireEvent.change(within(form).getByLabelText('From date'), { target: { value: '2026-06-01' } });
+    await userEvent.click(within(form).getByRole('button', { name: 'Apply' }));
+    const materialsRow = rowOf(materialsButton());
+    const next = screen.getAllByRole('button', { name: 'Next' }).find((b) => after(materialsRow, b))!;
+    await userEvent.click(next);
+    expect(await screen.findByText('Fuel')).toBeInTheDocument();
+    expect(screen.queryByText('Office supplies')).toBeNull();
+    answer({ status: 200, data: { changed: 12, unchanged: 0, period_closed_changed: 0 } });
+    expect(await screen.findByRole('status')).toHaveTextContent('5010 Materials: 12 lines changed.');
+    const previous = screen.getAllByRole('button', { name: 'Previous' }).find((b) => !(b as HTMLButtonElement).disabled)!;
+    await userEvent.click(previous);
+    expect(await screen.findByText('Office supplies')).toBeInTheDocument();
+    const panel = rowOf(materialsButton()).nextElementSibling as HTMLElement;
+    expect(within(panel).getByRole('status')).toHaveTextContent('5010 Materials: 12 lines changed.');
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+});

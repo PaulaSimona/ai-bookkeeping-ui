@@ -1,7 +1,7 @@
 // Construction setup → Work types and Areas (CON-1 screens). Work types: a
 // name and an optional code. Areas: letters and a name; the letters start the
 // job numbers and cannot be changed later (the server refuses it).
-import { useState, type FC, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { StatusBadge } from '@/components/t2/StatusBadge';
 import {
   createArea,
@@ -18,6 +18,7 @@ import {
   buttonCls,
   Field,
   fieldCls,
+  Hidden,
   readSetupRefusal,
   SetupSection,
   useOneWrite,
@@ -31,12 +32,15 @@ const Row: FC<{
   subtitle?: string;
   active: boolean;
   editLabel: string;
-  renderEdit: (close: () => void) => ReactNode;
+  renderEdit: (close: () => void, titleId: string) => ReactNode;
   onActive: (active: boolean) => Promise<Res | 'busy'>;
 }> = ({ title, subtitle, active, editLabel, renderEdit, onActive }) => {
   const [editing, setEditing] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const titleId = useId();
+  const editId = useId();
+  const activeId = useId();
   const toggle = async () => {
     setBanner(null);
     setBusy(true);
@@ -50,34 +54,43 @@ const Row: FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 break-words text-sm font-medium text-gray-900">
-            {title}
+            <span id={titleId}>{title}</span>
             {!active && <StatusBadge>Archived</StatusBadge>}
           </p>
           {subtitle && <p className="text-xs text-gray-600">{subtitle}</p>}
         </div>
         {!editing && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={button2Cls} aria-label={`${editLabel} ${title}`} onClick={() => setEditing(true)}>
+            <button id={editId} type="button" className={button2Cls} aria-labelledby={`${editId} ${titleId}`} onClick={() => setEditing(true)}>
               {editLabel}
             </button>
-            <button type="button" className={button2Cls} aria-label={`${active ? 'Archive' : 'Bring back'} ${title}`} disabled={busy} onClick={() => void toggle()}>
+            <button
+              id={activeId}
+              type="button"
+              className={button2Cls}
+              aria-labelledby={`${activeId} ${titleId}`}
+              disabled={busy}
+              onClick={() => void toggle()}
+            >
               {active ? 'Archive' : 'Bring back'}
             </button>
           </div>
         )}
       </div>
-      {editing && <div className="mt-2">{renderEdit(() => setEditing(false))}</div>}
+      {editing && <div className="mt-2">{renderEdit(() => setEditing(false), titleId)}</div>}
       <Banner text={banner} />
     </li>
   );
 };
 
 // ── Work types ───────────────────────────────────────────────────────────────
-const WorkTypeForm: FC<{ workType: WorkType | null; onSaved: () => void; onClose?: () => void }> = ({
+const WorkTypeForm: FC<{ workType: WorkType | null; titleId?: string; onSaved: () => void; onClose?: () => void }> = ({
   workType,
+  titleId,
   onSaved,
   onClose,
 }) => {
+  const wordsId = useId();
   const [name, setName] = useState(workType?.name ?? '');
   const [code, setCode] = useState(workType?.code ?? '');
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -116,7 +129,12 @@ const WorkTypeForm: FC<{ workType: WorkType | null; onSaved: () => void; onClose
   };
 
   return (
-    <form onSubmit={submit} aria-label={workType ? `Change ${workType.name}` : 'Add a work type'} className="grid gap-3 sm:grid-cols-[2fr_1fr_auto] sm:items-end">
+    <form
+      onSubmit={submit}
+      {...(workType && titleId ? { 'aria-labelledby': `${wordsId} ${titleId}` } : { 'aria-label': 'Add a work type' })}
+      className="grid gap-3 sm:grid-cols-[2fr_1fr_auto] sm:items-end"
+    >
+      {workType && <Hidden id={wordsId}>Change</Hidden>}
       <Field label={workType ? 'Name' : 'New work type'} error={fields.name}>
         {(p) => <input {...p} type="text" className={fieldCls} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />}
       </Field>
@@ -156,7 +174,7 @@ export const WorkTypesSection: FC<{ workTypes: ListState<WorkType> }> = ({ workT
               subtitle={w.code ? `Code ${w.code}` : undefined}
               active={w.active}
               editLabel="Change"
-              renderEdit={(close) => <WorkTypeForm workType={w} onSaved={workTypes.refetch} onClose={close} />}
+              renderEdit={(close, titleId) => <WorkTypeForm workType={w} titleId={titleId} onSaved={workTypes.refetch} onClose={close} />}
               onActive={async (active) => {
                 const res = await run(() => updateWorkType(w.id, { active }));
                 if (res !== 'busy' && res?.status === 200) workTypes.refetch();
@@ -217,7 +235,8 @@ const AreaAdd: FC<{ onSaved: () => void }> = ({ onSaved }) => {
   );
 };
 
-const AreaRename: FC<{ area: Area; onSaved: () => void; onClose: () => void }> = ({ area, onSaved, onClose }) => {
+const AreaRename: FC<{ area: Area; titleId: string; onSaved: () => void; onClose: () => void }> = ({ area, titleId, onSaved, onClose }) => {
+  const wordsId = useId();
   const [name, setName] = useState(area.name);
   const [fieldError, setFieldError] = useState<string | undefined>();
   const [banner, setBanner] = useState<string | null>(null);
@@ -239,7 +258,8 @@ const AreaRename: FC<{ area: Area; onSaved: () => void; onClose: () => void }> =
     setBanner(refusal.banner);
   };
   return (
-    <form onSubmit={submit} aria-label={`Rename ${area.code}`} className="flex flex-wrap items-end gap-2">
+    <form onSubmit={submit} aria-labelledby={`${wordsId} ${titleId}`} className="flex flex-wrap items-end gap-2">
+      <Hidden id={wordsId}>Rename</Hidden>
       <Field label="Area name" error={fieldError}>
         {(p) => <input {...p} type="text" className={fieldCls} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />}
       </Field>
@@ -271,7 +291,7 @@ export const AreasSection: FC<{ areas: ListState<Area> }> = ({ areas }) => {
               title={`${a.code} · ${a.name}`}
               active={a.active}
               editLabel="Rename"
-              renderEdit={(close) => <AreaRename area={a} onSaved={areas.refetch} onClose={close} />}
+              renderEdit={(close, titleId) => <AreaRename area={a} titleId={titleId} onSaved={areas.refetch} onClose={close} />}
               onActive={async (active) => {
                 const res = await run(() => updateArea(a.id, { active }));
                 if (res !== 'busy' && res?.status === 200) areas.refetch();

@@ -62,8 +62,10 @@ export const usePaginatedList = <T>(
         // Leg 1: the api interceptor RESOLVES non-401 HTTP errors (it returns
         // error.response) and resolves cancellations to null — status-check
         // everything. null = cancelled at the interceptor, silent no-op.
-        if (res == null) return;
-        if (res.status === 200) {
+        // R-8, R-17 (AM-482 B 3): undefined = the connection dropped (no
+        // response at all): a failure like any other, never a silent no-op.
+        if (res === null) return;
+        if (res?.status === 200) {
           const data = res.data as PaginatedEnvelope<T> | null;
           // Trust the envelope; coerce a missing/non-array results to [] so a
           // non-list can never reach a consumer's .map().
@@ -75,7 +77,7 @@ export const usePaginatedList = <T>(
           // Leg 2: a resolved error response (400/403/404/...).
           setItems([]);
           setCount(0);
-          setError(res.data?.detail ?? 'Failed to load list');
+          setError(res?.data?.detail ?? 'Failed to load list');
         }
       })
       .catch((err) => {

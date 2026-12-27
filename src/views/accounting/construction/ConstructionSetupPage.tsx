@@ -22,6 +22,7 @@ import {
   MACHINES_URL,
   PERSONS_URL,
   WORK_TYPES_URL,
+  SETTINGS_FAILED,
   useConstructionList,
   useConstructionSettings,
   type Area,
@@ -37,7 +38,8 @@ import { CrewsSection } from './CrewsSection';
 import { AreasSection, WorkTypesSection } from './ListsSections';
 import { MachinesSection } from './MachinesSection';
 import { OvertimeSection } from './OvertimeSection';
-import { linkCls } from './parts';
+import { type WhoAnswer } from './CrewsSection';
+import { Banner, button2Cls, linkCls } from './parts';
 import { PeopleSection, personAnchor } from './PeopleSection';
 
 // Where RequireTier2 sends a user without access.
@@ -101,6 +103,25 @@ const SetupBody: FC<{
     crews.refetch();
   }, [people, crews]);
 
+  // "Who?" answers, per crew. An answer holds for the crew object it was
+  // asked for: the next crews read makes it stale (asked again on a press).
+  const [who, setWho] = useState<Record<string, WhoAnswer>>({});
+  const onWho = useCallback((answer: WhoAnswer) => setWho((prev) => ({ ...prev, [answer.crew.id]: answer })), []);
+
+  // AM-475 (4): the people the screen already knows have no rate, from the
+  // crews' answer (a crew of one whose cost is null) and from "Who?". No
+  // extra call per person.
+  const noRate = useMemo(() => {
+    const ids = new Set<string>();
+    for (const crew of crews.items) {
+      if (crew.rate !== null || crew.members.length === 0) continue;
+      if (crew.members.length === 1) ids.add(crew.members[0].person_id);
+      const answer = who[crew.id];
+      if (answer?.crew === crew && answer.missing) answer.missing.forEach((id) => ids.add(id));
+    }
+    return ids;
+  }, [crews.items, who]);
+
   const openPerson = useCallback((personId: string) => {
     setOpenPersonId(personId);
     document.getElementById(personAnchor(personId))?.scrollIntoView?.({ block: 'start' });
@@ -129,8 +150,24 @@ const SetupBody: FC<{
         </p>
       </Card>
 
-      <PeopleSection people={people} crewOf={crewOf} openId={openPersonId} setOpenId={setOpenPersonId} />
-      <CrewsSection crews={crews} people={people} crewOf={crewOf} onChanged={refetchPeopleAndCrews} onOpenPerson={openPerson} />
+      <PeopleSection
+        people={people}
+        crewOf={crewOf}
+        noRate={noRate}
+        openId={openPersonId}
+        setOpenId={setOpenPersonId}
+        onChanged={refetchPeopleAndCrews}
+        onRateSaved={crews.refetch}
+      />
+      <CrewsSection
+        crews={crews}
+        people={people}
+        crewOf={crewOf}
+        who={who}
+        onWho={onWho}
+        onChanged={refetchPeopleAndCrews}
+        onOpenPerson={openPerson}
+      />
       <MachinesSection machines={machines} />
       <WorkTypesSection workTypes={workTypes} />
       <AreasSection areas={areas} />
@@ -145,11 +182,13 @@ export const ConstructionSetupPage: FC = () => {
   const hasTier2 = user?.user?.has_tier2 ?? user?.has_tier2 ?? false;
   const { activeOrgId, activeRole } = useOrgContext();
   const isOwner = hasTier2 === true && activeRole === 'owner' && activeOrgId !== null;
-  const { settings, isLoading, refetch, save } = useConstructionSettings(isOwner);
+  const { settings, isLoading, failed, refetch, retry, save } = useConstructionSettings(isOwner);
 
   if (!isOwner) return <Navigate to={DENIED_PATH} replace />;
   if (isLoading) return <PageLoader />;
-  if (!settings || !settings.available || !settings.enabled) return <Navigate to={DENIED_PATH} replace />;
+  // R-7 (AM-482 B 3): only a real "no" sends the person away. A read that
+  // failed (500, 502, 429, a dropped connection) says so, with Try again.
+  if (!failed && (!settings || !settings.available || !settings.enabled)) return <Navigate to={DENIED_PATH} replace />;
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -163,8 +202,17 @@ export const ConstructionSetupPage: FC = () => {
           title="Construction setup"
           subtitle="Your people, crews and machines, and what an hour of each costs you. Only you see this page."
         />
-        {/* A change of business starts everything afresh. */}
-        <SetupBody key={activeOrgId} settings={settings} save={save} refetchSettings={refetch} />
+        {failed || !settings ? (
+          <Card padding className="mt-2">
+            <Banner text={SETTINGS_FAILED} className="" />
+            <button type="button" className={`${button2Cls} mt-3`} onClick={retry}>
+              Try again
+            </button>
+          </Card>
+        ) : (
+          /* A change of business starts everything afresh. */
+          <SetupBody key={activeOrgId} settings={settings} save={save} refetchSettings={refetch} />
+        )}
       </div>
     </div>
   );

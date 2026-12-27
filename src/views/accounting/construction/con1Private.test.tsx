@@ -1,5 +1,6 @@
-// CON-1 screens — PRIVATE. A planted rate (68.37), phone and e-mail are
-// searched for in localStorage, sessionStorage, every address the screens
+// CON-1 screens — PRIVATE. A planted rate (68.37), phone and e-mail, and
+// every value the owner types (R-21: the new rate 70.15, a new phone, and the
+// phone and e-mail of a person ADDED in the test), are searched for in localStorage, sessionStorage, every address the screens
 // asked for and the router's location, every console line, the Sentry
 // client, the document title and the Redux store, after the owner has used
 // every part of the page that shows or sends them. Leaving the page drops
@@ -30,7 +31,18 @@ const RATE = '68.37';
 const PHONE = '+16045550101';
 const PHONE_TYPED = '604 555 0199';
 const EMAIL = 'dana.ruiz@example.com';
-const PLANTED = [RATE, '68,37', PHONE, '6045550101', '6045550199', EMAIL, 'dana.ruiz'];
+const RATE_TYPED = '70.15';
+const NEW_NAME = 'Ana Novak';
+const NEW_PHONE_TYPED = '778 555 0142';
+const NEW_EMAIL = 'ana.novak@example.com';
+const PLANTED = [
+  RATE, '68,37', PHONE, '6045550101', '604-555-0101', EMAIL, 'dana.ruiz',
+  RATE_TYPED, '70,15', PHONE_TYPED, '6045550199', '604-555-0199',
+  NEW_PHONE_TYPED, '+17785550142', '7785550142', '778-555-0142', NEW_EMAIL, 'ana.novak',
+];
+// X7: no name in an address, the title, storage, a console line or the store
+// (encoded as an address would carry it, too).
+const NAMES = ['Dana Ruiz', 'Sam Lee', NEW_NAME, 'Ruiz', 'Novak'].flatMap((n) => [n, encodeURIComponent(n), n.split(' ').join('+')]);
 
 let w: Wired;
 const consoleLines: string[] = [];
@@ -59,7 +71,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const leaks = (where: string, text: string) => PLANTED.filter((p) => text.includes(p)).map((p) => `${where}: ${p}`);
+const leaks = (where: string, text: string) =>
+  [...PLANTED, ...NAMES].filter((p) => text.includes(p)).map((p) => `${where}: ${p}`);
 
 const storageText = (s: Storage) => {
   const out: string[] = [];
@@ -83,7 +96,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
     expect(await within(danaRow).findByText(`$${RATE} an hour`)).toBeInTheDocument();
     // A new rate and a new phone are sent.
     const rateForm = screen.getByRole('form', { name: 'New rate for Dana Ruiz' });
-    await user.type(within(rateForm).getByLabelText('New rate (dollars an hour)'), '70.15');
+    await user.type(within(rateForm).getByLabelText('New rate (dollars an hour)'), RATE_TYPED);
     await user.click(within(rateForm).getByRole('button', { name: 'Save the rate' }));
     await screen.findByText('The new rate is saved.');
     const details = screen.getByRole('form', { name: 'Details of Dana Ruiz' });
@@ -93,6 +106,15 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
     await waitFor(() => expect(w.sent()).toContain(`PATCH /persons/${w.stub.orgs['org-1'].persons[0].id}/`));
     await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
     await screen.findAllByText(`$${RATE} an hour`);
+    // A person added with a phone and an e-mail of their own.
+    await user.click(screen.getByRole('button', { name: 'Add a person' }));
+    const add = screen.getByRole('form', { name: 'Add a person' });
+    await user.type(within(add).getByLabelText('Name'), NEW_NAME);
+    await user.type(within(add).getByLabelText('Phone'), NEW_PHONE_TYPED);
+    await user.type(within(add).getByLabelText('E-mail'), NEW_EMAIL);
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
+    await screen.findByRole('button', { name: `Close ${NEW_NAME}` });
+    expect(screen.getByText('778-555-0142')).toBeInTheDocument();
 
     const found = [
       ...leaks('localStorage', storageText(localStorage)),
@@ -108,7 +130,8 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
       if (typeof fn === 'function' && 'mock' in fn) expect(fn).not.toHaveBeenCalled();
     }
     // The values did travel, in request bodies only.
-    expect(JSON.stringify(w.stub.calls)).toContain('70.15');
+    expect(JSON.stringify(w.stub.calls)).toContain(RATE_TYPED);
+    expect(JSON.stringify(w.stub.calls)).toContain(NEW_EMAIL);
 
     // Leaving the page: nothing kept; coming back reads the rates again.
     unmount();
