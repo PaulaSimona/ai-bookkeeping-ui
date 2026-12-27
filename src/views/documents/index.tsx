@@ -9,7 +9,6 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import api from '@/utils/api';
-import { getToken } from '@/utils/auth';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -589,14 +588,6 @@ export const Documents: FC = () => {
     setUploading(true);
     setUploadErr('');
 
-    // ── Diagnostics (remove once upload is confirmed working) ──────────────
-    const token = getToken();
-    console.log('[upload] cookie token present:', !!token);
-    console.log('[upload] Authorization header will be:', `Bearer ${token}`);
-    console.log('[upload] posting to: /api/documents/upload');
-    console.log('[upload] file:', { name: file.name, type: file.type, size: file.size });
-    // ───────────────────────────────────────────────────────────────────────
-
     try {
       const b64 = await toBase64(file);
       const res = await api.post('/api/documents/upload', {
@@ -605,15 +596,11 @@ export const Documents: FC = () => {
         name: file.name,
       });
 
-      console.log('[upload] response status:', res?.status);
-      console.log('[upload] response data:', res?.data);
-
       if (res?.status === 201) {
         fetchDocs();
       } else {
         const code = res?.data?.error_code;
         const msg  = res?.data?.error;
-        console.warn('[upload] non-201 response — error_code:', code, '| error:', msg);
         if (code === 'trial_expired') {
           setUploadErr('__trial_expired__');
         } else if (code === 'not_enough_documents') {
@@ -625,7 +612,6 @@ export const Documents: FC = () => {
         }
       }
     } catch (err: unknown) {
-      console.error('[upload] caught exception:', err);
       setUploadErr('Upload failed. Please try again.');
     } finally {
       setUploading(false);
