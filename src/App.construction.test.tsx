@@ -1,8 +1,8 @@
 // CON-1 screens: /accounting/construction/setup is a Tier 2 route of the real
-// route table (App.tsx, inside RequireTier2). A Tier 2 owner with
-// construction available and on sees the page; a user without Tier 2 goes
-// where RequireTier2 sends them, without a flash of the page and without a
-// construction call. No menu item.
+// route table (App.tsx, inside RequireTier2). AM-488: it leads a Tier 2 owner
+// with construction available to Settings → Construction; a user without
+// Tier 2 goes where RequireTier2 sends them, without a flash of the page and
+// without a construction call. No menu item; the Settings tab bar has the tab.
 import { render, screen, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -93,6 +93,9 @@ const serve = (projectsOn: boolean) => {
   });
 };
 
+// jsdom has no layout: the Settings tab bar's scrollIntoView does not exist there.
+Element.prototype.scrollIntoView = () => {};
+
 beforeEach(() => {
   get.mockReset();
   sessionStorage.clear();
@@ -102,15 +105,19 @@ beforeEach(() => {
 const constructionCalls = () => get.mock.calls.filter(([url]) => String(url).startsWith('/api/accounting/construction/'));
 
 describe('/accounting/construction/setup', () => {
-  it('shows a Tier 2 owner the Construction setup page, and no menu item names it', async () => {
+  it('leads a Tier 2 owner to Settings → Construction, and no menu item names it', async () => {
     serve(true);
     renderAt('/accounting/construction/setup', true);
-    expect(await screen.findByRole('heading', { level: 1, name: 'Construction setup' })).toBeInTheDocument();
-    expect(location()).toBe('/accounting/construction/setup');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Construction' })).toBeInTheDocument();
+    expect(location()).toBe('/settings?tab=construction');
+    expect(screen.getByRole('button', { name: 'Construction' })).toHaveClass('border-[var(--color-primary)]');
     await waitFor(() => expect(settingsCalls()).toHaveLength(1));
-    const nav = screen.getAllByRole('navigation');
     expect(screen.getByRole('link', { name: 'Projects' })).toBeInTheDocument();
-    for (const n of nav) expect(n.textContent ?? '').not.toMatch(/construction/i);
+    // The app's menus name no construction; the Settings tab bar (its own nav) does.
+    const tabBar = screen.getByRole('button', { name: 'Construction' }).closest('nav');
+    const menus = screen.getAllByRole('navigation').filter((n) => n !== tabBar);
+    expect(menus.length).toBeGreaterThan(0);
+    for (const n of menus) expect(n.textContent ?? '').not.toMatch(/construction/i);
   });
 
   it('sends a user without Tier 2 to the dashboard, with no construction call', async () => {

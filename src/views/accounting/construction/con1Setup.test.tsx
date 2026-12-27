@@ -46,9 +46,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const ready = async () => {
-  await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
-  await screen.findByText('People: 4 · Crews: 2 · Machines: 1');
+// CON-1c: the counts line became "What is done and what is missing"; ready
+// means the people are listed and every cost is settled.
+const ready = async (people = 4) => {
+  await screen.findByRole('heading', { level: 2, name: 'Construction' });
+  await screen.findByText(`People: ${people} added`);
+  await waitFor(() => expect(screen.queryByText(/^(People|Costs|Crews|Equipment): checking…$/)).toBeNull());
 };
 const form = (name: string) => screen.getByRole('form', { name });
 const crewCard = (name: string) => screen.getByRole('listitem', { name });
@@ -65,42 +68,49 @@ const isPerson = (url: string) => /\/persons\/[^/]+\/$/.test(url);
 const writes = () => w.sent().filter((s) => !s.startsWith('GET'));
 
 describe('every refusal of setup_service.py at its place', () => {
-  it('foreman_needs_contact stands under Role of the form that sent it, in the server’s words', async () => {
+  it('foreman_needs_contact stands under Role in the crew of the box that sent it, in the server’s words', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    const add = form('Add a person to Grading');
-    await user.selectOptions(within(add).getByLabelText('Person'), lee.id);
-    await user.selectOptions(within(add).getByLabelText('Role'), 'foreman');
-    await user.click(within(add).getByRole('button', { name: 'Add to the crew' }));
-    const role = within(add).getByLabelText('Role');
+    // CON-1c: a person goes into a crew in their own box (AM-487 B 1).
+    await user.click(screen.getByRole('button', { name: 'Edit Lee Park' }));
+    const box = form('Edit Lee Park');
+    await user.selectOptions(within(box).getByLabelText('Crew'), 'Grading');
+    await user.selectOptions(within(box).getByLabelText('Role in the crew'), 'foreman');
+    await user.click(within(box).getByRole('button', { name: 'Save' }));
+    const role = within(box).getByLabelText('Role in the crew');
     await waitFor(() => expect(describedText(role)).toContain('A foreman needs a phone number and an e-mail.'));
     expect(role).toHaveAttribute('aria-invalid', 'true');
     expect(alertsWith('A foreman needs a phone number and an e-mail.')).toHaveLength(0);
-    expect(within(form('Add a person to Paving')).queryByText('A foreman needs a phone number and an e-mail.')).toBeNull();
+    expect(within(form('Add a person')).queryByText('A foreman needs a phone number and an e-mail.')).toBeNull();
   });
 
-  it('crew_has_foreman stands in a banner in the add form of that crew only', async () => {
+  it('crew_has_foreman stands in a banner of the box that sent it only', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    const add = form('Add a person to Paving');
-    await user.selectOptions(within(add).getByLabelText('Person'), kim.id);
-    await user.selectOptions(within(add).getByLabelText('Role'), 'foreman');
-    await user.click(within(add).getByRole('button', { name: 'Add to the crew' }));
-    await waitFor(() => expect(alertsWith('This crew already has a foreman.', add)).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+    const box = form('Edit Kim Wong');
+    await user.selectOptions(within(box).getByLabelText('Crew'), 'Paving');
+    await user.selectOptions(within(box).getByLabelText('Role in the crew'), 'foreman');
+    await user.click(within(box).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(alertsWith('This crew already has a foreman.', box)).toHaveLength(1));
     expect(alertsWith('This crew already has a foreman.')).toHaveLength(1);
   });
 
-  it('crew_name_taken stands under the new crew name', async () => {
+  it('crew_name_taken stands under the name of the new crew', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    const add = form('Add a crew');
-    await user.type(within(add).getByLabelText('New crew name'), 'paving');
-    await user.click(within(add).getByRole('button', { name: 'Add a crew' }));
-    await waitFor(() => expect(describedText(within(add).getByLabelText('New crew name'))).toContain('A crew with this name exists.'));
+    const add = form('Add a person');
+    await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
+    await user.selectOptions(within(add).getByLabelText('Crew'), 'New crew…');
+    await user.type(within(add).getByLabelText('Name of the new crew'), 'paving');
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
+    await waitFor(() => expect(describedText(within(add).getByLabelText('Name of the new crew'))).toContain('A crew with this name exists.'));
     expect(alertsWith('A crew with this name exists.')).toHaveLength(0);
+    // The crew is the first step: nothing else is sent.
+    expect(writes()).toEqual(['POST /crews/']);
   });
 
   it('crew_has_members stands in the banner of the crew that was to be archived', async () => {
@@ -138,7 +148,8 @@ describe('every refusal of setup_service.py at its place', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    await user.click(within(form('Edit Dana Ruiz')).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('button', { name: "Remove this person's details" }));
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Remove the details' }));
@@ -151,14 +162,16 @@ describe('every refusal of setup_service.py at its place', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    const add = form('Add a machine');
+    // CON-1c (AM-487 B 4): the word is "equipment"; the server's own
+    // sentences follow with CON-4 (AM-487 C).
+    const add = form('Add equipment');
     const name = within(add).getByLabelText('Name');
     await user.type(name, 'cat 320 excavator');
-    await user.click(within(add).getByRole('button', { name: 'Add the machine' }));
+    await user.click(within(add).getByRole('button', { name: 'Add the equipment' }));
     await waitFor(() => expect(describedText(name)).toContain('A machine with this name exists.'));
     await user.clear(name);
     await user.type(name, '320');
-    await user.click(within(add).getByRole('button', { name: 'Add the machine' }));
+    await user.click(within(add).getByRole('button', { name: 'Add the equipment' }));
     await waitFor(() => expect(describedText(name)).toContain('This name is another name of a machine.'));
     expect(describedText(name)).not.toContain('A machine with this name exists.');
     expect(alertsWith('This name is another name of a machine.')).toHaveLength(0);
@@ -168,9 +181,11 @@ describe('every refusal of setup_service.py at its place', () => {
     const user = userEvent.setup();
     seedMachine(org, 'Roller', 'rented', '0.00');
     renderSetup();
-    await screen.findByText('People: 4 · Crews: 2 · Machines: 2');
-    await user.click(screen.getByRole('button', { name: 'Open Roller' }));
-    const row = screen.getByRole('button', { name: 'Close Roller' }).closest('li')!;
+    await ready();
+    await screen.findByText('Equipment: 2 added');
+    await user.click(screen.getByRole('button', { name: 'Edit Roller' }));
+    await user.click(within(form('Edit Roller')).getByRole('button', { name: 'More' }));
+    const row = form('Edit Roller').closest('li')!;
     const add = form('Add another name for Roller');
     await user.type(within(add).getByLabelText('Another name'), 'CAT 320 excavator');
     await user.click(within(add).getByRole('button', { name: 'Add the name' }));
@@ -180,7 +195,7 @@ describe('every refusal of setup_service.py at its place', () => {
     await user.type(within(add).getByLabelText('Another name'), '320');
     await user.click(within(add).getByRole('button', { name: 'Add the name' }));
     await waitFor(() => expect(describedText(within(add).getByLabelText('Another name'))).toContain('This other name is already used.'));
-    expect(within(form('Add a machine')).queryByText('This other name is already used.')).toBeNull();
+    expect(within(form('Add equipment')).queryByText('This other name is already used.')).toBeNull();
   });
 
   it('work_type_name_taken and area_code_taken stand in their own forms', async () => {
@@ -199,17 +214,19 @@ describe('every refusal of setup_service.py at its place', () => {
     expect(within(wt).queryByText('An area with this code exists.')).toBeNull();
   });
 
-  it('a rate the server refuses stands under the new rate of that person', async () => {
+  it('a cost the server refuses stands under the cost of that person', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Sam Lee' }));
-    const rate = await screen.findByRole('form', { name: 'New rate for Sam Lee' });
-    const field = within(rate).getByLabelText('New rate (dollars an hour)');
+    await user.click(screen.getByRole('button', { name: 'Edit Sam Lee' }));
+    const rate = form('Edit Sam Lee');
+    const field = within(rate).getByLabelText('Cost per hour');
+    await user.clear(field);
     await user.type(field, '12.345');
-    await user.click(within(rate).getByRole('button', { name: 'Save the rate' }));
+    await user.click(within(rate).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(describedText(field)).toContain('Ensure that there are no more than 2 decimal places.'));
-    expect(within(rate).queryByText('The new rate is saved.')).toBeNull();
+    expect(within(rate).queryByText(/is saved/)).toBeNull();
+    expect(screen.queryByText('Sam Lee is saved.')).toBeNull();
   });
 
   // The refusals the screens do not let an owner provoke (a choice already
@@ -242,15 +259,14 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'POST',
       match: (url: string) => url.endsWith('/members/'),
       act: async (user: ReturnType<typeof userEvent.setup>) => {
-        const add = form('Add a person to Grading');
-        await user.selectOptions(within(add).getByLabelText('Person'), kim.id);
-        await user.click(within(add).getByRole('button', { name: 'Add to the crew' }));
-        return add;
+        await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+        const box = form('Edit Kim Wong');
+        await user.selectOptions(within(box).getByLabelText('Crew'), 'Grading');
+        await user.click(within(box).getByRole('button', { name: 'Save' }));
+        return box;
       },
-      at: (root: HTMLElement) => {
-        if (field) expect(describedText(within(root).getByLabelText('Person'))).toContain(detail);
-        else expect(alertsWith(detail, root)).toHaveLength(1);
-      },
+      // The box has no person field: person_not_found stands in its banner.
+      at: (root: HTMLElement) => expect(alertsWith(detail, root)).toHaveLength(1),
     })),
     {
       code: 'crew_limit',
@@ -259,10 +275,12 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'POST',
       match: (url) => url.endsWith('/crews/'),
       act: async (user) => {
-        const add = form('Add a crew');
-        await user.type(within(add).getByLabelText('New crew name'), 'Night');
-        await user.click(within(add).getByRole('button', { name: 'Add a crew' }));
-        return add.parentElement!;
+        const add = form('Add a person');
+        await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
+        await user.selectOptions(within(add).getByLabelText('Crew'), 'New crew…');
+        await user.type(within(add).getByLabelText('Name of the new crew'), 'Night');
+        await user.click(within(add).getByRole('button', { name: 'Add the person' }));
+        return add;
       },
       at: (root) => expect(alertsWith('At most 200 active crews.', root)).toHaveLength(1),
     },
@@ -289,11 +307,12 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'POST',
       match: (url) => url.endsWith('/aliases/'),
       act: async (user) => {
-        await user.click(screen.getByRole('button', { name: 'Open CAT 320 excavator' }));
+        await user.click(screen.getByRole('button', { name: 'Edit CAT 320 excavator' }));
+        await user.click(within(form('Edit CAT 320 excavator')).getByRole('button', { name: 'More' }));
         const add = form('Add another name for CAT 320 excavator');
         await user.type(within(add).getByLabelText('Another name'), 'Excavator 2');
         await user.click(within(add).getByRole('button', { name: 'Add the name' }));
-        return screen.getByRole('button', { name: 'Close CAT 320 excavator' }).closest('li')!;
+        return add.closest('li')!;
       },
       at: (root) => expect(alertsWith('At most 20 other names a machine.', root)).toHaveLength(1),
     },
@@ -337,8 +356,8 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'PATCH',
       match: isPerson,
       act: async (user) => {
-        await user.click(screen.getByRole('button', { name: 'Open Kim Wong' }));
-        const details = form('Details of Kim Wong');
+        await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+        const details = form('Edit Kim Wong');
         await user.click(within(details).getByLabelText('This person agreed to get work texts on this phone'));
         await user.click(within(details).getByRole('button', { name: 'Save' }));
         return details;
@@ -355,8 +374,8 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'PATCH',
       match: isPerson,
       act: async (user) => {
-        await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
-        const details = form('Details of Dana Ruiz');
+        await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+        const details = form('Edit Dana Ruiz');
         await user.clear(within(details).getByLabelText('E-mail'));
         await user.click(within(details).getByRole('button', { name: 'Save' }));
         return details;
@@ -382,9 +401,11 @@ describe('every refusal of setup_service.py at its place', () => {
     renderSetup();
     await ready();
     w.answerNext('POST', (url) => url.endsWith('/crews/'), { status: 400, data: { non_field_errors: ['Something is not right.'] } });
-    const add = form('Add a crew');
-    await user.type(within(add).getByLabelText('New crew name'), 'Night');
-    await user.click(within(add).getByRole('button', { name: 'Add a crew' }));
+    const add = form('Add a person');
+    await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
+    await user.selectOptions(within(add).getByLabelText('Crew'), 'New crew…');
+    await user.type(within(add).getByLabelText('Name of the new crew'), 'Night');
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
     await waitFor(() => expect(alertsWith('Something is not right.')).toHaveLength(1));
   });
 
@@ -410,18 +431,19 @@ describe('every refusal of setup_service.py at its place', () => {
 });
 
 describe('a crew with a person who has no rate', () => {
-  it('names who has no rate, with a link to that person, and never shows a partial sum or 0.00', async () => {
-    // R-11 (AM-482 B 3): the names are read when "Who?" is pressed.
+  it('names who has no rate, with a button that opens that person, and never shows a partial sum or 0.00', async () => {
+    // CON-1c (AM-489 B): the names come from the people's costs: no press.
     const user = userEvent.setup();
     seedCrew(org, 'Night', [[lee, 'labourer'], [kim, 'labourer']]);
     renderSetup();
-    await screen.findByText('People: 4 · Crews: 3 · Machines: 1');
+    await ready();
     const night = crewCard('Night');
     expect(await within(night).findByText('No cost per hour for this crew yet: somebody in it has no rate.')).toBeInTheDocument();
-    await user.click(within(night).getByRole('button', { name: 'Who has no rate in Night' }));
-    const link = await within(night).findByRole('link', { name: 'Lee Park' });
-    expect(link).toHaveAttribute('href', `#person-${lee.id}`);
-    expect(within(night).queryByRole('link', { name: 'Kim Wong' })).toBeNull();
+    expect(within(night).getByText('No cost yet:')).toBeInTheDocument();
+    const add = within(night).getByRole('button', { name: 'Add the cost of Lee Park' });
+    expect(within(night).queryByRole('button', { name: 'Add the cost of Kim Wong' })).toBeNull();
+    await user.click(add);
+    expect(within(form('Edit Lee Park')).getByLabelText('Cost per hour')).toHaveFocus();
     expect(night.textContent).not.toContain('38.00');
     expect(night.textContent).not.toContain('0.00');
     // The other crew sums its rates.
@@ -430,22 +452,24 @@ describe('a crew with a person who has no rate', () => {
 });
 
 describe('lists paged by the server', () => {
-  it('120 people over three pages are all listed and all in the crew picker', async () => {
+  it('120 people over three pages are all listed, each with its crew', async () => {
     w.stub.maxPageSize = 50;
     for (let i = 1; i <= 116; i += 1) seedPerson(org, { full_name: `Worker ${String(i).padStart(3, '0')}` });
     renderSetup();
-    await screen.findByText('People: 120 · Crews: 2 · Machines: 1');
-    expect(within(screen.getByRole('list', { name: 'People' })).getAllByRole('button', { name: /^Open / })).toHaveLength(120);
+    await screen.findByText('People: 120 added');
+    const list = screen.getByRole('list', { name: 'People' });
+    expect(within(list).getAllByRole('button', { name: /^Edit / })).toHaveLength(120);
     const reads = w.sent().filter((s) => s.startsWith('GET /persons/?'));
     expect(reads).toEqual(['GET /persons/?page=1&page_size=200', 'GET /persons/?page=2&page_size=200', 'GET /persons/?page=3&page_size=200']);
-    const picker = within(form('Add a person to Grading')).getByLabelText('Person');
-    const options = within(picker).getAllByRole('option');
-    // "Choose a person", 118 people in no crew, Dana and Sam greyed out.
-    expect(options).toHaveLength(121);
-    expect(options.filter((o) => (o as HTMLOptionElement).disabled).map((o) => o.textContent)).toEqual([
-      'Dana Ruiz (already in Paving)',
-      'Sam Lee (already in Paving)',
-    ]);
+    // CON-1c: no person picker any more; each row says its crew, and the
+    // box's crew picker lists the crews.
+    const picker = within(form('Add a person')).getByLabelText('Crew');
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['No crew', 'Grading', 'Paving', 'New crew…']);
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(120);
+    expect(rows.filter((r) => r.textContent!.includes('Foreman, Paving'))).toHaveLength(1);
+    expect(rows.filter((r) => r.textContent!.includes('Operator (Paver), Paving'))).toHaveLength(1);
+    expect(rows.filter((r) => r.textContent!.includes('No crew'))).toHaveLength(118);
     expect(screen.queryByText(/Only the first/)).toBeNull();
   });
 
@@ -463,8 +487,9 @@ describe('lists paged by the server', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Kim Wong' }));
-    const table = await screen.findByRole('table', { name: 'All rates, newest first' });
+    await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+    await user.click(within(form('Edit Kim Wong')).getByRole('button', { name: 'More' }));
+    const table = await screen.findByRole('table', { name: 'All costs, newest first' });
     await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(6));
     expect(within(table).getByText('$30.00')).toBeInTheDocument();
     expect(within(table).getByText('$60.00')).toBeInTheDocument();
@@ -476,7 +501,6 @@ describe('two presses make one call', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Add a person' }));
     const add = form('Add a person');
     await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
     const release = w.holdNext('POST', (url) => url.endsWith('/persons/'));
@@ -520,7 +544,7 @@ describe('a business switch drops everything of the first', () => {
     secondOrg();
     const release = w.holdNext('GET', (url) => url.endsWith('/persons/'));
     const { rerenderSame } = renderSetup();
-    await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+    await screen.findByRole('heading', { level: 2, name: 'Construction' });
     h.org.activeOrgId = 'org-2';
     rerenderSame();
     await screen.findByText('Ola Berg');
@@ -529,7 +553,9 @@ describe('a business switch drops everything of the first', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.queryByText('Dana Ruiz')).toBeNull();
-    expect(screen.getByText('People: 1 · Crews: 0 · Machines: 0')).toBeInTheDocument();
+    expect(screen.getByText('People: 1 added')).toBeInTheDocument();
+    expect(screen.getByText('Crews: no crew with a foreman yet')).toBeInTheDocument();
+    expect(screen.getByText('Equipment: none yet')).toBeInTheDocument();
   });
 
   it('a rate shown for the first business is gone after the switch, and an open person closes', async () => {
@@ -537,8 +563,9 @@ describe('a business switch drops everything of the first', () => {
     const user = userEvent.setup();
     const { rerenderSame } = renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Kim Wong' }));
+    // CON-1c: the row shows the cost with no press; Kim's box is open.
     expect(await screen.findByText('$38.00 an hour')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
     // The second business's people are on their way: nothing of the first
     // stands in their place meanwhile.
     const release = w.holdNext('GET', (url) => url.endsWith('/persons/'));
@@ -551,7 +578,7 @@ describe('a business switch drops everything of the first', () => {
     await act(async () => release());
     await screen.findByText('Ola Berg');
     expect(screen.queryByText(/38\.00/)).toBeNull();
-    expect(screen.queryByRole('form', { name: /New rate for/ })).toBeNull();
+    expect(screen.queryByRole('form', { name: /^Edit / })).toBeNull();
   });
 
   it('a write of the first business answered after the switch shows nothing in the second', async () => {
@@ -559,10 +586,12 @@ describe('a business switch drops everything of the first', () => {
     const user = userEvent.setup();
     const { rerenderSame } = renderSetup();
     await ready();
-    const add = form('Add a crew');
-    await user.type(within(add).getByLabelText('New crew name'), 'Night');
+    const add = form('Add a person');
+    await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
+    await user.selectOptions(within(add).getByLabelText('Crew'), 'New crew…');
+    await user.type(within(add).getByLabelText('Name of the new crew'), 'Night');
     const release = w.holdNext('POST', (url) => url.endsWith('/crews/'));
-    await user.click(within(add).getByRole('button', { name: 'Add a crew' }));
+    await user.click(within(add).getByRole('button', { name: 'Add the person' }));
     h.org.activeOrgId = 'org-2';
     rerenderSame();
     await screen.findByText('Ola Berg');
@@ -571,8 +600,12 @@ describe('a business switch drops everything of the first', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.queryByText('Night')).toBeNull();
-    expect(screen.getByText('People: 1 · Crews: 0 · Machines: 0')).toBeInTheDocument();
-    expect(within(form('Add a crew')).getByLabelText('New crew name')).toHaveValue('');
+    expect(screen.queryByDisplayValue('Night')).toBeNull();
+    expect(screen.getByText('People: 1 added')).toBeInTheDocument();
+    expect(screen.getByText('Crews: no crew with a foreman yet')).toBeInTheDocument();
+    expect(screen.getByText('Equipment: none yet')).toBeInTheDocument();
+    expect(within(form('Add a person')).getByLabelText('Name')).toHaveValue('');
+    expect(within(form('Add a person')).getByLabelText('Crew')).toHaveValue('');
   });
 });
 
@@ -581,7 +614,8 @@ describe("removing a person's details", () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Lee Park' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Lee Park' }));
+    await user.click(within(form('Edit Lee Park')).getByRole('button', { name: 'More' }));
     const opener = screen.getByRole('button', { name: "Remove this person's details" });
     await user.click(opener);
     const dialog = screen.getByRole('dialog', { name: 'Remove the details of Lee Park?' });
@@ -603,7 +637,8 @@ describe("removing a person's details", () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Kim Wong' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Kim Wong' }));
+    await user.click(within(form('Edit Kim Wong')).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('button', { name: "Remove this person's details" }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove the details' }));
     await waitFor(() => expect(screen.queryByText('Kim Wong')).toBeNull());
@@ -620,8 +655,8 @@ describe('the text agreement and a new number', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
-    await user.click(screen.getByRole('button', { name: 'Open Dana Ruiz' }));
-    const details = form('Details of Dana Ruiz');
+    await user.click(screen.getByRole('button', { name: 'Edit Dana Ruiz' }));
+    const details = form('Edit Dana Ruiz');
     const consent = within(details).getByLabelText('This person agreed to get work texts on this phone');
     expect(consent).toBeChecked();
     expect(within(details).queryByText(NEW_NUMBER_NOTE)).toBeNull();
@@ -656,24 +691,24 @@ describe('the overtime example follows the numbers', () => {
   });
 });
 
-describe('the Construction card in Settings → Projects', () => {
+describe('the Construction tab in Settings (AM-488)', () => {
   it('switching on while Projects went off elsewhere: projects_off stands at the switch', async () => {
     const user = userEvent.setup();
     org.settings!.enabled = false;
     org.projectsOn = false;
-    renderSetup({ path: '/settings' });
+    renderSetup({ path: '/settings?tab=construction' });
     const box = await screen.findByLabelText('Turn construction on');
     await user.click(box);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(describedText(box)).toBe('Switch Projects on before construction.'));
     expect(alertsWith('Switch Projects on before construction.')).toHaveLength(0);
-    expect(screen.queryByRole('link', { name: 'Open construction setup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
   });
 
   it('construction_not_available stands in the banner of the card, nothing shown saved', async () => {
     const user = userEvent.setup();
     org.settings!.enabled = false;
-    renderSetup({ path: '/settings' });
+    renderSetup({ path: '/settings?tab=construction' });
     await user.click(await screen.findByLabelText('Turn construction on'));
     w.answerNext('PATCH', (url) => url.endsWith('/settings/'), {
       status: 403,
@@ -682,20 +717,20 @@ describe('the Construction card in Settings → Projects', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(alertsWith("Construction is not part of this business's plan.")).toHaveLength(1));
     expect(screen.queryByText('Construction is switched on.')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open construction setup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
   });
 
-  it('switching on shows the link only after the answer', async () => {
+  it('switching on shows the setup only after the answer, at once, with no second press', async () => {
     const user = userEvent.setup();
     org.settings!.enabled = false;
-    renderSetup({ path: '/settings' });
+    renderSetup({ path: '/settings?tab=construction' });
     await user.click(await screen.findByLabelText('Turn construction on'));
     const release = w.holdNext('PATCH', (url) => url.endsWith('/settings/'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.queryByRole('link', { name: 'Open construction setup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
     expect(screen.queryByText('Construction is switched on.')).toBeNull();
     await act(async () => release());
     expect(await screen.findByText('Construction is switched on.')).toHaveAttribute('role', 'status');
-    expect(screen.getByRole('link', { name: 'Open construction setup' })).toHaveAttribute('href', '/accounting/construction/setup');
+    expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
   });
 });

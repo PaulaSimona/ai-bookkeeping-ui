@@ -38,7 +38,6 @@ import {
   type AssignResult,
 } from '@/hooks/useUnassignedLines';
 import { readRefusal } from '@/utils/projectRefusal';
-import { ConstructionSettingsCard } from './ConstructionSettingsCard';
 import {
   attempt,
   canWriteProjects,
@@ -857,8 +856,6 @@ export const ProjectsSettingsTab: FC = () => {
     // A change of the active org starts every card afresh.
     <div key={activeOrgId ?? 'none'} className="space-y-6">
       <SwitchCard canWrite={canWrite} onTurnedOn={() => setCategoriesKey((k) => k + 1)} />
-      {/* CON-1 screens (AM-453): the owner's card, only when construction is available. */}
-      <ConstructionSettingsCard />
       <JobTypesCard canWrite={canWrite} locked={locked} showReason={showReason} />
       <AccountCategoriesCard
         key={categoriesKey}

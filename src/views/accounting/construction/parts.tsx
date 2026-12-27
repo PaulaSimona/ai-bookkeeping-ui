@@ -110,12 +110,22 @@ export const Hidden: FC<{ id: string; children: string }> = ({ id, children }) =
   </span>
 );
 
-// ── Days as the browser's date, as YYYY-MM-DD strings ────────────────────────
-export const localToday = (): string => {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// D-4, D-6: a list that could not be read offers to read it again; the
+// button's name starts with its visible words and says what is read.
+export const TryAgainList: FC<{ words: string; onRetry: () => void }> = ({ words, onRetry }) => {
+  const id = useId();
+  const wordsId = useId();
+  return (
+    <>
+      <Hidden id={wordsId}>{words}</Hidden>
+      <button id={id} type="button" className={`${button2Cls} mt-2`} aria-labelledby={`${id} ${wordsId}`} onClick={onRetry}>
+        Try again
+      </button>
+    </>
+  );
 };
+
+// ── Days as the browser's date, as YYYY-MM-DD strings ────────────────────────
 // The day after or before a YYYY-MM-DD day, across a month's and a year's end.
 export const addDays = (iso: string, days: number): string => {
   const [y, m, d] = iso.split('-').map(Number);
@@ -123,6 +133,15 @@ export const addDays = (iso: string, days: number): string => {
 };
 
 // ── Layout ───────────────────────────────────────────────────────────────────
+// A link of the progress card: it scrolls to the part and puts the focus on
+// its heading, and never touches the address (AM-491 F-7).
+export const goToPart = (id: string) => {
+  const heading = document.getElementById(`${id}-title`);
+  if (!heading) return;
+  heading.scrollIntoView?.({ block: 'start' });
+  heading.focus({ preventScroll: true });
+};
+
 export const SetupSection: FC<{ id: string; title: string; intro?: ReactNode; children: ReactNode }> = ({
   id,
   title,
@@ -131,7 +150,7 @@ export const SetupSection: FC<{ id: string; title: string; intro?: ReactNode; ch
 }) => (
   <section id={id} aria-labelledby={`${id}-title`} className="mt-8 scroll-mt-4">
     <Card padding>
-      <h2 id={`${id}-title`} className="text-lg font-semibold text-gray-900">
+      <h2 id={`${id}-title`} tabIndex={-1} className="text-lg font-semibold text-gray-900">
         {title}
       </h2>
       {intro && <div className="mt-1 text-sm text-gray-600">{intro}</div>}
@@ -179,7 +198,8 @@ export const Field: FC<{
 // ── A dialog that asks first ─────────────────────────────────────────────────
 // Focus goes to the safe choice when it opens and back to the button that
 // opened it when it closes (the caller keeps that button's ref). Escape is
-// "Cancel".
+// "Cancel". R-14: Tab and Shift+Tab stay inside the dialog, and its buttons
+// are never `disabled` while it sends (aria-disabled), so the focus stays.
 export const ConfirmDialog: FC<{
   title: string;
   children: ReactNode;
@@ -208,6 +228,19 @@ export const ConfirmDialog: FC<{
         className="w-full max-w-md rounded-2xl bg-white p-6 shadow-lg"
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !busy) onClose();
+          if (e.key === 'Tab') {
+            const stops = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button, [href], input, select, textarea'));
+            if (stops.length === 0) return;
+            const first = stops[0];
+            const last = stops[stops.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          }
         }}
       >
         <h2 id={titleId} className="text-base font-semibold text-gray-900">
@@ -216,10 +249,10 @@ export const ConfirmDialog: FC<{
         <div className="mt-2 space-y-2 text-sm text-gray-700">{children}</div>
         <Banner text={error} />
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button ref={cancelRef} type="button" className={button2Cls} disabled={busy} onClick={onClose}>
+          <button ref={cancelRef} type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && onClose()}>
             Cancel
           </button>
-          <button type="button" className={buttonCls} disabled={busy} onClick={onConfirm}>
+          <button type="button" className={buttonCls} aria-disabled={busy} onClick={() => !busy && onConfirm()}>
             {confirmLabel}
           </button>
         </div>
