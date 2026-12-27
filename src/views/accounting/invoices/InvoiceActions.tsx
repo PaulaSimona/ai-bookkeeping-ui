@@ -27,6 +27,12 @@ import type { AccountType } from '@/types/account';
 import type { InvoiceLineInput, SalesInvoice, TaxTreatment } from '@/types/salesInvoice';
 import { LINE_ROW, PHONE_FIELD, PHONE_FULL, PHONE_LABEL, PHONE_LABELLED } from './InvoiceForm';
 
+// S98 G61d (AM-493): the bar's buttons on a phone (under 768 px, never on
+// paper): each at least 44 px high, the main one (Issue) first. From 768 px up
+// and on paper they are exactly as before.
+export const PHONE_BTN = ' not-print:max-md:min-h-11';
+export const PHONE_MAIN = ' not-print:max-md:order-first';
+
 // Credit-note lines post to revenue accounts only, like invoice lines.
 const REVENUE_ONLY: AccountType[] = ['revenue'];
 
@@ -121,20 +127,20 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <button className={secondaryBtn} onClick={doPdf} disabled={isOpening}>{pdfLabel}</button>
+        <button className={secondaryBtn + PHONE_BTN} onClick={doPdf} disabled={isOpening}>{pdfLabel}</button>
 
         {canWrite && isDraft && (
           <>
-            <button className={secondaryBtn} onClick={() => navigate(`/accounting/invoices/${invoice.id}/edit`)}>Edit</button>
-            <button className={primaryBtn} onClick={() => openDialog('issue')}>Issue</button>
+            <button className={secondaryBtn + PHONE_BTN} onClick={() => navigate(`/accounting/invoices/${invoice.id}/edit`)}>Edit</button>
+            <button className={primaryBtn + PHONE_BTN + PHONE_MAIN} onClick={() => openDialog('issue')}>Issue</button>
           </>
         )}
         {canWrite && isIssuedLike && (
           <>
-            <button className={secondaryBtn} onClick={() => openDialog('send')}>Send</button>
-            {canPay && <button className={secondaryBtn} onClick={() => openDialog('payment')}>Record payment</button>}
-            <button className={secondaryBtn} onClick={() => openDialog('credit')}>Credit note</button>
-            {canVoid && <button className={secondaryBtn} onClick={() => openDialog('void')}>Void</button>}
+            <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('send')}>Send</button>
+            {canPay && <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('payment')}>Record payment</button>}
+            <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('credit')}>Credit note</button>
+            {canVoid && <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('void')}>Void</button>}
           </>
         )}
         {isVoided && <span className="text-sm text-gray-400">Voided — no further actions.</span>}
