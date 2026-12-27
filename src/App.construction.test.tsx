@@ -93,6 +93,9 @@ const serve = (projectsOn: boolean) => {
   });
 };
 
+// jsdom has no layout: the Settings tab bar's scrollIntoView does not exist there.
+Element.prototype.scrollIntoView = () => {};
+
 beforeEach(() => {
   get.mockReset();
   sessionStorage.clear();

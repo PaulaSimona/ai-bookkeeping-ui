@@ -183,23 +183,36 @@ describe('one box, one button (AM-487 B 4)', () => {
     expect(org.machines.filter((m) => m.name === 'Excavator 5 t')).toHaveLength(1);
   });
 
-  it.each([
-    ['the equipment', (url: string) => url.endsWith('/machines/'), 'Excavator 5 t may be saved. The cost is not saved yet.'],
-    ['the cost', (url: string) => url.endsWith('/rates/'), 'Excavator 5 t is saved. The cost may be saved.'],
-  ])('%s saved but its answer lost: the box says it may be saved; the next press checks by a read and makes nothing twice', async (_s, match, line) => {
+  // AM-491 B 1 (restated R5, R6): a lost answer stops the chain; the page
+  // reads what the server has and says it.
+  it('the equipment saved but its answer lost: the page reads the list and finds it; the next press sends the cost, every write once', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
     const add = await fillExcavator(user);
-    w.answerNext('POST', match, LOST);
+    w.answerNext('POST', (url) => url.endsWith('/machines/'), LOST);
     await press(user, add);
-    await waitFor(() => expect(within(add).getAllByRole('alert').length).toBeGreaterThan(0));
-    expect(within(add).getAllByRole('alert').map((a) => a.textContent)).toEqual(['No answer came back. Press again: nothing is made twice.']);
-    expect(lineOf(add)).toBe(line);
+    await waitFor(() => expect(lineOf(add)).toBe('Excavator 5 t is saved. The cost is not saved yet.'));
+    expect(within(add).queryAllByRole('alert')).toHaveLength(0);
     await press(user, add);
     await within(add).findByText('Excavator 5 t is added.');
     expect(writes()).toEqual(CHAIN);
     savedOnce();
+  });
+
+  it('the cost saved but its answer lost: "The cost may not be saved."; the next press sends the typed cost again (the new rule)', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    const add = await fillExcavator(user);
+    w.answerNext('POST', (url) => url.endsWith('/rates/'), LOST);
+    await press(user, add);
+    await waitFor(() => expect(lineOf(add)).toBe('Excavator 5 t is saved. The cost may not be saved.'));
+    expect(within(add).queryAllByRole('alert')).toHaveLength(0);
+    await press(user, add);
+    await within(add).findByText('Excavator 5 t is added.');
+    expect(writes()).toEqual([...CHAIN, 'POST /machines/:id/rates/']);
+    expect(org.machines.filter((m) => m.name === 'Excavator 5 t')).toHaveLength(1);
   });
 
   it('two presses in one moment send one chain', async () => {

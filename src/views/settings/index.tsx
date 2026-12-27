@@ -639,6 +639,11 @@ export const Settings: FC = () => {
   useEffect(() => {
     if (shown !== active) setActive(shown);
   }, [shown, active]);
+  // AM-491 F-11: while its read runs or after it failed, the Construction tab
+  // the owner opened stands in the bar, marked.
+  const barTabs = shown === 'construction' && !showConstruction
+    ? tabs.flatMap((t) => (t.id === 'projects' ? [t, BASE_TABS.construction] : [t]))
+    : tabs;
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -665,7 +670,7 @@ export const Settings: FC = () => {
         </div>
 
         <div className="mt-6">
-          <TabBar tabs={tabs} active={shown} onChange={setActive} />
+          <TabBar tabs={barTabs} active={shown} onChange={setActive} />
         </div>
 
         <div className="mt-6">

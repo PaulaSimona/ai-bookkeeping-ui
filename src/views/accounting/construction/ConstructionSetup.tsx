@@ -34,7 +34,7 @@ import { CrewsSection } from './CrewsSection';
 import { AreasSection, WorkTypesSection } from './ListsSections';
 import { MachinesSection } from './MachinesSection';
 import { OvertimeSection } from './OvertimeSection';
-import { linkCls } from './parts';
+import { goToPart, linkCls } from './parts';
 import { PeopleSection, personAnchor } from './PeopleSection';
 
 export const STEPS = [
@@ -155,9 +155,9 @@ export const ConstructionSetup: FC<{
           {items.map((item) => (
             <li key={item.words.split(':')[0]} className="flex flex-wrap items-center gap-2">
               <StatusBadge variant={MARK_VARIANT[item.mark]}>{MARK_WORDS[item.mark]}</StatusBadge>
-              <a href={`#${item.id}`} className={linkCls}>
+              <button type="button" onClick={() => goToPart(item.id)} className={`${linkCls} text-left`}>
                 {item.words}
-              </a>
+              </button>
             </li>
           ))}
         </ul>
@@ -166,9 +166,9 @@ export const ConstructionSetup: FC<{
           {STEPS.slice(3).map((step, i) => (
             <span key={step.id}>
               {i > 0 && ' · '}
-              <a href={`#${step.id}`} className={linkCls}>
+              <button type="button" onClick={() => goToPart(step.id)} className={linkCls}>
                 {step.label}
-              </a>
+              </button>
             </span>
           ))}
         </p>
@@ -183,6 +183,7 @@ export const ConstructionSetup: FC<{
         editId={edit.id}
         focusCost={edit.focusCost}
         setEdit={setEdit}
+        onAddCost={addCost}
         onChanged={refetchPeopleAndCrews}
       />
       <CrewsSection crews={crews} costs={costs} today={today} onChanged={refetchPeopleAndCrews} onAddCost={addCost} />

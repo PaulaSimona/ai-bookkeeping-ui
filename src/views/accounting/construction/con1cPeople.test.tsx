@@ -239,27 +239,75 @@ describe('one press saves everything in order: new crew, person, cost, place (AM
     expect(named('Dave Miller')).toHaveLength(1);
   });
 
-  // The answer lost: the box never says "not saved" of what may be saved.
-  const lost: [string, string, (url: string) => boolean, string][] = [
-    ['the new crew', 'POST', (url) => url.endsWith('/crews/'), 'The crew Night may be saved. Dave Miller, the cost and the place in Night are not saved yet.'],
-    ['the person', 'POST', (url) => url.endsWith('/persons/'), 'The crew Night is saved. Dave Miller may be saved. The cost and the place in Night are not saved yet.'],
-    ['the cost', 'POST', (url) => url.endsWith('/rates/'), 'The crew Night and Dave Miller are saved. The cost may be saved. The place in Night is not saved yet.'],
-    ['the place in the crew', 'POST', (url) => url.endsWith('/members/'), 'The crew Night, Dave Miller and the cost are saved. The place in Night may be saved.'],
-  ];
-  it.each(lost)('%s saved but its answer lost: the box says it may be saved; the next press checks by a read and makes nothing twice', async (_s, method, match, line) => {
+  // AM-491 B 1 (restated R1–R4): a lost answer stops the chain. The page
+  // reads what the server has and says it; it never guesses.
+  it('the new crew saved but its answer lost: the page reads the crews, finds Night and chooses it; the next press sends the rest, every write once', async () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
     const add = await fillDave(user);
-    w.answerNext(method, match, LOST);
+    w.answerNext('POST', (url) => url.endsWith('/crews/'), LOST);
     await press(user, add);
-    await waitFor(() => expect(within(add).getAllByRole('alert').length).toBeGreaterThan(0));
-    expect(within(add).queryByText('Dave Miller is added.')).toBeNull();
-    expect(within(add).getAllByRole('alert').map((a) => a.textContent)).toEqual(['No answer came back. Press again: nothing is made twice.']);
-    expect(lineOf(add)).toBe(line);
+    await waitFor(() => expect(lineOf(add)).toBe('The crew Night is saved. Dave Miller, the cost and the place in Night are not saved yet.'));
+    expect(within(add).queryAllByRole('alert')).toHaveLength(0);
+    expect(within(add).getByLabelText('Crew')).toHaveDisplayValue('Night');
+    expect(writes()).toEqual(['POST /crews/']);
     await press(user, add);
     await within(add).findByText('Dave Miller is added.');
-    // Every write once: the lost one is never sent again.
+    expect(writes()).toEqual(CHAIN);
+    allSavedOnce();
+  });
+
+  it('the person saved but its answer lost: the box asks, sends nothing before the answer, and "Yes, this one" gives him the cost and the place', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    const add = await fillDave(user);
+    w.answerNext('POST', (url) => url.endsWith('/persons/'), LOST);
+    await press(user, add);
+    const ask = await within(add).findByRole('group', { name: 'Dave Miller is on the list. Is this the person you just added?' });
+    const yes = await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew' });
+    expect(within(ask).getByText('No cost yet')).toBeInTheDocument();
+    expect(within(ask).getByRole('button', { name: 'No, add another Dave Miller' })).toBeInTheDocument();
+    expect(within(add).getByRole('button', { name: 'Add the person' })).toHaveAttribute('aria-disabled', 'true');
+    await press(user, add);
+    await settle();
+    expect(writes()).toEqual(['POST /crews/', 'POST /persons/']);
+    await user.click(yes);
+    await within(add).findByText('Dave Miller is added.');
+    expect(writes()).toEqual(CHAIN);
+    allSavedOnce();
+  });
+
+  it('the cost saved but its answer lost: "The cost may not be saved."; the next press sends the typed cost again, then the place (the new rule)', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    const add = await fillDave(user);
+    w.answerNext('POST', (url) => url.endsWith('/rates/'), LOST);
+    await press(user, add);
+    await waitFor(() => expect(lineOf(add)).toBe('The crew Night and Dave Miller are saved. The cost may not be saved. The place in Night is not saved yet.'));
+    expect(within(add).queryAllByRole('alert')).toHaveLength(0);
+    await press(user, add);
+    await within(add).findByText('Dave Miller is added.');
+    expect(writes()).toEqual([...CHAIN.slice(0, 3), 'POST /persons/:id/rates/', 'POST /crews/:id/members/']);
+    expect(bodyOf('POST', '/rates/').map((b) => (b as { rate: string }).rate)).toEqual(['68', '68']);
+    expect(named('Dave Miller')).toHaveLength(1);
+    expect(crewsNamed('Night')).toHaveLength(1);
+    expect(openMembersOf('Night').map((m) => m.person_id)).toEqual([named('Dave Miller')[0].id]);
+    const list = screen.getByRole('list', { name: 'People' });
+    expect(within(within(list).getByText('Dave Miller').closest('li')!).getByText('$68.00 an hour')).toBeInTheDocument();
+  });
+
+  it('the place in the crew saved but its answer lost: the page reads his place, finds him in Night, and the same press ends', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    const add = await fillDave(user);
+    w.answerNext('POST', (url) => url.endsWith('/members/'), LOST);
+    await press(user, add);
+    await within(add).findByText('Dave Miller is added.');
+    expect(within(add).queryAllByRole('alert')).toHaveLength(0);
     expect(writes()).toEqual(CHAIN);
     allSavedOnce();
   });
@@ -344,7 +392,7 @@ describe('one press saves everything in order: new crew, person, cost, place (AM
     expect(button).not.toBeDisabled();
     expect(within(add).getByLabelText('Name')).toHaveAttribute('readonly');
     await act(async () => release());
-    await within(add).findByText('Dave Miller is added.');
+    await within(add).findByText('Dave Miller is added. No cost yet.');
     expect(within(add).getByLabelText('Name')).toHaveFocus();
   });
 });

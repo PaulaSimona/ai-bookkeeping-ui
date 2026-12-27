@@ -35,6 +35,11 @@ const pageTitle = () => screen.queryByRole('heading', { level: 2, name: 'Constru
 const TAB = '/settings?tab=construction';
 // The page's words, without the address the test itself draws (Location).
 const pageText = () => (document.body.textContent ?? '').replace(screen.getByTestId('location').textContent ?? '', '');
+// AM-491 F-14: nothing seeded reaches the page: no name, cost, phone or e-mail.
+const expectNoSeed = () => {
+  const text = pageText();
+  for (const leak of [/Dana/, /Ruiz/, /68\.37/, /604/, /555/, /dana@/i]) expect(text).not.toMatch(leak);
+};
 const OLD = '/accounting/construction/setup';
 
 const asRole = (role: string) => {
@@ -50,6 +55,7 @@ describe('DENY: the Construction tab in Settings', () => {
       await settle();
       expect(card()).not.toBeInTheDocument();
       expect(pageText()).not.toMatch(/onstruction/);
+      expectNoSeed();
       expect(w.sent()).toEqual([]);
     });
   }
@@ -69,6 +75,7 @@ describe('DENY: the Construction tab in Settings', () => {
     await settle();
     expect(card()).not.toBeInTheDocument();
     expect(pageText()).not.toMatch(/onstruction/);
+    expectNoSeed();
     expect(screen.getByRole('button', { name: 'Business profile' })).toHaveClass('border-[var(--color-primary)]');
     expect(w.sent()).toEqual([SETTINGS_READ]);
   });

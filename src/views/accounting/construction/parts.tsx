@@ -40,10 +40,6 @@ export const CODE_FIELDS: Record<string, string> = {
   area_code_taken: 'code',
 };
 
-// A write whose answer never came back: it may be saved. The next press reads
-// first, so nothing is made twice (CON-1c).
-export const NO_ANSWER = 'No answer came back. Press again: nothing is made twice.';
-
 export const readSetupRefusal = (
   res: { status?: number; data?: unknown } | null | undefined,
   fallback: string,
@@ -137,6 +133,15 @@ export const addDays = (iso: string, days: number): string => {
 };
 
 // ── Layout ───────────────────────────────────────────────────────────────────
+// A link of the progress card: it scrolls to the part and puts the focus on
+// its heading, and never touches the address (AM-491 F-7).
+export const goToPart = (id: string) => {
+  const heading = document.getElementById(`${id}-title`);
+  if (!heading) return;
+  heading.scrollIntoView?.({ block: 'start' });
+  heading.focus({ preventScroll: true });
+};
+
 export const SetupSection: FC<{ id: string; title: string; intro?: ReactNode; children: ReactNode }> = ({
   id,
   title,
@@ -145,7 +150,7 @@ export const SetupSection: FC<{ id: string; title: string; intro?: ReactNode; ch
 }) => (
   <section id={id} aria-labelledby={`${id}-title`} className="mt-8 scroll-mt-4">
     <Card padding>
-      <h2 id={`${id}-title`} className="text-lg font-semibold text-gray-900">
+      <h2 id={`${id}-title`} tabIndex={-1} className="text-lg font-semibold text-gray-900">
         {title}
       </h2>
       {intro && <div className="mt-1 text-sm text-gray-600">{intro}</div>}

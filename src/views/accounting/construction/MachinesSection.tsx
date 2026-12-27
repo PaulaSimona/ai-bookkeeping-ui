@@ -38,7 +38,6 @@ import {
   Field,
   fieldCls,
   Hidden,
-  NO_ANSWER,
   readSetupRefusal,
   SetupSection,
   TryAgainList,
@@ -46,14 +45,20 @@ import {
   useOneWrite,
 } from './parts';
 import {
+  afterAdded,
   afterCostSaved,
   capital,
+  CHECK_FAILED,
+  COST_MAY_NOT,
   CostHistory,
   CostLine,
-  findNew,
+  countsFrom,
   FIRST_COST_HINT,
   join,
-  sameName,
+  LOAD_COST_FIRST,
+  lostAnswer,
+  nameKey,
+  readAll,
   twoDecimals,
   type Res,
 } from './PeopleSection';
@@ -88,12 +93,26 @@ type Step = 'equipment' | 'cost';
 interface Progress {
   saved: Machine | null;
   done: Set<Step>;
-  unknown: Set<Step>;
+  // AM-491 B 1: the name as sent, and the list before the press.
+  sentName: string | null;
   known: Set<string> | null;
-  sentCost: { rate: string; from: string | null } | null;
+  createdHere: boolean;
+  costLost: boolean;
+  costDateChosen: boolean;
+  check: Step | null;
   costAnswer: { rate: string; effective_from: string } | null;
 }
-const freshProgress = (): Progress => ({ saved: null, done: new Set(), unknown: new Set(), known: null, sentCost: null, costAnswer: null });
+const freshProgress = (): Progress => ({
+  saved: null,
+  done: new Set(),
+  sentName: null,
+  known: null,
+  createdHere: false,
+  costLost: false,
+  costDateChosen: false,
+  check: null,
+  costAnswer: null,
+});
 const BOX_FIELD: Record<string, string> = { name: 'name', ownership: 'ownership', status: 'status', rate: 'cost' };
 
 export const EquipmentBox: FC<{
@@ -103,11 +122,22 @@ export const EquipmentBox: FC<{
   machines: Machine[];
   today: string;
   nameId?: string;
-  onSaved: (outcome: { machine: Machine; cost: { rate: string; effective_from: string } | null; complete: boolean }) => void;
+  onRetryCost?: () => void;
+  onSaved: (outcome: {
+    machine: Machine;
+    cost: { rate: string; effective_from: string } | null;
+    complete: boolean;
+    createdHere: boolean;
+    costLost: boolean;
+    costDateChosen: boolean;
+  }) => void;
   onCancel?: () => void;
-}> = ({ mode, machine, cost, machines, today, nameId, onSaved, onCancel }) => {
+}> = ({ mode, machine, cost, machines, today, nameId, onRetryCost, onSaved, onCancel }) => {
   const { activeOrgId } = useOrgContext();
+  // AM-491 B 2: a cost is known only from the server's answer.
+  const costKnown = cost?.state === 'known';
   const knownRate = cost?.state === 'known' ? cost.rate : null;
+  const costClosed = mode === 'edit' && !costKnown;
   const [name, setName] = useState(machine?.name ?? '');
   const [ownership, setOwnership] = useState<Ownership>(machine?.ownership ?? 'owned');
   const [status, setStatus] = useState<MachineStatus>(machine?.status ?? 'available');
@@ -118,9 +148,12 @@ export const EquipmentBox: FC<{
   const [more, setMore] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [line, setLine] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const progress = useRef<Progress>(freshProgress());
+  const costTryId = useId();
+  const costWordsId = useId();
   const alive = useRef(true);
   const orgRef = useRef(activeOrgId);
   orgRef.current = activeOrgId;
@@ -145,12 +178,20 @@ export const EquipmentBox: FC<{
     if (mode === 'add' && (fields.status || fields.costFrom)) setMore(true);
   }, [fields, mode]);
   useEffect(() => {
-    if (banner && Object.keys(fields).length === 0) bannerRef.current?.focus();
-  }, [banner, fields]);
+    if ((banner || checkFailed) && Object.keys(fields).length === 0) bannerRef.current?.focus();
+  }, [banner, checkFailed, fields]);
+  // F-9: the box is keyed by the piece; a cost that arrives fills the field.
+  const costWasKnown = useRef(costKnown);
+  useEffect(() => {
+    if (costKnown && !costWasKnown.current) setRate(knownRate ?? '');
+    costWasKnown.current = costKnown;
+  }, [costKnown, knownRate]);
 
-  const base = progress.current.saved ?? machine;
-  const costChanged = rate.trim() !== '' && (knownRate === null || twoDecimals(rate) !== twoDecimals(knownRate));
+  const costChanged = !costClosed && rate.trim() !== '' && (knownRate === null || twoDecimals(rate) !== twoDecimals(knownRate));
+  // Read when used, never from the last render: a lost answer sets the saved
+  // equipment in the middle of a press.
   const equipmentBody = () => {
+    const base = progress.current.saved ?? machine;
     if (base === null) return { name: name.trim(), ownership, status };
     const out: { name?: string; ownership?: Ownership; status?: MachineStatus } = {};
     if (name.trim() !== base.name) out.name = name.trim();
@@ -161,23 +202,23 @@ export const EquipmentBox: FC<{
   const plan = (): Step[] => {
     const p = progress.current;
     const steps: Step[] = [];
-    if (base === null || Object.keys(equipmentBody()).length > 0) steps.push('equipment');
+    if ((p.saved ?? machine) === null || Object.keys(equipmentBody()).length > 0) steps.push('equipment');
     if (mode === 'add' ? rate.trim() !== '' : costChanged) steps.push('cost');
     return steps.filter((s) => !p.done.has(s) || (s === 'equipment' && p.saved !== null && Object.keys(equipmentBody()).length > 0));
   };
   const pending = plan();
 
   const pieceOf = (step: Step, what: string) => (step === 'cost' ? 'the cost' : mode === 'add' ? what : `the details of ${what}`);
-  const savedLine = (steps: Step[], what: string): string | null => {
+  // What is saved, what the read of a lost answer found, what is not sent yet.
+  const savedLine = (steps: Step[], what: string, lost: Step | null, said: string | null): string | null => {
     const p = progress.current;
-    const saved = steps.filter((s) => p.done.has(s)).map((s) => pieceOf(s, what));
-    // A step whose answer never came back may be saved: never "not saved".
-    const maybe = steps.filter((s) => !p.done.has(s) && p.unknown.has(s)).map((s) => pieceOf(s, what));
-    const missing = steps.filter((s) => !p.done.has(s) && !p.unknown.has(s)).map((s) => pieceOf(s, what));
-    if (saved.length === 0 && maybe.length === 0) return null;
+    const others = steps.filter((s) => !(said && s === lost && !p.done.has(s)));
+    const saved = others.filter((s) => p.done.has(s)).map((s) => pieceOf(s, what));
+    const missing = others.filter((s) => !p.done.has(s)).map((s) => pieceOf(s, what));
+    if (saved.length === 0 && !said) return null;
     return [
       saved.length ? `${capital(join(saved))} ${saved.length > 1 ? 'are' : 'is'} saved.` : '',
-      maybe.length ? `${capital(join(maybe))} may be saved.` : '',
+      said ?? '',
       missing.length ? `${capital(join(missing))} ${missing.length > 1 ? 'are' : 'is'} not saved yet.` : '',
     ]
       .filter(Boolean)
@@ -186,9 +227,7 @@ export const EquipmentBox: FC<{
 
   const refused = (res: Res, step: Step) => {
     const refusal =
-      res === undefined
-        ? readSetupRefusal(res, NO_ANSWER)
-        : step === 'equipment'
+      step === 'equipment'
         ? readSetupRefusal(res, 'Could not save this equipment.', ['name', 'ownership', 'status'])
         : readSetupRefusal(res, 'Could not save the cost.', ['rate', 'effective_from']);
     const boxFields: Record<string, string> = {};
@@ -202,92 +241,104 @@ export const EquipmentBox: FC<{
     setBanner(words.length ? words.join(' ') : null);
   };
 
-  // A step sent whose answer never came: was it saved? Read, then decide.
-  const check = async (step: Step): Promise<boolean | 'failed'> => {
+  // AM-491 B 1: a lost answer. The box reads what the server has and says it.
+  const resolveLost = async (step: Step, what: string): Promise<{ said: string | null } | 'failed'> => {
     const p = progress.current;
     if (step === 'equipment' && mode === 'add' && !p.saved) {
-      const found = await findNew<Machine>(MACHINES_URL, p.known ?? new Set(), (x) => sameName(x.name, name));
-      if (found === 'failed') return 'failed';
-      if (found) p.saved = found;
-      return !!found;
+      const rows = await readAll<Machine>(MACHINES_URL);
+      if (rows === 'failed') return 'failed';
+      const sent = p.sentName ?? what;
+      // Names are unique: one there now that was not on the list before the
+      // press is this box's; one that was there before may hide "name taken".
+      const found = rows.find((x) => nameKey(x.name) === nameKey(sent));
+      if (!found) return { said: `${sent} is not saved.` };
+      if (p.known?.has(found.id)) return { said: `${sent} is not saved. The list has equipment of this name.` };
+      p.saved = found;
+      p.createdHere = true;
+      p.done.add('equipment');
+      return { said: null };
     }
-    const id = p.saved?.id ?? machine?.id;
-    if (step === 'cost' && id && p.sentCost) {
-      const res: Res = await api.get(machineRatesUrl(id));
-      if (res?.status !== 200) return 'failed';
-      const rows: { rate: string; effective_from: string }[] = Array.isArray(res.data?.history) ? res.data.history : [];
-      const hit = rows.find((r) => r.rate === p.sentCost!.rate && (p.sentCost!.from === null || r.effective_from === p.sentCost!.from));
-      if (hit) p.costAnswer = { rate: hit.rate, effective_from: hit.effective_from };
-      return !!hit;
-    }
-    return false;
+    if (step === 'equipment') return { said: `The details of ${what} may not be saved.` };
+    p.costLost = true;
+    return { said: COST_MAY_NOT };
   };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const go = async () => {
     if (busy || !name.trim()) return;
-    const steps = plan();
-    if (steps.length === 0) return;
     const p = progress.current;
+    const checkOnly = p.check;
+    const steps = checkOnly ? [checkOnly] : plan();
+    if (steps.length === 0) return;
     if (!p.known) p.known = new Set(machines.map((x) => x.id));
     const org = orgRef.current;
     const here = () => alive.current && orgRef.current === org;
     setFields({});
     setBanner(null);
+    setCheckFailed(false);
     setLine(null);
     setAdded(null);
     const what = name.trim();
     const all = [...steps, ...[...p.done].filter((s) => !steps.includes(s))];
+    let lost: Step | null = null;
+    let said: string | null = null;
+
+    const afterLost = async (step: Step): Promise<'done' | 'stopped' | 'gone'> => {
+      lost = step;
+      const found = await resolveLost(step, what);
+      if (!here()) return 'gone';
+      if (found === 'failed') {
+        p.check = step;
+        setCheckFailed(true);
+        return 'stopped';
+      }
+      p.check = null;
+      said = found.said;
+      return p.done.has(step) && plan().length === 0 ? 'done' : 'stopped';
+    };
 
     const outcome = await run(async () => {
+      if (checkOnly) return afterLost(checkOnly);
       for (const step of steps) {
         if (!here()) return 'gone';
-        if (p.unknown.has(step)) {
-          // eslint-disable-next-line no-await-in-loop
-          const was = await check(step);
-          if (!here()) return 'gone';
-          if (was === 'failed') {
-            setBanner('Could not check what was saved. Try again.');
-            return 'stopped';
-          }
-          p.unknown.delete(step);
-          if (was) {
-            p.done.add(step);
-            continue;
-          }
-        }
         let res: Res;
+        // The equipment as the server has it at this step (never the last render's).
+        const sentTo = p.saved ?? machine;
         if (step === 'equipment') {
           const body = equipmentBody();
+          if (sentTo === null) p.sentName = (body as { name: string }).name;
           // eslint-disable-next-line no-await-in-loop
-          res = await (base === null ? createMachine(body as { name: string; ownership: Ownership }) : updateMachine(base.id, body));
+          res = await (sentTo === null ? createMachine(body as { name: string; ownership: Ownership }) : updateMachine(sentTo.id, body));
         } else {
           const body: { rate: string; effective_from?: string } = { rate: rate.trim() };
           if (mode === 'add') body.effective_from = costFrom;
           else if (knownRate === null) body.effective_from = oneYearBefore(today);
           else if (costWhen === 'date') body.effective_from = costDate;
-          p.sentCost = { rate: twoDecimals(rate), from: body.effective_from ?? null };
+          p.costDateChosen = mode === 'edit' && knownRate !== null && costWhen === 'date';
           // eslint-disable-next-line no-await-in-loop
           res = await addMachineRate((p.saved ?? machine)!.id, body);
         }
         if (!here() || res === null) return 'gone';
-        if (res === undefined) p.unknown.add(step);
-        const ok = step === 'equipment' && base !== null ? 200 : 201;
+        // eslint-disable-next-line no-await-in-loop
+        if (lostAnswer(res)) return afterLost(step);
+        const ok = step === 'equipment' && sentTo !== null ? 200 : 201;
         if (res?.status !== ok) {
           refused(res, step);
           return 'stopped';
         }
         p.done.add(step);
-        if (step === 'equipment') p.saved = res.data as Machine;
-        else p.costAnswer = { rate: res.data?.rate, effective_from: res.data?.effective_from };
+        if (step === 'equipment') {
+          if (sentTo === null) p.createdHere = true;
+          p.saved = res.data as Machine;
+        } else p.costAnswer = { rate: res.data?.rate, effective_from: res.data?.effective_from };
       }
       return 'done';
     });
 
     if (outcome === 'gone' || outcome === 'busy' || !alive.current) return;
     const saved = p.saved ?? machine;
+    const report = { createdHere: p.createdHere, costLost: p.costLost, costDateChosen: p.costDateChosen };
     if (outcome === 'done') {
-      onSaved({ machine: saved as Machine, cost: p.costAnswer, complete: true });
+      onSaved({ machine: saved as Machine, cost: p.costAnswer, complete: true, ...report });
       if (mode === 'add') {
         setName('');
         setRate('');
@@ -301,8 +352,13 @@ export const EquipmentBox: FC<{
       }
       return;
     }
-    setLine(savedLine(all, what));
-    if (all.some((s) => p.done.has(s)) && saved) onSaved({ machine: saved, cost: p.costAnswer, complete: false });
+    setLine(savedLine(all, what, lost, said));
+    if (all.some((s) => p.done.has(s)) && saved) onSaved({ machine: saved, cost: p.costAnswer, complete: false, ...report });
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void go();
   };
 
   const ro = busy;
@@ -344,18 +400,28 @@ export const EquipmentBox: FC<{
             </select>
           )}
         </Field>
-        <Field label="Cost per hour" error={fields.cost} hint={ownership === 'rented' ? RENTED_NOTE : OWNED_NOTE}>
+        <Field label="Cost per hour" error={fields.cost} hint={costClosed ? LOAD_COST_FIRST : ownership === 'rented' ? RENTED_NOTE : OWNED_NOTE}>
           {(p) => (
-            <input
-              {...p}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              className={`${fieldCls} text-right tabular-nums`}
-              value={rate}
-              readOnly={ro}
-              onChange={(e) => setRate(e.target.value)}
-            />
+            <>
+              <input
+                {...p}
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                className={`${fieldCls} text-right tabular-nums`}
+                value={costClosed ? '' : rate}
+                readOnly={ro || costClosed}
+                onChange={(e) => !costClosed && setRate(e.target.value)}
+              />
+              {costClosed && cost?.state === 'error' && onRetryCost && (
+                <span className="mt-1 flex items-center gap-2">
+                  <Hidden id={costWordsId}>the cost of</Hidden>
+                  <button id={costTryId} type="button" className={button2Cls} aria-labelledby={`${costTryId} ${costWordsId}${nameId ? ` ${nameId}` : ''}`} onClick={onRetryCost}>
+                    Try again
+                  </button>
+                </span>
+              )}
+            </>
           )}
         </Field>
         {mode === 'edit' && statusField}
@@ -395,6 +461,12 @@ export const EquipmentBox: FC<{
         <div className="sm:col-span-3">
           <div ref={bannerRef} tabIndex={-1}>
             <Banner text={banner} className="mb-3" />
+            {checkFailed && (
+              <div className="mb-3">
+                <Banner text={CHECK_FAILED} className="" />
+                <TryAgainList words="the check of what was saved" onRetry={() => void go()} />
+              </div>
+            )}
           </div>
           {line && (
             <p role="status" className="mb-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -424,7 +496,7 @@ export const EquipmentBox: FC<{
       {mode === 'edit' && more && machine && nameId && (
         <div id={moreId} className="mt-4 space-y-6 border-t border-gray-100 pt-4">
           <CostHistory url={machineRatesUrl(machine.id)} />
-          <OtherNames machine={machine} nameId={nameId} onChanged={() => onSaved({ machine, cost: null, complete: false })} />
+          <OtherNames machine={machine} nameId={nameId} onChanged={() => onSaved({ machine, cost: null, complete: false, createdHere: false, costLost: false, costDateChosen: false })} />
         </div>
       )}
     </div>
@@ -593,20 +665,22 @@ export const MachinesSection: FC<{ machines: ListState<Machine>; costs: RowCosts
               }}
               renderBox={(nameId) => (
                 <EquipmentBox
-                  key={`${machine.id}-${costs.costOf(machine.id).state}`}
+                  // F-9: keyed by the piece only; the cost state is a prop.
+                  key={machine.id}
                   mode="edit"
                   machine={machine}
                   cost={costs.costOf(machine.id)}
                   machines={machines.items}
                   today={today}
                   nameId={nameId}
-                  onSaved={({ machine: answer, cost, complete }) => {
+                  onRetryCost={() => costs.retry(machine.id)}
+                  onSaved={({ machine: answer, cost, complete, costDateChosen }) => {
                     keep(answer);
                     if (cost) afterCostSaved(costs, machine.id, cost, today);
                     machines.refetch();
                     if (complete) {
                       setEditId(null);
-                      setSaved({ id: machine.id, words: `${answer.name} is saved.` });
+                      setSaved({ id: machine.id, words: `${answer.name} is saved.${cost && costDateChosen ? ` ${countsFrom(cost)}` : ''}` });
                       focusRow(machine.id);
                     }
                   }}
@@ -630,9 +704,8 @@ export const MachinesSection: FC<{ machines: ListState<Machine>; costs: RowCosts
           cost={null}
           machines={machines.items}
           today={today}
-          onSaved={({ machine, cost }) => {
-            // The screen knows this row's cost from its own write: no read.
-            costs.setKnown(machine.id, cost && cost.effective_from <= today ? cost.rate : null);
+          onSaved={(outcome) => {
+            afterAdded(costs, outcome.machine.id, outcome, today);
             machines.refetch();
           }}
         />

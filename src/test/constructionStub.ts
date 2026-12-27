@@ -153,8 +153,14 @@ const rateErrors = (body: Body, min: string): Record<string, string[]> => {
   const raw = String(body.rate).trim();
   if (!RATE.test(raw)) return { rate: ['A valid number is required.'] };
   const [whole, fraction = ''] = raw.split('.');
-  if (fraction.length > 2) errors.rate = ['Ensure that there are no more than 2 decimal places.'];
-  else if (whole.replace(/^0+(?=\d)/, '').length > 4) errors.rate = ['Ensure that there are no more than 6 digits in total.'];
+  // DRF's DecimalField(max_digits=6, decimal_places=2), in its order: digits in
+  // total, then decimal places, then digits before the point (AM-491 F-13).
+  const digitTuple = `${whole}${fraction}`.replace(/^0+/, '') || '0';
+  const total = Math.max(digitTuple.length, fraction.length);
+  const wholeDigits = digitTuple.length > fraction.length ? digitTuple.length - fraction.length : 0;
+  if (total > 6) errors.rate = ['Ensure that there are no more than 6 digits in total.'];
+  else if (fraction.length > 2) errors.rate = ['Ensure that there are no more than 2 decimal places.'];
+  else if (wholeDigits > 4) errors.rate = ['Ensure that there are no more than 4 digits before the decimal point.'];
   else {
     const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
     const minCents = Math.round(Number(min) * 100);

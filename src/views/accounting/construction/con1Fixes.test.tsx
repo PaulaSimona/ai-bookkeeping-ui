@@ -363,7 +363,8 @@ describe('AM-475: the words, phones, lines and the new person', () => {
     const list = screen.getByRole('list', { name: 'People' });
     const row = (await within(list).findByText('Ana Novak')).closest('li')!;
     expect(within(row).getByText('No cost yet')).toBeInTheDocument();
-    expect(within(add).getByText('Ana Novak is added.')).toHaveAttribute('role', 'status');
+    expect(within(add).getByText('Ana Novak is added. No cost yet.')).toHaveAttribute('role', 'status');
+    expect(within(add).getByRole('button', { name: 'Add the cost' })).toBeInTheDocument();
     expect(form('Add a person')).toBe(add);
     expect(within(add).getByLabelText('Name')).toHaveValue('');
     expect(within(add).getByLabelText('Name')).toHaveFocus();
