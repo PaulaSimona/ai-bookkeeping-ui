@@ -82,7 +82,11 @@ export const TabBar: FC<{ tabs: TabDef[]; active: string; onChange: (id: string)
 
   return (
     <div className="border-b border-gray-200">
-      <nav className="-mb-px flex gap-5 overflow-x-auto">
+      {/* AM-488 (B): from 640 px the tabs go onto a second line when they do
+          not fit, so nothing is cut; below 640 px they scroll sideways. One
+          row of tabs (the four of a Receipt Automation customer) is drawn
+          exactly as before. */}
+      <nav className="-mb-px flex gap-x-5 overflow-x-auto sm:flex-wrap sm:overflow-x-visible">
         {tabs.map((t) => (
           <button
             key={t.id}

@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const ready = async () => {
-  await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+  await screen.findByRole('heading', { level: 2, name: 'Construction' });
   await screen.findByText('People: 4 · Crews: 2 · Machines: 1');
 };
 const form = (name: string) => screen.getByRole('form', { name });
@@ -520,7 +520,7 @@ describe('a business switch drops everything of the first', () => {
     secondOrg();
     const release = w.holdNext('GET', (url) => url.endsWith('/persons/'));
     const { rerenderSame } = renderSetup();
-    await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+    await screen.findByRole('heading', { level: 2, name: 'Construction' });
     h.org.activeOrgId = 'org-2';
     rerenderSame();
     await screen.findByText('Ola Berg');
@@ -656,24 +656,24 @@ describe('the overtime example follows the numbers', () => {
   });
 });
 
-describe('the Construction card in Settings → Projects', () => {
+describe('the Construction tab in Settings (AM-488)', () => {
   it('switching on while Projects went off elsewhere: projects_off stands at the switch', async () => {
     const user = userEvent.setup();
     org.settings!.enabled = false;
     org.projectsOn = false;
-    renderSetup({ path: '/settings' });
+    renderSetup({ path: '/settings?tab=construction' });
     const box = await screen.findByLabelText('Turn construction on');
     await user.click(box);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(describedText(box)).toBe('Switch Projects on before construction.'));
     expect(alertsWith('Switch Projects on before construction.')).toHaveLength(0);
-    expect(screen.queryByRole('link', { name: 'Open construction setup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
   });
 
   it('construction_not_available stands in the banner of the card, nothing shown saved', async () => {
     const user = userEvent.setup();
     org.settings!.enabled = false;
-    renderSetup({ path: '/settings' });
+    renderSetup({ path: '/settings?tab=construction' });
     await user.click(await screen.findByLabelText('Turn construction on'));
     w.answerNext('PATCH', (url) => url.endsWith('/settings/'), {
       status: 403,
@@ -682,20 +682,20 @@ describe('the Construction card in Settings → Projects', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(alertsWith("Construction is not part of this business's plan.")).toHaveLength(1));
     expect(screen.queryByText('Construction is switched on.')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Open construction setup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
   });
 
-  it('switching on shows the link only after the answer', async () => {
+  it('switching on shows the setup only after the answer, at once, with no second press', async () => {
     const user = userEvent.setup();
     org.settings!.enabled = false;
-    renderSetup({ path: '/settings' });
+    renderSetup({ path: '/settings?tab=construction' });
     await user.click(await screen.findByLabelText('Turn construction on'));
     const release = w.holdNext('PATCH', (url) => url.endsWith('/settings/'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.queryByRole('link', { name: 'Open construction setup' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'People' })).toBeNull();
     expect(screen.queryByText('Construction is switched on.')).toBeNull();
     await act(async () => release());
     expect(await screen.findByText('Construction is switched on.')).toHaveAttribute('role', 'status');
-    expect(screen.getByRole('link', { name: 'Open construction setup' })).toHaveAttribute('href', '/accounting/construction/setup');
+    expect(screen.getByRole('region', { name: 'People' })).toBeInTheDocument();
   });
 });

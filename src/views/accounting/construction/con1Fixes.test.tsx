@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 const ready = async (counts = 'People: 4 · Crews: 2 · Machines: 1') => {
-  await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+  await screen.findByRole('heading', { level: 2, name: 'Construction' });
   await screen.findByText(counts);
 };
 const form = (name: string) => screen.getByRole('form', { name });
@@ -392,17 +392,20 @@ describe('R-7: the setup page when its settings read fails (AM-482 B 3)', () => 
       w.answerNext('GET', (url) => url.endsWith('/settings/'), answer);
       renderSetup();
       expect(await screen.findByText('Could not load the construction settings.')).toBeInTheDocument();
-      expect(screen.getByTestId('location')).toHaveTextContent('/accounting/construction/setup');
+      expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=construction');
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await ready();
       expect(screen.queryByText('Could not load the construction settings.')).toBeNull();
     });
   }
 
-  it('a real "no" (403) sends the person away', async () => {
+  it('a real "no" (403) is not his: no Construction tab, no failure words, Business profile shows (AM-488 A 4)', async () => {
     w.answerNext('GET', (url) => url.endsWith('/settings/'), { status: 403, data: { detail: 'Not available on your plan.' } });
     renderSetup();
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/dashboard'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Business profile' })).toHaveClass('border-[var(--color-primary)]'));
+    expect(screen.queryByRole('button', { name: 'Construction' })).toBeNull();
+    expect(screen.queryByText('Could not load the construction settings.')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Construction' })).toBeNull();
   });
 
   it('a cancelled read (null) says nothing and sends nobody away', async () => {
@@ -410,7 +413,7 @@ describe('R-7: the setup page when its settings read fails (AM-482 B 3)', () => 
     renderSetup();
     await settle();
     expect(screen.queryByText('Could not load the construction settings.')).toBeNull();
-    expect(screen.getByTestId('location')).toHaveTextContent('/accounting/construction/setup');
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings?tab=construction');
   });
 });
 
@@ -418,7 +421,7 @@ describe('R-8: a dropped connection on a list read says so', () => {
   it('People: "Could not load this list.", never "Loading…" for ever', async () => {
     w.answerNext('GET', (url) => url.endsWith('/persons/'), DROPPED);
     renderSetup();
-    await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+    await screen.findByRole('heading', { level: 2, name: 'Construction' });
     const people = screen.getByRole('region', { name: 'People' });
     expect(await within(people).findByText('Could not load this list.')).toBeInTheDocument();
     expect(within(people).queryByText('Loading…')).toBeNull();
@@ -645,7 +648,7 @@ describe('R-20: the settings of the first business never stand under the second 
     await screen.findByText('Ola Berg');
     await act(async () => release());
     await settle();
-    expect(screen.getByRole('heading', { level: 1, name: 'Construction setup' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Construction' })).toBeInTheDocument();
     expect(screen.getByText('Ola Berg')).toBeInTheDocument();
     expect(weekField()).toHaveValue('40.00');
     expect(w.stub.orgs['org-2'].settings?.ot_after_week_hours).toBe('40.00');
@@ -655,7 +658,7 @@ describe('R-20: the settings of the first business never stand under the second 
 describe('R-6: the Construction card waits for Projects', () => {
   it('"Switch Projects on first" is never drawn while Projects is being read', async () => {
     org.settings = { ...org.settings!, enabled: false };
-    renderSetup({ path: '/settings', projectsLoading: true });
+    renderSetup({ path: '/settings?tab=construction', projectsLoading: true });
     expect(await screen.findByRole('heading', { name: 'Construction' })).toBeInTheDocument();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByText(/Switch Projects on first/)).toBeNull();

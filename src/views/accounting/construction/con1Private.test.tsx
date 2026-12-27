@@ -87,7 +87,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
   it('after reading and writing every one of them, none is in storage, an address, a console line, Sentry, the title or the store', async () => {
     const user = userEvent.setup();
     const { store, unmount } = renderSetup();
-    await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+    await screen.findByRole('heading', { level: 2, name: 'Construction' });
 
     // The crew's cost (68.37 + 41.20), a machine's rate, a person's rate and contact.
     expect(await screen.findByText('$109.57')).toBeInTheDocument();
@@ -138,7 +138,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
     expect(JSON.stringify(store.getState())).not.toContain(RATE);
     const ratesReadsBefore = w.sent().filter((s) => s.includes('/rates/')).length;
     renderSetup({ store });
-    await screen.findByRole('heading', { level: 1, name: 'Construction setup' });
+    await screen.findByRole('heading', { level: 2, name: 'Construction' });
     await userEvent.click(await screen.findByRole('button', { name: 'Open Dana Ruiz' }));
     const again = screen.getByRole('button', { name: 'Close Dana Ruiz' }).closest('li') as HTMLElement;
     await within(again).findByText('$70.15 an hour');
@@ -148,7 +148,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
   it('nobody but the owner gets a rate: an accountant on the page makes no call and sees no figure', async () => {
     h.org.activeRole = 'accountant';
     w.stub.orgs['org-1'].role = 'accountant';
-    const { store } = renderSetup({ store: (await import('@/test/constructionHarness')).makeTestStore(true, 'accountant') });
+    const { store } = renderSetup({ path: '/accounting/construction/setup', store: (await import('@/test/constructionHarness')).makeTestStore(true, 'accountant') });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/dashboard'));
     expect(w.sent()).toEqual([]);
     expect(document.body.textContent).not.toContain(RATE);

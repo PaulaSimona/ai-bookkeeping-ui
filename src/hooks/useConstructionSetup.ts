@@ -18,7 +18,7 @@
 // they travel in request bodies only.
 import { useCallback, useEffect, useState } from 'react';
 import api from '@/utils/api';
-import { useOrgContext } from '@/context/OrgContext';
+import { useOptionalOrgContext, useOrgContext } from '@/context/OrgContext';
 
 const BASE = '/api/accounting/construction';
 export const CONSTRUCTION_SETTINGS_URL = `${BASE}/settings/`;
@@ -53,6 +53,9 @@ export interface ConstructionSettings {
   ot_after_day_hours: string;
   dt_after_day_hours: string;
   ot_after_week_hours: string;
+  // D-1: the company's day, when the answer carries it (YYYY-MM-DD); null
+  // before the server sends it (the screens then use the browser's day).
+  today: string | null;
 }
 
 export const OVERTIME_FIELDS = [
@@ -156,6 +159,7 @@ const settingsOf = (data: Record<string, unknown>): ConstructionSettings => ({
   ot_after_day_hours: String(data.ot_after_day_hours ?? OVERTIME_DEFAULTS.ot_after_day_hours),
   dt_after_day_hours: String(data.dt_after_day_hours ?? OVERTIME_DEFAULTS.dt_after_day_hours),
   ot_after_week_hours: String(data.ot_after_week_hours ?? OVERTIME_DEFAULTS.ot_after_week_hours),
+  today: typeof data.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.today) ? data.today : null,
 });
 
 export const patchConstructionSettings = (payload: SettingsPayload) =>
@@ -183,9 +187,12 @@ const settingsAnswer = (orgId: string, res: { status?: number; data?: any } | un
 };
 
 // `wanted`: the caller is the owner of a business with Tier 2. Otherwise no
-// call is made at all.
+// call is made at all. AM-488: Settings (a Tier 1 page, also drawn without an
+// OrgProvider in its own tests) holds the one read for its tab bar and the
+// Construction tab, so the business is read from the optional context.
+export type ConstructionSettingsState = ReturnType<typeof useConstructionSettings>;
 export const useConstructionSettings = (wanted: boolean) => {
-  const { activeOrgId } = useOrgContext();
+  const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;
   const orgId = wanted && activeOrgId ? activeOrgId : null;
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
   const [revision, setRevision] = useState(0);

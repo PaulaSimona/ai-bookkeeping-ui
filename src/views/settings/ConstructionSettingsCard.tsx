@@ -1,46 +1,63 @@
-// Settings → Projects: the card "Construction" (CON-1 screens, AM-453).
+// Settings → Construction (AM-488; CON-1 screens, AM-453). The tab holds, top
+// to bottom: the switch "Turn construction on" with Save (one compact card),
+// then, only while construction is on, the whole setup. After switching on
+// the setup stands there at once; after switching off it goes, with the
+// sentence that nothing is deleted.
 //
-// Only the OWNER of a business with Tier 2 sees it, and only when the
+// Only the OWNER of a business with Tier 2 sees the tab, and only when the
 // construction settings answer says available: true (a missing key is
-// false). For anybody else there is no card, no link, no word, and no
-// construction call at all; for the owner the one call is the settings read.
-// While Projects is off and construction is off, the card says to switch
-// Projects on first. It holds the on/off switch and the link to the page.
-// Nothing is shown as saved before the server's answer; two presses send one
-// call; a 409 settings_changed reads again and keeps what was typed.
-import { useId, useState, type FC, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+// false). Settings (index.tsx) makes the one settings read and gives it here,
+// so the tab bar and the tab never disagree. While Projects is off and
+// construction is off, the tab says to switch Projects on first, with a
+// button that opens the Projects tab. Nothing is shown as saved before the
+// server's answer; two presses send one call; a 409 settings_changed reads
+// again and keeps what was typed.
+import { useId, useRef, useState, type FC, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
-import { useOrgContext } from '@/context/OrgContext';
+import { useOptionalOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
-import { useConstructionSettings } from '@/hooks/useConstructionSetup';
-import { Banner, buttonCls, linkCls, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
+import { SETTINGS_FAILED, type ConstructionSettingsState } from '@/hooks/useConstructionSetup';
+import { SETTINGS_PROJECTS_PATH } from '@/views/accounting/projects/shared';
+import { ConstructionSetup } from '@/views/accounting/construction/ConstructionSetup';
+import { Banner, button2Cls, buttonCls, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
 
-export const CONSTRUCTION_SETUP_PATH = '/accounting/construction/setup';
+export const SWITCH_PROJECTS_FIRST = 'Switch Projects on first.';
+export const OFF_KEEPS = 'Switching construction off deletes nothing. Your people, crews, machines and rates are kept.';
 
-export const ConstructionSettingsCard: FC = () => {
-  // The Projects tab is mounted only for a user with Tier 2 (settings/index,
-  // the has_tier2 gate of the Tier 2 tabs), so the role is the one test here.
-  const { activeRole } = useOrgContext();
-  const isOwner = activeRole === 'owner';
-  const { settings, refetch, save } = useConstructionSettings(isOwner);
+// A read that failed (not a "no"): said in the tab, with Try again (R-7).
+export const ConstructionSettingsFailed: FC<{ retry: () => void }> = ({ retry }) => (
+  <Card padding>
+    <Banner text={SETTINGS_FAILED} className="" />
+    <button type="button" className={`${button2Cls} mt-3`} onClick={retry}>
+      Try again
+    </button>
+  </Card>
+);
+
+export const ConstructionSettingsTab: FC<{ construction: ConstructionSettingsState }> = ({ construction }) => {
+  const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;
+  const { settings, failed, refetch, retry, save } = construction;
   const { projectsOn, isLoading: projectsLoading } = useProjectSettings();
+  const navigate = useNavigate();
   const [draft, setDraft] = useState<boolean | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<'on' | 'off' | null>(null);
   const { busy, run } = useOneWrite();
   const switchId = useId();
   const errorId = useId();
+  const saveRef = useRef<HTMLButtonElement>(null);
 
-  if (!isOwner || settings === null || !settings.available) return null;
+  if (failed) return <ConstructionSettingsFailed retry={retry} />;
+  if (settings === null || !settings.available) return null;
 
   const enabled = draft ?? settings.enabled;
   const changed = enabled !== settings.enabled;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!changed) return;
+    if (!changed || busy) return;
     setBanner(null);
     setFieldError(null);
     setSaved(null);
@@ -48,7 +65,7 @@ export const ConstructionSettingsCard: FC = () => {
     if (res === 'busy') return;
     if (res?.status === 200) {
       setDraft(null);
-      setSaved(enabled ? 'Construction is switched on.' : 'Construction is switched off.');
+      setSaved(enabled ? 'on' : 'off');
       return;
     }
     const refusal = readSetupRefusal(res, 'Could not save the construction setting.', ['enabled']);
@@ -59,39 +76,40 @@ export const ConstructionSettingsCard: FC = () => {
   };
 
   return (
-    <section aria-labelledby={`${switchId}-title`}>
-      <Card padding>
-        <h2 id={`${switchId}-title`} className="text-base font-semibold text-gray-900">
-          Construction
-        </h2>
-        <p className="mt-2 text-sm text-gray-600">
-          Your crews, machines and what an hour of work costs you. Only you see this.
-        </p>
-
-        {/* R-6 (AM-482 B 3): the line is chosen once Projects is read, so
-            "Switch Projects on first" is never drawn while Projects is on. */}
-        {projectsLoading && !settings.enabled ? (
-          <p className="mt-3 text-sm text-gray-500">Loading…</p>
-        ) : !projectsOn && !settings.enabled ? (
-          <p className="mt-3 text-sm text-gray-700">
-            Switch Projects on first, in the card above. Then you can switch construction on.
+    <div className="space-y-6">
+      <section aria-labelledby={`${switchId}-title`}>
+        <Card padding>
+          <h2 id={`${switchId}-title`} className="text-base font-semibold text-gray-900">
+            Construction
+          </h2>
+          <p className="mt-1 text-sm text-gray-600">
+            Your people, crews and machines, and what an hour of each costs you. Only you see this.
           </p>
-        ) : (
-          <form onSubmit={submit} className="mt-4 space-y-3">
-            <p className="text-sm text-gray-700">
-              {settings.enabled ? 'Construction is on.' : 'Construction is off.'}
-            </p>
-            <Banner text={banner} className="" />
-            <div>
+
+          {/* R-6 (AM-482 B 3): the line is chosen once Projects is read, so
+              "Switch Projects on first" is never drawn while Projects is on. */}
+          {projectsLoading && !settings.enabled ? (
+            <p className="mt-3 text-sm text-gray-500">Loading…</p>
+          ) : !projectsOn && !settings.enabled ? (
+            <div className="mt-3">
+              <p className="text-sm text-gray-700">{SWITCH_PROJECTS_FIRST}</p>
+              {/* AM-488 A 5, A 7: really opens the Projects tab (Settings follows the address). */}
+              <button type="button" className={`${button2Cls} mt-2`} onClick={() => navigate(SETTINGS_PROJECTS_PATH)}>
+                Open the Projects tab
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={submit} className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="w-full text-sm text-gray-700">{settings.enabled ? 'Construction is on.' : 'Construction is off.'}</p>
               <div className="flex min-h-11 items-center gap-2">
                 <input
                   id={switchId}
                   type="checkbox"
                   className="h-5 w-5 rounded border-gray-300"
                   checked={enabled}
-                  disabled={busy}
                   aria-describedby={fieldError ? errorId : undefined}
                   onChange={(e) => {
+                    if (busy) return;
                     setSaved(null);
                     setDraft(e.target.checked);
                   }}
@@ -100,37 +118,30 @@ export const ConstructionSettingsCard: FC = () => {
                   Turn construction on
                 </label>
               </div>
+              {/* R-14: never `disabled` while sending, so the focus stays. */}
+              <button ref={saveRef} type="submit" className={buttonCls} aria-disabled={busy || !changed}>
+                Save
+              </button>
               {fieldError && (
-                <p id={errorId} className="mt-1 text-xs text-red-600">
+                <p id={errorId} className="w-full text-xs text-red-600">
                   {fieldError}
                 </p>
               )}
-            </div>
-            {settings.enabled && !enabled && (
-              <p className="text-sm text-gray-700">
-                Switching construction off deletes nothing. Your people, crews, machines and rates are kept.
-              </p>
-            )}
-            <button type="submit" className={buttonCls} disabled={busy || !changed}>
-              Save
-            </button>
-          </form>
-        )}
+              <Banner text={banner} className="w-full" />
+            </form>
+          )}
 
-        {saved && (
-          <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-            {saved}
-          </p>
-        )}
+          {((settings.enabled && !enabled) || saved === 'off') && <p className="mt-3 text-sm text-gray-700">{OFF_KEEPS}</p>}
+          {saved && (
+            <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+              {saved === 'on' ? 'Construction is switched on.' : 'Construction is switched off.'}
+            </p>
+          )}
+        </Card>
+      </section>
 
-        {settings.enabled && (
-          <p className="mt-4 text-sm">
-            <Link to={CONSTRUCTION_SETUP_PATH} className={linkCls}>
-              Open construction setup
-            </Link>
-          </p>
-        )}
-      </Card>
-    </section>
+      {/* A change of business starts everything afresh. */}
+      {settings.enabled && <ConstructionSetup key={activeOrgId ?? 'none'} settings={settings} save={save} refetchSettings={refetch} />}
+    </div>
   );
 };

@@ -2,15 +2,18 @@
 // screens' api calls go to the stand-in API (constructionStub.ts). A request
 // is answered from the business active when it is SENT (the X-Org-Id
 // header); its answer may be held back to measure what arrives late.
-import { render } from '@testing-library/react';
+// AM-488: the setup is the Construction tab of the real Settings page
+// (/settings?tab=construction); the old address leads there.
+import { act, render } from '@testing-library/react';
+import { useState, type FC, type ReactNode } from 'react';
 import { Provider } from 'react-redux';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { type Mock } from 'vitest';
 import { makeStore } from '@/store/store';
 import { setUser } from '@/store/features/authSlice';
 import { ProjectSettingsContext, type ProjectSettingsValue } from '@/hooks/useProjectSettings';
 import { ConstructionSetupPage } from '@/views/accounting/construction/ConstructionSetupPage';
-import { ConstructionSettingsCard } from '@/views/settings/ConstructionSettingsCard';
+import { Settings } from '@/views/settings';
 import { ConstructionStub, type Answer } from './constructionStub';
 
 export interface ApiMock {
@@ -96,10 +99,12 @@ export const wireApi = (api: ApiMock, activeOrg: () => string | null): Wired => 
   };
 };
 
-// The whole address the router holds: its query and its fragment too (X7).
+// The whole address the router holds: its query and its fragment too (X7);
+// how the router got there (PUSH, REPLACE, POP) in data-nav.
 export const Location = () => {
   const { pathname, search, hash } = useLocation();
-  return <output data-testid="location">{`${pathname}${search}${hash}`}</output>;
+  const how = useNavigationType();
+  return <output data-testid="location" data-nav={how}>{`${pathname}${search}${hash}`}</output>;
 };
 
 export const projectsValue = (on: boolean, isLoading = false): ProjectSettingsValue =>
@@ -122,26 +127,48 @@ export const makeTestStore = (hasTier2 = true, role = 'owner') => {
   return store;
 };
 
+// jsdom has no layout: the Settings tab bar's scrollIntoView does not exist
+// there. A test that spies on it sets its own.
+if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+
+export const SETUP_PATH = '/settings?tab=construction';
+
+// The Projects context, as ProjectSettingsProvider gives it; a test may turn
+// Projects on as the Projects tab would (AM-488 A 7).
+type ProjectsControl = { set?: (value: ProjectSettingsValue) => void };
+const ProjectsHost: FC<{ initial: ProjectSettingsValue; control: ProjectsControl; children: ReactNode }> = ({ initial, control, children }) => {
+  const [value, setValue] = useState(initial);
+  control.set = setValue;
+  return <ProjectSettingsContext.Provider value={value}>{children}</ProjectSettingsContext.Provider>;
+};
+
 export const renderSetup = (
   opts: { store?: ReturnType<typeof makeStore>; projectsOn?: boolean; projectsLoading?: boolean; path?: string } = {},
 ) => {
   const store = opts.store ?? makeTestStore();
+  const control: ProjectsControl = {};
+  const initial = projectsValue(opts.projectsOn ?? true, opts.projectsLoading ?? false);
   // A fresh element each time: the same element again would be skipped, and
   // a business switch (the mocked context changed) would never re-render.
   const tree = () => (
     <Provider store={store}>
-      <ProjectSettingsContext.Provider value={projectsValue(opts.projectsOn ?? true, opts.projectsLoading ?? false)}>
-        <MemoryRouter initialEntries={[opts.path ?? '/accounting/construction/setup']}>
+      <ProjectsHost initial={initial} control={control}>
+        <MemoryRouter initialEntries={[opts.path ?? SETUP_PATH]}>
           <Routes>
             <Route path="/accounting/construction/setup" element={<ConstructionSetupPage />} />
             <Route path="/dashboard" element={<p>dashboard</p>} />
-            <Route path="/settings" element={<ConstructionSettingsCard />} />
+            <Route path="/settings" element={<Settings />} />
           </Routes>
           <Location />
         </MemoryRouter>
-      </ProjectSettingsContext.Provider>
+      </ProjectsHost>
     </Provider>
   );
   const view = render(tree());
-  return { ...view, store, rerenderSame: () => view.rerender(tree()) };
+  return {
+    ...view,
+    store,
+    rerenderSame: () => view.rerender(tree()),
+    setProjects: (on: boolean) => act(() => control.set?.(projectsValue(on))),
+  };
 };

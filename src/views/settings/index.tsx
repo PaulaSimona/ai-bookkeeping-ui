@@ -6,7 +6,7 @@
 // (item 14). Own data layer (wrapped api client) — no Tier 1 hook edits. Brand
 // tokens + Tailwind neutrals only; ZERO raw hex.
 import { type FC, type FormEvent, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { type RootState } from '@/store/store';
 import api from '@/utils/api';
@@ -35,6 +35,9 @@ import { TeamAccessTab } from './TeamAccessTab';
 import { UnifiedBusinessProfile } from './UnifiedBusinessProfile';
 import { DeleteAccountSection } from './DeleteAccountSection';
 import { BookkeepingSubscriptionCard } from './BookkeepingSubscriptionCard';
+import { useOptionalOrgContext } from '@/context/OrgContext';
+import { useConstructionSettings } from '@/hooks/useConstructionSetup';
+import { ConstructionSettingsTab } from './ConstructionSettingsCard';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -574,6 +577,7 @@ const BASE_TABS = {
   integrations: { id: 'integrations', label: 'Bank & integrations' },
   chart:        { id: 'chart',        label: 'Chart of accounts' },
   projects:     { id: 'projects',     label: 'Projects' },
+  construction: { id: 'construction', label: 'Construction' },
   subscription: { id: 'subscription', label: 'Subscription' },
   security:     { id: 'security',     label: 'Security' },
   team:         { id: 'team',         label: 'Team & access' },
@@ -587,10 +591,25 @@ export const Settings: FC = () => {
   const { user } = useSelector((s: RootState) => s.auth);
   const hasTier2 = user?.user?.has_tier2 ?? user?.has_tier2 ?? false;
 
+  // AM-488 (A 1, C): "Construction", right after "Projects", only for the
+  // OWNER of a business with Tier 2 whose construction settings answer says
+  // available: true. Nobody else makes a construction call. The one settings
+  // read serves the tab bar and the tab.
+  const org = useOptionalOrgContext();
+  const isConstructionOwner = hasTier2 === true && org?.activeRole === 'owner' && !!org?.activeOrgId;
+  const construction = useConstructionSettings(isConstructionOwner);
+  const showConstruction = isConstructionOwner && construction.settings?.available === true;
+
   // Team & access is LAST in the tab bar (ruled order).
   const tabs = hasTier2
-    ? [BASE_TABS.business, BASE_TABS.tax, BASE_TABS.integrations, BASE_TABS.chart, BASE_TABS.projects, BASE_TABS.subscription, BASE_TABS.security, BASE_TABS.team]
+    ? [BASE_TABS.business, BASE_TABS.tax, BASE_TABS.integrations, BASE_TABS.chart, BASE_TABS.projects, ...(showConstruction ? [BASE_TABS.construction] : []), BASE_TABS.subscription, BASE_TABS.security, BASE_TABS.team]
     : [BASE_TABS.business, BASE_TABS.integrations, BASE_TABS.subscription, BASE_TABS.security];
+  // AM-488 (A 4): the Construction tab is known only after the read. Until
+  // then the owner who asked for it sees the loader; a read that failed is
+  // said in the tab, with Try again.
+  const constructionOpen = (id: string | null) =>
+    id === 'construction' && isConstructionOwner && (construction.isLoading || construction.failed);
+  const canOpen = (id: string | null) => tabs.some((t) => t.id === id) || constructionOpen(id);
 
   // O-S62-1b: ?tab=<id> deep link. Added because the Cards page's back
   // affordance must land on Bank & integrations — the tab it was reached from
@@ -603,8 +622,23 @@ export const Settings: FC = () => {
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const [active, setActive] = useState(
-    tabs.some((t) => t.id === requestedTab) ? (requestedTab as string) : 'business',
+    canOpen(requestedTab) ? (requestedTab as string) : 'business',
   );
+  // AM-488 (A 5): the tab follows the address. A link from inside Settings
+  // (/settings?tab=projects) is a new location, so its tab opens.
+  const location = useLocation();
+  useEffect(() => {
+    if (canOpen(requestedTab)) setActive(requestedTab as string);
+    // Only a new address moves the tab; the tab bar still drives local state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
+  // AM-488 (A 6): a tab this user cannot see (another business chosen, its
+  // read answered "not available") gives way to Business profile, never an
+  // empty page.
+  const shown = canOpen(active) ? active : 'business';
+  useEffect(() => {
+    if (shown !== active) setActive(shown);
+  }, [shown, active]);
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -631,15 +665,15 @@ export const Settings: FC = () => {
         </div>
 
         <div className="mt-6">
-          <TabBar tabs={tabs} active={active} onChange={setActive} />
+          <TabBar tabs={tabs} active={shown} onChange={setActive} />
         </div>
 
         <div className="mt-6">
-          {active === 'business'     && (hasTier2
+          {shown === 'business'     && (hasTier2
             ? <UnifiedBusinessProfile showSuccess={showSuccess} showError={showError} />
             : <BusinessProfileSection showSuccess={showSuccess} showError={showError} />)}
-          {active === 'tax'          && hasTier2 && <TaxProfileTab onSaved={showSuccess} />}
-          {active === 'integrations' && (
+          {shown === 'tax'          && hasTier2 && <TaxProfileTab onSaved={showSuccess} />}
+          {shown === 'integrations' && (
             <div className="space-y-6">
               {hasTier2 && <PlaidConnectionsCard />}
               {hasTier2 && <StripeConnectCard />}
@@ -647,11 +681,14 @@ export const Settings: FC = () => {
               <BankIntegrationsSection showSuccess={showSuccess} showError={showError} />
             </div>
           )}
-          {active === 'chart'        && hasTier2 && <ChartOfAccountsPanel />}
-          {active === 'projects'     && hasTier2 && <ProjectsSettingsTab />}
-          {active === 'subscription' && <SubscriptionSection showError={showError} hasTier2={hasTier2} />}
-          {active === 'security'     && <div className="space-y-6"><SecuritySection showSuccess={showSuccess} showError={showError} /><DeleteAccountSection /></div>}
-          {active === 'team'         && hasTier2 && <TeamAccessTab showSuccess={showSuccess} showError={showError} />}
+          {shown === 'chart'        && hasTier2 && <ChartOfAccountsPanel />}
+          {shown === 'projects'     && hasTier2 && <ProjectsSettingsTab />}
+          {shown === 'construction' && (construction.isLoading
+            ? <div role="status" className="flex h-48 items-center justify-center"><Spinner /><span className="sr-only">Loading…</span></div>
+            : <ConstructionSettingsTab construction={construction} />)}
+          {shown === 'subscription' && <SubscriptionSection showError={showError} hasTier2={hasTier2} />}
+          {shown === 'security'     && <div className="space-y-6"><SecuritySection showSuccess={showSuccess} showError={showError} /><DeleteAccountSection /></div>}
+          {shown === 'team'         && hasTier2 && <TeamAccessTab showSuccess={showSuccess} showError={showError} />}
         </div>
       </div>
 
