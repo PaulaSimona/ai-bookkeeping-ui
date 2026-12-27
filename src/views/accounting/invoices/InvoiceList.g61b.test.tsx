@@ -48,6 +48,8 @@ describe('G61b R-12: the invoice table scrolls sideways on a phone', () => {
   it('from 768 px up nothing changes: TableShell has no minWidth of its own', () => {
     const root = tableRoot();
     expect(root.className).toBe('overflow-hidden');
-    expect((root.firstElementChild as HTMLElement).getAttribute('style')).toBeNull();
+    // No element of the table carries a min-width (G61b review R-9: true with
+    // and without the inner wrapper that con1-setup's TableShell drops).
+    expect(root.querySelector('[style*="min-width"]')).toBeNull();
   });
 });

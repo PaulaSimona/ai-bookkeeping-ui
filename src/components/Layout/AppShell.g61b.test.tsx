@@ -130,6 +130,11 @@ describe('G61b R-2: a second quick press after the dark layer lands on nothing',
     // Phone only and screen only, like the dark layer; clear (no background).
     expect(g).toHaveClass('hidden', 'not-print:max-md:block');
     expect(Array.from((g as HTMLElement).classList).filter((c) => c.startsWith('bg-'))).toEqual([]);
+    // Exactly these classes, nothing added (G61b review R-8: `pointer-events-none`
+    // would let the second press through while every other pin holds).
+    expect(Array.from((g as HTMLElement).classList).sort()).toEqual(
+      ['fixed', 'hidden', 'inset-0', 'not-print:max-md:block', 'z-[45]'].sort(),
+    );
     // A direct child of the frame, outside the moving drawer and outside <main>.
     expect(g?.parentElement).toBe(aside().parentElement);
   });
@@ -309,15 +314,18 @@ describe('G61b R-11: the phone classes that must be there, and Tab with the menu
     }
   });
 
-  it('menu closed: Tab from the last menu item goes on into the page, not back into the menu', async () => {
-    await renderShell();
-    const user = userEvent.setup();
-    expect(menuButton()).toHaveAttribute('aria-expanded', 'false');
-    const logout = within(aside()).getByRole('button', { name: 'Log out' });
+  // Both menus (G61b review R-8: the accountant's had no such pin).
+  for (const kind of ['owner2', 'accountant'] as const) {
+    it(`menu closed (${kind}): Tab from the last menu item goes on into the page, not back into the menu`, async () => {
+      await renderShell(kind);
+      const user = userEvent.setup();
+      expect(menuButton()).toHaveAttribute('aria-expanded', 'false');
+      const logout = within(aside()).getByRole('button', { name: 'Log out' });
 
-    logout.focus();
-    await user.tab();
+      logout.focus();
+      await user.tab();
 
-    expect(screen.getByRole('button', { name: 'Start my free trial' })).toHaveFocus();
-  });
+      expect(screen.getByRole('button', { name: 'Start my free trial' })).toHaveFocus();
+    });
+  }
 });

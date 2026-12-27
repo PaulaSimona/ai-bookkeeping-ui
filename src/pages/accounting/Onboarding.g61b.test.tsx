@@ -52,6 +52,10 @@ describe('G61b R-5: the onboarding page fills <main>, not the screen', () => {
     const root = container.firstElementChild as HTMLElement;
     expect(root).toHaveClass('min-h-full', 'bg-gray-50');
     expect(root).not.toHaveClass('min-h-screen');
+    // Its height classes exactly (G61b review R-8: h-screen, h-dvh or min-h-dvh
+    // next to min-h-full would bring the 56 px of empty scroll back).
+    const heights = Array.from(root.classList).filter((c) => /^(min-|max-)?h-/.test(c.split(':').pop() as string));
+    expect(heights).toEqual(['min-h-full']);
   });
 });
 
