@@ -288,7 +288,9 @@ export const AdvancedPlans: FC = () => {
   // the POST (no body), then the browser's own flag removed, the choice taken
   // out of the account's data in the store, then /dashboard. A failed POST or
   // DISMISS_WAIT_MS without an answer leaves all the same (the next sign-in
-  // asks again). Nothing else on the page changes.
+  // asks again). Nothing else on the page changes, except (F-3, AM-479 A):
+  // from the press until the page is left, every Start is off and
+  // handleCheckout returns at once.
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const account = useSelector((st: RootState) => st.auth.user);
@@ -438,6 +440,9 @@ export const AdvancedPlans: FC = () => {
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const handleCheckout = async (plan: PlanDef, from: 'box' | 'card') => {
+    // S98 G63 F-3 (AM-479 A): from the press of "Use the Document Organizer
+    // instead" until the page is left, no start (the flag is never cleared).
+    if (dismissInFlight.current) return;
     if (!plan.priceId || !mayPress) return;
     // S98 G60 (AM-444): one press, one call, even for two presses before a
     // render (the chosen plan's box and every card share this guard).
@@ -727,7 +732,7 @@ export const AdvancedPlans: FC = () => {
             {/* On a phone the button has the full width of the box. */}
             <button
               type="button"
-              disabled={busy !== null}
+              disabled={busy !== null || dismissing}
               onClick={() => void handleCheckout(chosenPlan, 'box')}
               className="mt-4 inline-flex h-11 items-center justify-center rounded-lg bg-[var(--color-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50 max-md:w-full"
             >
@@ -745,7 +750,7 @@ export const AdvancedPlans: FC = () => {
               plan={plan}
               view={cardViewOf(plan)}
               busy={busy?.from === 'card' && busy.key === plan.key}
-              startsOff={busy !== null}
+              startsOff={busy !== null || dismissing}
               portalBusy={opening}
               chosen={chosenPlan?.key === plan.key}
               onCheckout={(p) => void handleCheckout(p, 'card')}
