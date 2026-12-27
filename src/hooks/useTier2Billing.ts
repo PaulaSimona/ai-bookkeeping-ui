@@ -18,7 +18,8 @@ export type CheckoutOutcome =
   | { kind: 'redirect' } // window.location assigned — page is navigating away
   | { kind: 'refused'; code: string | null } // 409 — the business may not start a checkout
   | { kind: 'not_configured' } // 503 — no price IDs configured server-side
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string }
+  | { kind: 'left' }; // S98 G65 F-1: the page that started it was left (or now shows another business or account): no redirect
 
 export type PortalOutcome =
   | { kind: 'redirect' }
@@ -92,10 +93,15 @@ export const differsFromMarker = (s: SubscriptionStatus, m: PortalMarker): boole
   s.status !== m.status || s.plan !== m.plan || s.cancel_at_period_end !== m.cancel_at_period_end;
 
 export function useTier2Billing() {
-  const createCheckout = useCallback(async (priceId: string): Promise<CheckoutOutcome> => {
+  // S98 G65 F-1 (AM-490 D1): `stillHere`, when given, is asked just before the
+  // browser is sent to Stripe; false means the person left the page, signed
+  // out or switched the business while the start was out: nobody is taken to
+  // Stripe then.
+  const createCheckout = useCallback(async (priceId: string, stillHere?: () => boolean): Promise<CheckoutOutcome> => {
     const res = await api.post('/api/accounting/stripe/create-checkout-session/', { price_id: priceId });
     if (res == null) return { kind: 'error', message: 'Request was cancelled — please try again.' };
     if (res.status === 200 && res.data?.url) {
+      if (stillHere && !stillHere()) return { kind: 'left' };
       window.location.href = res.data.url;
       return { kind: 'redirect' };
     }
