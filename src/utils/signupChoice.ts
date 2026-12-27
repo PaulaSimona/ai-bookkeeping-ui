@@ -154,3 +154,26 @@ export const DISMISS_URL = '/api/accounting/signup-choice/dismiss/';
 export const DISMISS_WAIT_MS = 5000;
 export const DISMISS_LABEL = 'Use the Document Organizer instead';
 export const DISMISS_TARGET = '/dashboard';
+
+// S98 G65 (AM-484 (2) b): the plans page opens Stripe's page by itself once
+// per account and browser. This mark sits beside the keys above, with its own
+// prefix; like them its key holds the account's own e-mail (lowercased) and
+// its value is a plain time (ms). It is written BEFORE the call and cleared
+// by nothing: not by remove(), not by the dismissal, not by signing out.
+export const OPENED_KEY_PREFIX = 't2.signupChoiceOpened.';
+export const openedKeyFor = (email: string): string => `${OPENED_KEY_PREFIX}${email.toLowerCase()}`;
+// True only when this browser held no mark AND the mark is now written and
+// reads back. A mark already there, no e-mail, or storage that throws or is
+// full: false (then nothing opens by itself).
+export const markOpened = (email: string | null, now: number): boolean => {
+  if (!email) return false;
+  try {
+    const key = openedKeyFor(email);
+    if (window.localStorage.getItem(key) !== null) return false;
+    const value = String(now);
+    window.localStorage.setItem(key, value);
+    return window.localStorage.getItem(key) === value;
+  } catch {
+    return false;
+  }
+};
