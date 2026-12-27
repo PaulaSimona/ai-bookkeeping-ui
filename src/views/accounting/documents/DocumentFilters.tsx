@@ -134,7 +134,9 @@ export const DocumentFilters: FC<Props> = ({ filters, suppliers, onChange, onCle
             className={fieldCls}
           />
         </label>
-        <label className="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+        {/* S98 G61b: under 768 px fields have 16 px text (index.css), and a
+            long supplier name then made this select wider than a phone. */}
+        <label className="flex flex-col gap-1 text-[11px] font-semibold uppercase tracking-wider text-gray-500 not-print:max-md:min-w-0 not-print:max-md:max-w-full">
           Supplier
           <select
             aria-label="Supplier"
