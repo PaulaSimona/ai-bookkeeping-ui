@@ -6,12 +6,15 @@ import * as Sentry from '@sentry/react';
 import { store } from '@/store/store';
 import '@/index.css';
 import App from '@/App';
+import { privateBreadcrumb, privateEvent } from '@/utils/sentryPrivacy';
 
 Sentry.init({
   dsn: import.meta.env.VITE_SENTRY_DSN || '',
   environment: import.meta.env.VITE_ENVIRONMENT || 'development',
   tracesSampleRate: 0.1,
   enabled: !!import.meta.env.VITE_SENTRY_DSN,
+  beforeBreadcrumb: privateBreadcrumb,
+  beforeSend: privateEvent,
 });
 
 // O-S61-7: hydrate a prerendered shell (server-rendered #root has children),
