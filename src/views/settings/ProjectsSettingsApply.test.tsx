@@ -104,7 +104,8 @@ describe('Apply to existing lines from a date: who sees it', () => {
   it('is offered on an account with a category only, to the owner and the accountant', async () => {
     renderTab();
     expect(await screen.findByText('Office supplies')).toBeInTheDocument();
-    expect(applyButton()).toHaveTextContent('Apply to existing lines from a date');
+    // Manager's addition, 2026-12-27: a small secondary button, "Apply to existing lines…".
+    expect(applyButton()).toHaveTextContent(/^Apply to existing lines…$/);
     expect(screen.getAllByRole('button', { name: /to existing lines of/ })).toHaveLength(1);
   });
 

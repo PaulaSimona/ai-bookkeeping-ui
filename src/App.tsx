@@ -46,6 +46,7 @@ import { ProjectsPage } from '@/views/accounting/projects/ProjectsPage';
 import { UnassignedPage } from '@/views/accounting/projects/UnassignedPage';
 import { ProjectReportPage } from '@/views/accounting/projects/ProjectReportPage';
 import { ProjectSummaryPage } from '@/views/accounting/projects/ProjectSummaryPage';
+import { ConstructionSetupPage } from '@/views/accounting/construction/ConstructionSetupPage';
 import { Reports as AccountingReports } from '@/views/accounting/Reports';
 import { AccountLedgerPage } from '@/views/accounting/reports/AccountLedgerPage';
 import { Taxes as AccountingTaxes } from '@/views/accounting/Taxes';
@@ -194,6 +195,8 @@ const App: FC = () => {
         {/* J1c-3a (R-J1C-6): the summary, and a project's own page with its report. */}
         <Route path="/accounting/projects/summary" element={<RequireTier2><ProjectSummaryPage /></RequireTier2>} />
         <Route path="/accounting/projects/:projectId" element={<RequireTier2><ProjectReportPage /></RequireTier2>} />
+        {/* CON-1 screens (AM-453): construction setup, the owner's, only when available and on. */}
+        <Route path="/accounting/construction/setup" element={<RequireTier2><ConstructionSetupPage /></RequireTier2>} />
         <Route path="/accounting/reports" element={<RequireTier2><AccountingReports /></RequireTier2>} />
         {/* S68 E3 (O-S68-30): report drill-down — one account's ledger over the
             same URL-backed period as the report row it was reached from. */}

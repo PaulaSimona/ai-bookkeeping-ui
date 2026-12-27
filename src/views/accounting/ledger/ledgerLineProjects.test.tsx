@@ -461,3 +461,31 @@ describe('ledger lines: the message stays while the list is read again (F11)', (
     expect(screen.getByRole('status')).toHaveTextContent('1 line changed.');
   });
 });
+
+// ── J1c-3a review follow-ups (AM-446 ruling 3) ───────────────────────────────
+describe('ledger lines: F-R6, a failed re-read after a change', () => {
+  it('keeps the list, the open entry and the message, and says the refresh did not work, with "Try again"', async () => {
+    post.mockResolvedValue({ status: 200, data: { changed: 1, unchanged: 0, period_closed_changed: 0 } });
+    renderLedger();
+    await expand();
+    await userEvent.click(changeButton('5010 Materials')!);
+    const group = screen.getByRole('group', { name: 'Project and category of 5010 Materials' });
+    await within(group).findByRole('option', { name: '2 · Deck' });
+
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url, config) =>
+      url === ENTRIES_URL ? { status: 500, data: { detail: 'Server error.' } } : base(url, config));
+    await userEvent.selectOptions(within(group).getByRole('combobox', { name: 'Project' }), '2 · Deck');
+    await userEvent.click(within(group).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Could not refresh the list.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 line changed.');
+    expect(screen.getAllByText('JE-0068').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Server error.')).not.toBeInTheDocument();
+
+    get.mockImplementation(base);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText('Could not refresh the list.')).not.toBeInTheDocument());
+    expect(get.mock.calls.filter(([u]) => u === ENTRIES_URL)).toHaveLength(3);
+  });
+});

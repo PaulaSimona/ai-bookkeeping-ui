@@ -703,3 +703,63 @@ describe('Lines with no project: J1c-3a F11, focus', () => {
     await waitFor(() => expect(status).toHaveFocus());
   });
 });
+
+// ── J1c-3a review follow-ups (AM-446 ruling 3) ───────────────────────────────
+describe('Lines with no project: F-R7 (K1) and F-R8, after "Invalid page."', () => {
+  it('K1: 75 lines left on page 4 of 4: goes to page 2 (the last page with lines), not page 1', async () => {
+    serveShrinking(
+      { 1: lines(1, 50), 2: lines(51, 100), 3: lines(101, 150), 4: lines(151, 160) },
+      { 1: lines(1, 50), 2: lines(51, 75) },
+      160,
+      75,
+    );
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    for (const first of ['Line 51', 'Line 101', 'Line 151']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+      await screen.findByText(first);
+    }
+
+    await userEvent.click(pageBox());
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    expect(await screen.findByText('51–75 of 75')).toBeInTheDocument();
+    expect(screen.getByText('Line 75')).toBeInTheDocument();
+    expect(queueCalls().at(-1)?.[1]).toEqual({ params: { page: 2, page_size: 50 } });
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument();
+  });
+
+  it('F-R8: when the count read after "Invalid page." fails too, goes to page 1 anyway', async () => {
+    serveShrinking({ 1: lines(1, 50), 2: lines(51, 60) }, { 1: lines(1, 50) }, 60, 50);
+    const shrinking = get.getMockImplementation()!;
+    let firstPageReadsAfterWrite = 0;
+    let written = false;
+    const write = post.getMockImplementation()!;
+    post.mockImplementation(async (url, body) => { written = true; return write(url, body); });
+    get.mockImplementation((url, config) => {
+      if (url === QUEUE_URL && written && Number(config?.params?.page ?? 1) === 1) {
+        firstPageReadsAfterWrite += 1;
+        // The count read (the first one after "Invalid page.") fails.
+        if (firstPageReadsAfterWrite === 1) return Promise.resolve({ status: 500, data: { detail: 'Server error.' } });
+      }
+      return shrinking(url, config);
+    });
+    renderPage();
+    await screen.findByText('Line 1');
+    await screen.findByRole('option', { name: '1 · Kitchen' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Line 51');
+
+    await userEvent.click(pageBox());
+    await userEvent.selectOptions(projectSelect(), '1 · Kitchen');
+    await userEvent.click(assignButton());
+
+    expect(await screen.findByText('Line 1')).toBeInTheDocument();
+    expect(firstPageReadsAfterWrite).toBe(2);
+    expect(queueCalls().at(-1)?.[1]).toEqual({ params: { page: 1, page_size: 50 } });
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Server error.')).not.toBeInTheDocument();
+  });
+});

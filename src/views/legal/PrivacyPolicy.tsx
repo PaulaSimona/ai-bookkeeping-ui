@@ -31,7 +31,7 @@ export const PrivacyPolicy: FC = () => (
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-8 py-10 mb-6">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Privacy Policy</h1>
-        <p className="text-sm text-gray-400">Effective date: December 19, 2026 · Time2Win Inc.</p>
+        <p className="text-sm text-gray-400">Effective date: December 28, 2026 · Time2Win Inc.</p>
       </div>
 
       {/* Body */}
@@ -66,6 +66,9 @@ export const PrivacyPolicy: FC = () => (
             <li>supplier and vendor details that appear on your documents,</li>
             <li>the accounting records the service produces from them (categorizations, journal entries, reconciliations).</li>
           </ul>
+          <p><strong>People who work for you.</strong> If you use the construction tools, you may enter the names,
+          phone numbers and e-mail addresses of your crew members and office staff, and the hourly cost you set for
+          each crew member. You decide what to enter. We use it only to run those tools for you.</p>
           <p><strong>Bank connection information.</strong> When you connect a bank account through Plaid, we
           receive transaction and account data. <strong>We never see or store your online banking username or
           password</strong> — the connection is established directly between you and Plaid. The access
@@ -162,6 +165,8 @@ export const PrivacyPolicy: FC = () => (
             requires and no longer.</li>
             <li>You may request erasure of your personal information at any time by contacting{' '}
             <a href="mailto:support@ai-bookkeeping.ai" className="text-[#0066FF] hover:underline">support@ai-bookkeeping.ai</a>.</li>
+            <li>You can remove a crew member's details at any time. Their past hourly costs stay in your records
+            without their name.</li>
           </ul>
         </Section>
 

@@ -22,7 +22,7 @@ import { Card } from '@/components/t2/Card';
 import { StatusBadge } from '@/components/t2/StatusBadge';
 import { useOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
-import { type ProjectStatus } from '@/hooks/useProjects';
+import { type ProjectRow, type ProjectStatus } from '@/hooks/useProjects';
 import { useProjectReport, type ProjectReport, type ReassignedRow } from '@/hooks/useProjectReports';
 import { formatIsoDate } from '@/utils/dates';
 import { lineCategoryLabel } from './AssignControls';
@@ -46,6 +46,21 @@ const PROJECTS_PATH = '/accounting/projects';
 const day = (iso: string | null | undefined): string => (iso ? formatIsoDate(iso) : NONE);
 
 // "From Jan 1, 2026 to Dec 26, 2026" — the window in words, also on paper.
+// J1c-3a F-R1 (AM-446, 3): the From date starts at the tracking date only when
+// that date is not after today (the browser's day); a later tracking date
+// leaves From empty, so the first read is never a refused window.
+const todayIso = (): string => {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+export const defaultFrom = (trackingFrom: string | null, today: string = todayIso()): string =>
+  trackingFrom && trackingFrom <= today ? trackingFrom : '';
+
+// F-R1: the server's refusal of the dates, in the owner's words.
+export const INVALID_WINDOW = 'invalid_window';
+export const INVALID_WINDOW_TEXT = 'The From date must be on or before the To date.';
+
 export const windowWords = (from: string | null, to: string): string =>
   `From ${from ? formatIsoDate(from) : 'the start'} to ${formatIsoDate(to)}`;
 
@@ -302,11 +317,20 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
 }) => {
   const { activeOrgId, activeRole } = useOrgContext();
   const sameBusiness = activeOrgId === openedFor;
-  const [from, setFrom] = useState(trackingFrom ?? '');
+  const [from, setFrom] = useState(() => defaultFrom(trackingFrom));
   const [to, setTo] = useState('');
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
-  const { data, isLoading, error, notFound, refetch } = useProjectReport(projectId, { from, to }, sameBusiness);
+  const { data, isLoading, error, code, notFound, refetch } = useProjectReport(
+    projectId,
+    { from, to },
+    sameBusiness,
+  );
+  // F-R1: the project's details stay while a new window loads or is refused;
+  // only the figures go (they belong to the window).
+  const lastProject = useRef<ProjectRow | null>(null);
+  if (data) lastProject.current = data.project;
+  const badWindow = code === INVALID_WINDOW;
 
   if (!sameBusiness) {
     return (
@@ -337,7 +361,7 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
     );
   }
 
-  const project = data?.project ?? null;
+  const project = data?.project ?? lastProject.current;
   const canEdit = project !== null && canWriteProjects(activeRole) && project.status !== 'archived';
   const shownTo = data?.window.to ?? '';
 
@@ -402,7 +426,8 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
         {data && <p className="mt-2 text-sm text-gray-600">{windowWords(data.window.from, data.window.to)}</p>}
       </div>
 
-      {error && (
+      {error && badWindow && <ErrorBanner className="mt-4">{INVALID_WINDOW_TEXT}</ErrorBanner>}
+      {error && !badWindow && (
         <div className="mt-4">
           <ErrorBanner>{error}</ErrorBanner>
           <button type="button" className={`no-print mt-3 ${secondaryButtonCls}`} onClick={refetch}>

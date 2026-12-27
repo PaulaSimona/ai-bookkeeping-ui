@@ -31,7 +31,10 @@ import {
   BackToProjects,
   changedAfterCloseText,
   DateRange,
+  defaultFrom,
   Disclosures,
+  INVALID_WINDOW,
+  INVALID_WINDOW_TEXT,
   PageFrame,
   TurnedOffCard,
 } from './ProjectReportPage';
@@ -47,9 +50,12 @@ const GROUPS: { value: SummaryGroup; label: string; column: string }[] = [
   { value: 'customer', label: 'By customer', column: 'Customer' },
 ];
 
-const thCls = 'px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-400';
+// J1c-3a F-R4 (AM-446, 3): on paper the cells are tighter and smaller, so the
+// Margin column of a summary by project fits on a Letter page.
+const thCls =
+  'px-3 py-2.5 print:px-1.5 print:py-1 text-left text-[11px] print:text-[9px] font-semibold uppercase tracking-[0.06em] text-gray-400';
 const thMoneyCls = `${thCls} text-right`;
-const tdCls = 'px-3 py-2.5 align-top text-[13.5px] text-gray-700';
+const tdCls = 'px-3 py-2.5 print:px-1.5 print:py-1 align-top text-[13.5px] print:text-[11px] text-gray-700';
 const tdMoneyCls = `${tdCls} whitespace-nowrap text-right tabular-nums`;
 
 const MONEY_HEADERS = ['Revenue', 'Cost', 'Margin'];
@@ -200,10 +206,10 @@ const EveryLineTable: FC<{ data: ProjectSummary }> = ({ data }) => {
 const SummaryBody: FC<{ trackingFrom: string | null }> = ({ trackingFrom }) => {
   const { refetch: refetchSettings } = useProjectSettings();
   const [group, setGroup] = useState<SummaryGroup>('project');
-  const [from, setFrom] = useState(trackingFrom ?? '');
+  const [from, setFrom] = useState(() => defaultFrom(trackingFrom));
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
-  const { data, isLoading, error, notFound, refetch } = useProjectSummary({
+  const { data, isLoading, error, code, notFound, refetch } = useProjectSummary({
     group,
     from,
     to,
@@ -264,7 +270,8 @@ const SummaryBody: FC<{ trackingFrom: string | null }> = ({ trackingFrom }) => {
         )}
       </div>
 
-      {error && (
+      {error && code === INVALID_WINDOW && <ErrorBanner className="mt-4">{INVALID_WINDOW_TEXT}</ErrorBanner>}
+      {error && code !== INVALID_WINDOW && (
         <div className="mt-4">
           <ErrorBanner>{error}</ErrorBanner>
           <button type="button" className={`no-print mt-3 ${secondaryButtonCls}`} onClick={refetch}>
@@ -279,7 +286,8 @@ const SummaryBody: FC<{ trackingFrom: string | null }> = ({ trackingFrom }) => {
 
       {data && (
         <>
-          <Card className="mt-4">
+          {/* F-R4: on paper the card does not cut its last column. */}
+          <Card className="mt-4 print:overflow-visible">
             <RowsTable data={data} />
           </Card>
           <div className="no-print">

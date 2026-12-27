@@ -236,7 +236,8 @@ describe('the summary: paging and dates', () => {
     expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument();
   });
 
-  it('shows the server\'s refusal of the dates once', async () => {
+  // Restated by AM-446 (3), F-R1: the owner's words (was the server's text).
+  it('shows the refusal of the dates once, in the owner\'s words', async () => {
     render(ui());
     await screen.findByRole('table', { name: 'Rows' });
     answer = () => ({
@@ -244,8 +245,8 @@ describe('the summary: paging and dates', () => {
       data: { detail: 'Send from and to as dates (YYYY-MM-DD), with from on or before to.', error_code: 'invalid_window' },
     });
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2027-01-01' } });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Send from and to as dates (YYYY-MM-DD), with from on or before to.');
-    expect(screen.getAllByText(/Send from and to as dates/)).toHaveLength(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The From date must be on or before the To date.');
+    expect(screen.getAllByText('The From date must be on or before the To date.')).toHaveLength(1);
   });
 });
 
