@@ -70,6 +70,8 @@ class Server {
   checkoutBodies: Body[] = [];
   dismissCalls = 0;
   dismissAnswer: number | 'hold' = 204;
+  holdCheckout = false; // AM-490 D1
+  releaseCheckout: () => void = () => {};
   status: Body = STATE.none;
   oldBackend = false; // /me without the key
   rawChoice: { value: unknown } | null = null; // /me answers this value verbatim
@@ -98,7 +100,7 @@ class Server {
     return mine[mine.length - 1].link;
   }
 
-  answer(method: string, path: string, query: URLSearchParams, data: Body, authorization: string): [number, unknown] | 'hold' {
+  answer(method: string, path: string, query: URLSearchParams, data: Body, authorization: string): [number, unknown] | 'hold' | 'held' {
     const email = authorization.replace('Bearer access:', '');
     if (method === 'POST' && path === '/api/auth/register/') {
       const address = String(data.email).toLowerCase();
@@ -152,6 +154,7 @@ class Server {
     if (method === 'GET' && path === STATUS_URL) return [200, this.status];
     if (method === 'POST' && path === CHECKOUT_URL) {
       this.checkoutBodies.push(data);
+      if (this.holdCheckout) return 'held';
       return [200, { url: 'https://checkout.stripe.test/c/pay/cs_test_1' }];
     }
     return [404, {}];
@@ -167,6 +170,14 @@ const adapter = (config: InternalAxiosRequestConfig) => {
   const authorization = String((config.headers as Record<string, unknown> | undefined)?.Authorization ?? '');
   const out = server.answer((config.method ?? 'get').toUpperCase(), url.pathname, url.searchParams, data, authorization);
   if (out === 'hold') return new Promise<never>(() => {});
+  // AM-490 D1: the checkout held until the test releases it with Stripe's
+  // address (this page's own address with a hash, which jsdom navigates to).
+  if (out === 'held') {
+    return new Promise((resolve) => {
+      server.releaseCheckout = () =>
+        resolve({ data: { url: `${window.location.href.split('#')[0]}${STRIPE_HASH}` }, status: 200, statusText: '', headers: {}, config });
+    });
+  }
   const [status, payload] = out;
   const response = { data: payload, status, statusText: '', headers: {}, config };
   if (status >= 200 && status < 300) return Promise.resolve(response);
@@ -321,6 +332,8 @@ afterEach(() => {
 
 
 const OPENING = 'Taking you to the secure page to start your free trial…';
+const STRIPE_HASH = '#stripe-checkout-test';
+const tookToStripe = () => window.location.hash === STRIPE_HASH;
 const markOf = (email: string) => localStorage.getItem(signupChoice.openedKeyFor(email));
 
 // ─── DENY ───────────────────────────────────────────────────────────────────
@@ -417,5 +430,108 @@ describe('G65: the whole way', () => {
     await signIn(email);
     await waitFor(() => expect(location()).toBe('/accounting/subscription?size=growth'));
     await waitFor(() => expect(server.checkoutBodies).toEqual([{ price_id: 'price_test_growth' }]));
+  });
+});
+
+// ─── AM-490 D1 (F-1): nobody is taken to Stripe after leaving or signing out ─
+
+describe('AM-490 D1: the start is out, the person leaves', () => {
+  const ready = async (marked: boolean) => {
+    window.history.replaceState(null, '', window.location.pathname);
+    server.holdCheckout = true;
+    const email = await registeredWithGrowth();
+    anotherBrowser();
+    if (marked) localStorage.setItem(signupChoice.openedKeyFor(email), '1');
+    await signIn(email);
+    await waitFor(() => expect(location()).toBe('/accounting/subscription?size=growth'));
+    if (marked) {
+      await expectTheBoxWithTheLink();
+      await pressTheBox();
+    }
+    await waitFor(() => expect(server.checkoutBodies).toHaveLength(1));
+    return email;
+  };
+  const release = async () => {
+    await act(async () => server.releaseCheckout());
+    await act(async () => {});
+  };
+  const pressDashboard = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('link', { name: /^Dashboard$/ })[0]);
+    });
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+  };
+
+  it('control: nothing pressed, the opening\'s answer arrives: Stripe opens as today', async () => {
+    await ready(false);
+    await release();
+    expect(tookToStripe()).toBe(true);
+  });
+
+  it('the opening is out, Dashboard pressed: stays on /dashboard, no Stripe', async () => {
+    await ready(false);
+    await pressDashboard();
+    await release();
+    expect(location()).toBe('/dashboard');
+    expect(tookToStripe()).toBe(false);
+  });
+
+  it('the opening is out, Log out pressed: stays on /login, no Stripe', async () => {
+    await ready(false);
+    await signOut();
+    await release();
+    expect(location()).toBe('/login');
+    expect(tookToStripe()).toBe(false);
+  });
+
+  it('control: a press by hand, nothing else: Stripe opens as today', async () => {
+    await ready(true);
+    await release();
+    expect(tookToStripe()).toBe(true);
+  });
+
+  it('a press by hand is out, Dashboard pressed: no Stripe', async () => {
+    await ready(true);
+    await pressDashboard();
+    await release();
+    expect(tookToStripe()).toBe(false);
+  });
+
+  it('a press by hand is out, Log out pressed: no Stripe', async () => {
+    await ready(true);
+    await signOut();
+    await release();
+    expect(location()).toBe('/login');
+    expect(tookToStripe()).toBe(false);
+  });
+});
+
+// ─── AM-490 D2 (F-3): Stripe's own arrow ────────────────────────────────────
+
+describe('AM-490 D2: Stripe\'s own arrow comes back to the plans page without a size', () => {
+  it('after the opening: "You chose Growth" with its button and the link; nothing opens', async () => {
+    const email = await registeredWithGrowth();
+    anotherBrowser();
+    await signIn(email);
+    await waitFor(() => expect(server.checkoutBodies).toHaveLength(1));
+    open(['/accounting/subscription']);
+    await expectTheBoxWithTheLink();
+    await act(async () => {});
+    expect(server.checkoutBodies).toHaveLength(1);
+  });
+
+  it('a new browser, no mark, the address without a size: the box, 0 calls', async () => {
+    const email = await registeredWithGrowth();
+    anotherBrowser();
+    await signIn(email);
+    await waitFor(() => expect(location()).toBe('/accounting/subscription?size=growth'));
+    await waitFor(() => expect(server.checkoutBodies).toHaveLength(1));
+    anotherBrowser();
+    server.checkoutBodies = [];
+    await signIn(email, '/login?next=%2Faccounting%2Fsubscription');
+    await waitFor(() => expect(location()).toBe('/accounting/subscription'));
+    await expectTheBoxWithTheLink();
+    await act(async () => {});
+    expect(server.checkoutBodies).toHaveLength(0);
   });
 });

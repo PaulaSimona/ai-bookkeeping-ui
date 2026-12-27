@@ -247,7 +247,20 @@ export const AdvancedPlans: FC = () => {
   // S98 G60 (AM-444): the size pressed on the website, as one of the three
   // constants; the plan shown is T2_PLANS's, never anything from the address.
   const [searchParams] = useSearchParams();
-  const chosenSize = signupChoice.sizeOf(searchParams.get(signupChoice.SIZE_NAME));
+  // The account's data (the server's choice) and the business on screen.
+  const account = useSelector((st: RootState) => st.auth.user);
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const serverChoice = signupChoice.serverChoiceOf(account);
+  const orgContext = useOptionalOrgContext();
+  const renderedOrgId = orgContext?.activeOrgId ?? null;
+  const orgRef = useRef(renderedOrgId);
+  orgRef.current = renderedOrgId;
+  // S98 G65 F-3 (AM-490 D2): a size in the address wins; without one (Stripe's
+  // own arrow comes back to /accounting/subscription) the box takes the
+  // server's choice, so every way back shows "You chose …".
+  const addressSize = signupChoice.sizeOf(searchParams.get(signupChoice.SIZE_NAME));
+  const chosenSize = addressSize ?? serverChoice?.size ?? null;
   const chosenPlanDef = chosenSize ? T2_PLANS.find((p) => p.key === chosenSize) ?? null : null;
   const checkoutInFlight = useRef(false);
   // S98 G65: once per page, the page opens Stripe by itself at most once;
@@ -300,10 +313,6 @@ export const AdvancedPlans: FC = () => {
   // handleCheckout returns at once.
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const account = useSelector((st: RootState) => st.auth.user);
-  const accountRef = useRef(account);
-  accountRef.current = account;
-  const serverChoice = signupChoice.serverChoiceOf(account);
   const showDismiss = serverChoice !== null && firstTrialPossible;
   const dismissInFlight = useRef(false);
   const [dismissing, setDismissing] = useState(false);
@@ -460,8 +469,19 @@ export const AdvancedPlans: FC = () => {
     setNotice(null);
     setBusy({ key: plan.key, from });
     let leaving = false;
+    // S98 G65 F-1 (AM-490 D1): Stripe opens only if, when the answer comes,
+    // this page is still there with the same business and the same account
+    // (not after Dashboard, Log out or a business switch), by itself or by a
+    // press.
+    const startOrg = orgRef.current;
+    const startAccount = userKeyOf(accountRef.current);
+    const stillHere = () =>
+      mounted.current &&
+      orgRef.current === startOrg &&
+      getActiveOrgId() === startOrg &&
+      userKeyOf(accountRef.current) === startAccount;
     try {
-      const out = await createCheckout(plan.priceId);
+      const out = await createCheckout(plan.priceId, stillHere);
       if (out.kind === 'redirect') {
         // S98 G61 (R-2): the page is navigating to Stripe; stay busy, so a
         // second press cannot make a second Stripe page.
@@ -477,6 +497,8 @@ export const AdvancedPlans: FC = () => {
       } else if (out.kind === 'error') {
         setNotice({ kind: 'error', text: out.message });
       }
+      // out.kind === 'left': the page was left or shows another business or
+      // account now; nothing to show, the start is released below.
     } finally {
       if (!leaving) releaseStart();
     }
@@ -503,10 +525,11 @@ export const AdvancedPlans: FC = () => {
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
-  const orgContext = useOptionalOrgContext();
-  const renderedOrgId = orgContext?.activeOrgId ?? null;
   const firstOrgId = useRef(renderedOrgId);
-  const autoPlan = chosenPlan && serverChoice?.size === chosenPlan.key ? chosenPlan : null;
+  // AM-490 D2: the opening stays tied to the size IN THE ADDRESS (the box may
+  // take the server's size; without ?size= nothing ever opens by itself).
+  const autoPlan =
+    chosenPlan && addressSize === chosenPlan.key && serverChoice?.size === chosenPlan.key ? chosenPlan : null;
   useEffect(() => {
     if (autoTried.current || !autoPlan || !pageVisible) return;
     if (markerRef.current) return; // the return from the billing portal
@@ -760,6 +783,7 @@ export const AdvancedPlans: FC = () => {
 
         {notice && (
           <div
+            role={notice.kind === 'error' ? 'alert' : undefined}
             className={`mb-6 rounded-xl border px-4 py-3 text-sm ${
               notice.kind === 'error'
                 ? 'border-red-200 bg-red-50 text-red-700'

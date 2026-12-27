@@ -71,8 +71,10 @@ interface Options {
   extraUser?: Record<string, unknown>;
 }
 
+let lastStore: ReturnType<typeof makeStore>;
 const tree = ({ path = '/accounting/subscription?size=growth', serverSize = 'growth', role = 'owner', orgs = ['org-1'], strict = false, extraUser = {} }: Options = {}) => {
   const store = makeStore();
+  lastStore = store;
   const user: Record<string, unknown> = {
     email: EMAIL,
     first_name: 'Olive',
@@ -509,5 +511,220 @@ describe('signupChoice.markOpened', () => {
     for (const [k, v] of Object.entries(before)) expect(localStorage.getItem(k)).toBe(v);
     expect(signupChoice.OPENED_KEY_PREFIX).toBe('t2.signupChoiceOpened.');
     expect(Object.keys(before).some((k) => k.startsWith(signupChoice.OPENED_KEY_PREFIX))).toBe(false);
+  });
+});
+
+// ── AM-490 D: the follow-ups of the G65 review ──────────────────────────────
+// A redirect is counted where it lands: the test's Stripe address is this
+// page's own address with a hash, which jsdom really navigates to (it does
+// not navigate to other documents), so the code's location.href assignment is
+// seen as location.hash.
+const STRIPE_HASH = '#stripe-checkout-test';
+const HASH_REDIRECT = () => ({ status: 200, data: { url: `${window.location.href.split('#')[0]}${STRIPE_HASH}` } });
+const navigations = () => (window.location.hash === STRIPE_HASH ? 1 : 0);
+const holdCheckout = () => {
+  window.history.replaceState(null, '', window.location.pathname);
+  let release: (v: unknown) => void = () => {};
+  checkoutAnswer = () => new Promise((r) => { release = r; });
+  return (v: unknown) => release(v);
+};
+const pressByHand = async () => {
+  await act(async () => {
+    fireEvent.click(boxButton());
+  });
+};
+
+describe('AM-490 D1 (F-1): nobody is taken to Stripe after leaving the page, signing out or switching the business', () => {
+  it('control: still there, the opening\'s answer arrives: Stripe opens as today (one navigation)', async () => {
+    const answer = holdCheckout();
+    await openPage();
+    expect(checkoutCalls()).toHaveLength(1);
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(1);
+  });
+
+  it('control: still there under React\'s double effect: one call, one navigation', async () => {
+    const answer = holdCheckout();
+    await openPage({ strict: true });
+    expect(checkoutCalls()).toHaveLength(1);
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(1);
+  });
+
+  it('control: still there, a press by hand: Stripe opens as today', async () => {
+    localStorage.setItem(MARK, '1');
+    const answer = holdCheckout();
+    await openPage();
+    await pressByHand();
+    expect(checkoutCalls()).toHaveLength(1);
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(1);
+  });
+
+  it('the page left while the opening is out: no navigation', async () => {
+    const answer = holdCheckout();
+    await openPage();
+    expect(checkoutCalls()).toHaveLength(1);
+    cleanup();
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(0);
+  });
+
+  it('the page left while a press by hand is out: no navigation', async () => {
+    localStorage.setItem(MARK, '1');
+    const answer = holdCheckout();
+    await openPage();
+    await pressByHand();
+    cleanup();
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(0);
+  });
+
+  it('the business switched while the opening is out: no navigation, no notice, the start released', async () => {
+    localStorage.setItem('t2.activeOrg.owner@example.test', 'org-1');
+    const answer = holdCheckout();
+    await openPage({ orgs: ['org-1', 'org-2'] });
+    expect(checkoutCalls()).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('to-org-2'));
+    });
+    await settle();
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(boxButton()).toBeEnabled();
+    expect(checkoutCalls()).toHaveLength(1);
+  });
+
+  it('the account changed on this page while the opening is out (signed out elsewhere): no navigation', async () => {
+    const answer = holdCheckout();
+    await openPage();
+    expect(checkoutCalls()).toHaveLength(1);
+    await act(async () => {
+      lastStore.dispatch(setUser({ user: { email: 'someone.else@example.test', first_name: 'Sam', has_tier2: false,
+        memberships: [{ org_id: 'org-1', org_name: 'Business org-1', role: 'owner' }] } }));
+    });
+    await settle();
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(0);
+  });
+
+  it('the business switched while a press by hand is out: no navigation', async () => {
+    localStorage.setItem('t2.activeOrg.owner@example.test', 'org-1');
+    localStorage.setItem(MARK, '1');
+    const answer = holdCheckout();
+    await openPage({ orgs: ['org-1', 'org-2'] });
+    await pressByHand();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('to-org-2'));
+    });
+    await settle();
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(0);
+  });
+});
+
+describe('AM-490 D2 (F-3): without a size in the address the box stands from the server\'s choice; the opening needs ?size=', () => {
+  it('server choice Growth, no size, empty storage: the box "You chose Growth" with its button and the link, 0 calls', async () => {
+    await openPage({ path: '/accounting/subscription' });
+    const b = box()!;
+    expect(b).not.toBeNull();
+    expect(within(b).getByRole('heading').textContent).toBe('You chose Growth');
+    expect(within(b).getByText(TERMS)).toBeInTheDocument();
+    expect(within(b).getByRole('button', { name: 'Start my free trial' })).toBeEnabled();
+    expect(within(b).getByRole('button', { name: LINK })).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: LINK })).toHaveLength(1);
+    expect(checkoutCalls()).toHaveLength(0);
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  it('Stripe\'s own arrow after the opening (/accounting/subscription): the box, live, still one call', async () => {
+    await openPage();
+    expect(checkoutCalls()).toHaveLength(1);
+    cleanup();
+    await openPage({ path: '/accounting/subscription' });
+    expect(within(box()!).getByRole('heading').textContent).toBe('You chose Growth');
+    expect(boxButton()).toBeEnabled();
+    expect(checkoutCalls()).toHaveLength(1);
+  });
+
+  it('a size in the address wins over the server\'s: ?size=pro shows Pro, nothing opens', async () => {
+    await openPage({ path: '/accounting/subscription?size=pro' });
+    expect(within(box()!).getByRole('heading').textContent).toBe('You chose Pro');
+    expect(checkoutCalls()).toHaveLength(0);
+  });
+
+  it('the server\'s choice without a size, no size in the address: the cards, no box', async () => {
+    await openPage({ path: '/accounting/subscription', serverSize: null });
+    expect(box()).toBeNull();
+    expect(checkoutCalls()).toHaveLength(0);
+  });
+
+  it('no server choice, no size: the cards, no box', async () => {
+    await openPage({ path: '/accounting/subscription', serverSize: 'absent' });
+    expect(box()).toBeNull();
+  });
+
+  it('the box from the server\'s choice, pressed by hand: one call with Growth\'s price, the terms line', async () => {
+    const answer = holdCheckout();
+    await openPage({ path: '/accounting/subscription' });
+    await pressByHand();
+    expect(checkoutCalls()).toEqual([[CHECKOUT_URL, { price_id: 'price_test_growth' }]]);
+    expect(within(box()!).getByRole('status').textContent).toBe(TERMS);
+    await act(async () => answer(HASH_REDIRECT()));
+    await settle();
+    expect(navigations()).toBe(1);
+  });
+});
+
+describe('AM-490 D3 (F-5): a press by hand keeps the terms line, never the opening words', () => {
+  it('a press by hand on a marked page: "Starting…", the terms line', async () => {
+    localStorage.setItem(MARK, '1');
+    holdCheckout();
+    await openPage();
+    await pressByHand();
+    expect(checkoutCalls()).toHaveLength(1);
+    expect(boxButton().textContent).toBe('Starting…');
+    expect(within(box()!).getByRole('status').textContent).toBe(TERMS);
+    expect(screen.queryByText(OPENING_WORDS)).toBeNull();
+  });
+
+  it('a press by hand after a failed opening: "Starting…", the terms line', async () => {
+    checkoutAnswer = () => Promise.resolve({ status: 500, data: {} });
+    await openPage();
+    expect(checkoutCalls()).toHaveLength(1);
+    expect(boxButton()).toBeEnabled();
+    holdCheckout();
+    await pressByHand();
+    expect(checkoutCalls()).toHaveLength(2);
+    expect(boxButton().textContent).toBe('Starting…');
+    expect(within(box()!).getByRole('status').textContent).toBe(TERMS);
+    expect(screen.queryByText(OPENING_WORDS)).toBeNull();
+  });
+});
+
+describe('AM-490 D4 (from F-2): the error notice is an alert', () => {
+  it('a failed start: the error notice has role="alert", with the message', async () => {
+    checkoutAnswer = () => Promise.resolve({ status: 500, data: {} });
+    await openPage();
+    const alert = screen.queryByRole('alert');
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent).toBe('Could not start checkout. Please try again.');
+    expect(alert!.className).toContain('text-red-700');
+  });
+
+  it('the information notice (503, billing not configured) is not an alert', async () => {
+    checkoutAnswer = () => Promise.resolve({ status: 503, data: {} });
+    await openPage();
+    expect(screen.getByText('Billing is not configured yet — please contact support.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
