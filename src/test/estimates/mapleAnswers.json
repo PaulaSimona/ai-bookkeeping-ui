@@ -1,0 +1,763 @@
+{
+ "create_201": {
+  "id": "72f00023-eabe-452e-98fc-3e8660ff4b2a",
+  "number": "EST-26-001",
+  "job_name": "Maple St",
+  "client_id": null,
+  "client_name": "",
+  "client_contact": "",
+  "site_address": "12 Maple St",
+  "estimator_id": "ec0853a8-04dc-4881-a7b9-e10c6f2c3fbc",
+  "estimator_name": "Erin Estimator",
+  "result": "pending",
+  "result_at": null,
+  "created_at": "2026-12-27T00:58:10.528016+00:00",
+  "current_version": null,
+  "price_valid_until": null,
+  "versions": []
+ },
+ "v1_201": {
+  "estimate_id": "72f00023-eabe-452e-98fc-3e8660ff4b2a",
+  "number": "EST-26-001",
+  "version_no": 1,
+  "status": "current",
+  "source": "screen",
+  "change_note": "",
+  "estimate_date": "2026-12-26",
+  "price_valid_until": "2027-01-25",
+  "planned_start": null,
+  "valid_days": 30,
+  "payment_days": 30,
+  "holdback_percent": "10.00",
+  "included_text": "Slab, paint and cleaning.",
+  "not_included_text": "Permits.",
+  "rates_on": "2026-12-26",
+  "ot_multiplier": "1.50",
+  "dt_multiplier": "2.00",
+  "ot_after_day_hours": "8.00",
+  "dt_after_day_hours": "12.00",
+  "ot_after_week_hours": "40.00",
+  "tax_label": "GST",
+  "tax_rate": "0.05000",
+  "pst_rate": "0.07000",
+  "cost_total": "63185.00",
+  "indirect_total": "4990.00",
+  "contract_amount": "80452.00",
+  "planned_profit": "12277.00",
+  "tax_amount": "4022.60",
+  "total_with_tax": "84474.60",
+  "calc_version": 1,
+  "created_at": "2026-12-27T00:58:10.546708+00:00",
+  "accepted_at": null,
+  "items": [
+   {
+    "position": 1,
+    "description": "Slab on grade",
+    "work_type_id": "dc7a0f68-d6ca-4035-88ee-13e43a1be72c",
+    "work_type_name": "Concrete",
+    "quantity": "400.000",
+    "unit": "m2",
+    "markup": "0.2000",
+    "crew_cost": "18560.00",
+    "equipment_cost": "4800.00",
+    "material_cost": "25680.00",
+    "subcontractor_cost": "0.00",
+    "item_cost": "49040.00",
+    "indirect_share": "3891.38",
+    "unit_price": "156.85",
+    "item_total": "62740.00",
+    "crew_hours": "80.00",
+    "resource_lines": [
+     {
+      "position": 1,
+      "kind": "crew",
+      "crew_id": "3a71476f-0e08-4353-b5a7-41c03d2d10d4",
+      "machine_id": null,
+      "name": "Crew 1",
+      "label": "Crew 1",
+      "hours_regular": "80.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "232.00",
+      "rate": "232.00",
+      "own_rate": false,
+      "people_count": 4,
+      "cost": "18560.00"
+     },
+     {
+      "position": 2,
+      "kind": "machine",
+      "crew_id": null,
+      "machine_id": "bbc67ffa-f711-4ca5-b3a9-09819beeae6a",
+      "name": "Excavator",
+      "label": "Excavator",
+      "hours_regular": "16.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "120.00",
+      "rate": "120.00",
+      "own_rate": false,
+      "people_count": null,
+      "cost": "1920.00"
+     },
+     {
+      "position": 3,
+      "kind": "machine",
+      "crew_id": null,
+      "machine_id": "4a40af4f-3ac7-4d4c-aa61-83f691225907",
+      "name": "Pump truck",
+      "label": "Pump truck",
+      "hours_regular": "16.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "180.00",
+      "rate": "180.00",
+      "own_rate": false,
+      "people_count": null,
+      "cost": "2880.00"
+     }
+    ],
+    "material_lines": [
+     {
+      "position": 1,
+      "kind": "material",
+      "name": "Concrete",
+      "quantity": "1.000",
+      "unit": "ls",
+      "price": "24000.0000",
+      "pst": true,
+      "pst_rate": "0.07000",
+      "cost": "25680.00"
+     }
+    ]
+   },
+   {
+    "position": 2,
+    "description": "Paint",
+    "work_type_id": null,
+    "work_type_name": "",
+    "quantity": "900.000",
+    "unit": "m2",
+    "markup": "0.2000",
+    "crew_cost": "6240.00",
+    "equipment_cost": "560.00",
+    "material_cost": "3745.00",
+    "subcontractor_cost": "0.00",
+    "item_cost": "10545.00",
+    "indirect_share": "836.76",
+    "unit_price": "14.99",
+    "item_total": "13491.00",
+    "crew_hours": "40.00",
+    "resource_lines": [
+     {
+      "position": 1,
+      "kind": "crew",
+      "crew_id": "7016f595-12b4-4ec3-bf0d-4ddfe49a74bb",
+      "machine_id": null,
+      "name": "Crew 3",
+      "label": "Crew 3",
+      "hours_regular": "40.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "156.00",
+      "rate": "156.00",
+      "own_rate": false,
+      "people_count": 3,
+      "cost": "6240.00"
+     },
+     {
+      "position": 2,
+      "kind": "machine",
+      "crew_id": null,
+      "machine_id": "ec1fd9f8-6ddb-408d-9836-c125ce029388",
+      "name": "Sprayer",
+      "label": "Sprayer",
+      "hours_regular": "16.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "35.00",
+      "rate": "35.00",
+      "own_rate": false,
+      "people_count": null,
+      "cost": "560.00"
+     }
+    ],
+    "material_lines": [
+     {
+      "position": 1,
+      "kind": "material",
+      "name": "Paint",
+      "quantity": "1.000",
+      "unit": "ls",
+      "price": "3500.0000",
+      "pst": true,
+      "pst_rate": "0.07000",
+      "cost": "3745.00"
+     }
+    ]
+   },
+   {
+    "position": 3,
+    "description": "Cleaning",
+    "work_type_id": null,
+    "work_type_name": "",
+    "quantity": "900.000",
+    "unit": "m2",
+    "markup": "0.1000",
+    "crew_cost": "0.00",
+    "equipment_cost": "0.00",
+    "material_cost": "0.00",
+    "subcontractor_cost": "3600.00",
+    "item_cost": "3600.00",
+    "indirect_share": "261.86",
+    "unit_price": "4.69",
+    "item_total": "4221.00",
+    "crew_hours": "0.00",
+    "resource_lines": [],
+    "material_lines": [
+     {
+      "position": 1,
+      "kind": "subcontractor",
+      "name": "Cleaning crew",
+      "quantity": "1.000",
+      "unit": "ls",
+      "price": "3600.0000",
+      "pst": false,
+      "pst_rate": "0.00000",
+      "cost": "3600.00"
+     }
+    ]
+   }
+  ],
+  "indirect_costs": [
+   {
+    "position": 1,
+    "name": "Site office",
+    "amount": "1460.00"
+   },
+   {
+    "position": 2,
+    "name": "Insurance",
+    "amount": "1500.00"
+   },
+   {
+    "position": 3,
+    "name": "Mobilization",
+    "amount": "2030.00"
+   }
+  ],
+  "notes": [],
+  "warnings": []
+ },
+ "v2_201": {
+  "estimate_id": "72f00023-eabe-452e-98fc-3e8660ff4b2a",
+  "number": "EST-26-001",
+  "version_no": 2,
+  "status": "current",
+  "source": "screen",
+  "change_note": "Slab at 15 %",
+  "estimate_date": "2026-12-26",
+  "price_valid_until": "2027-01-25",
+  "planned_start": null,
+  "valid_days": 30,
+  "payment_days": 30,
+  "holdback_percent": "10.00",
+  "included_text": "Slab, paint and cleaning.",
+  "not_included_text": "Permits.",
+  "rates_on": "2026-12-26",
+  "ot_multiplier": "1.50",
+  "dt_multiplier": "2.00",
+  "ot_after_day_hours": "8.00",
+  "dt_after_day_hours": "12.00",
+  "ot_after_week_hours": "40.00",
+  "tax_label": "GST",
+  "tax_rate": "0.05000",
+  "pst_rate": "0.07000",
+  "cost_total": "63185.00",
+  "indirect_total": "4990.00",
+  "contract_amount": "78000.00",
+  "planned_profit": "9825.00",
+  "tax_amount": "3900.00",
+  "total_with_tax": "81900.00",
+  "calc_version": 1,
+  "created_at": "2026-12-27T00:58:10.570264+00:00",
+  "accepted_at": null,
+  "items": [
+   {
+    "position": 1,
+    "description": "Slab on grade",
+    "work_type_id": "dc7a0f68-d6ca-4035-88ee-13e43a1be72c",
+    "work_type_name": "Concrete",
+    "quantity": "400.000",
+    "unit": "m2",
+    "markup": "0.1500",
+    "crew_cost": "18560.00",
+    "equipment_cost": "4800.00",
+    "material_cost": "25680.00",
+    "subcontractor_cost": "0.00",
+    "item_cost": "49040.00",
+    "indirect_share": "3854.49",
+    "unit_price": "150.63",
+    "item_total": "60252.00",
+    "crew_hours": "80.00",
+    "resource_lines": [
+     {
+      "position": 1,
+      "kind": "crew",
+      "crew_id": "3a71476f-0e08-4353-b5a7-41c03d2d10d4",
+      "machine_id": null,
+      "name": "Crew 1",
+      "label": "Crew 1",
+      "hours_regular": "80.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "232.00",
+      "rate": "232.00",
+      "own_rate": false,
+      "people_count": 4,
+      "cost": "18560.00"
+     },
+     {
+      "position": 2,
+      "kind": "machine",
+      "crew_id": null,
+      "machine_id": "bbc67ffa-f711-4ca5-b3a9-09819beeae6a",
+      "name": "Excavator",
+      "label": "Excavator",
+      "hours_regular": "16.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "120.00",
+      "rate": "120.00",
+      "own_rate": false,
+      "people_count": null,
+      "cost": "1920.00"
+     },
+     {
+      "position": 3,
+      "kind": "machine",
+      "crew_id": null,
+      "machine_id": "4a40af4f-3ac7-4d4c-aa61-83f691225907",
+      "name": "Pump truck",
+      "label": "Pump truck",
+      "hours_regular": "16.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "180.00",
+      "rate": "180.00",
+      "own_rate": false,
+      "people_count": null,
+      "cost": "2880.00"
+     }
+    ],
+    "material_lines": [
+     {
+      "position": 1,
+      "kind": "material",
+      "name": "Concrete",
+      "quantity": "1.000",
+      "unit": "ls",
+      "price": "24000.0000",
+      "pst": true,
+      "pst_rate": "0.07000",
+      "cost": "25680.00"
+     }
+    ]
+   },
+   {
+    "position": 2,
+    "description": "Paint",
+    "work_type_id": null,
+    "work_type_name": "",
+    "quantity": "900.000",
+    "unit": "m2",
+    "markup": "0.2000",
+    "crew_cost": "6240.00",
+    "equipment_cost": "560.00",
+    "material_cost": "3745.00",
+    "subcontractor_cost": "0.00",
+    "item_cost": "10545.00",
+    "indirect_share": "864.86",
+    "unit_price": "15.02",
+    "item_total": "13518.00",
+    "crew_hours": "40.00",
+    "resource_lines": [
+     {
+      "position": 1,
+      "kind": "crew",
+      "crew_id": "7016f595-12b4-4ec3-bf0d-4ddfe49a74bb",
+      "machine_id": null,
+      "name": "Crew 3",
+      "label": "Crew 3",
+      "hours_regular": "40.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "156.00",
+      "rate": "156.00",
+      "own_rate": false,
+      "people_count": 3,
+      "cost": "6240.00"
+     },
+     {
+      "position": 2,
+      "kind": "machine",
+      "crew_id": null,
+      "machine_id": "ec1fd9f8-6ddb-408d-9836-c125ce029388",
+      "name": "Sprayer",
+      "label": "Sprayer",
+      "hours_regular": "16.00",
+      "hours_overtime": "0.00",
+      "hours_double": "0.00",
+      "list_rate": "35.00",
+      "rate": "35.00",
+      "own_rate": false,
+      "people_count": null,
+      "cost": "560.00"
+     }
+    ],
+    "material_lines": [
+     {
+      "position": 1,
+      "kind": "material",
+      "name": "Paint",
+      "quantity": "1.000",
+      "unit": "ls",
+      "price": "3500.0000",
+      "pst": true,
+      "pst_rate": "0.07000",
+      "cost": "3745.00"
+     }
+    ]
+   },
+   {
+    "position": 3,
+    "description": "Cleaning",
+    "work_type_id": null,
+    "work_type_name": "",
+    "quantity": "900.000",
+    "unit": "m2",
+    "markup": "0.1000",
+    "crew_cost": "0.00",
+    "equipment_cost": "0.00",
+    "material_cost": "0.00",
+    "subcontractor_cost": "3600.00",
+    "item_cost": "3600.00",
+    "indirect_share": "270.65",
+    "unit_price": "4.70",
+    "item_total": "4230.00",
+    "crew_hours": "0.00",
+    "resource_lines": [],
+    "material_lines": [
+     {
+      "position": 1,
+      "kind": "subcontractor",
+      "name": "Cleaning crew",
+      "quantity": "1.000",
+      "unit": "ls",
+      "price": "3600.0000",
+      "pst": false,
+      "pst_rate": "0.00000",
+      "cost": "3600.00"
+     }
+    ]
+   }
+  ],
+  "indirect_costs": [
+   {
+    "position": 1,
+    "name": "Site office",
+    "amount": "1460.00"
+   },
+   {
+    "position": 2,
+    "name": "Insurance",
+    "amount": "1500.00"
+   },
+   {
+    "position": 3,
+    "name": "Mobilization",
+    "amount": "2030.00"
+   }
+  ],
+  "notes": [],
+  "warnings": []
+ },
+ "v2_client": {
+  "company": {
+   "name": "Maple Builders",
+   "street_address": "",
+   "city": "",
+   "province_state": "BC",
+   "postal_code": "",
+   "phone": ""
+  },
+  "number": "EST-26-001",
+  "version_no": 2,
+  "estimate_date": "2026-12-26",
+  "price_valid_until": "2027-01-25",
+  "planned_start": null,
+  "client": {
+   "name": "",
+   "contact": ""
+  },
+  "job_name": "Maple St",
+  "site_address": "12 Maple St",
+  "estimator": {
+   "name": "Erin Estimator",
+   "phone": "+16045550142",
+   "email": "erin@maple.example"
+  },
+  "items": [
+   {
+    "description": "Slab on grade",
+    "quantity": "400.000",
+    "unit": "m2",
+    "unit_price": "150.63",
+    "item_total": "60252.00"
+   },
+   {
+    "description": "Paint",
+    "quantity": "900.000",
+    "unit": "m2",
+    "unit_price": "15.02",
+    "item_total": "13518.00"
+   },
+   {
+    "description": "Cleaning",
+    "quantity": "900.000",
+    "unit": "m2",
+    "unit_price": "4.70",
+    "item_total": "4230.00"
+   }
+  ],
+  "contract_amount": "78000.00",
+  "tax_label": "GST",
+  "tax_amount": "3900.00",
+  "total_with_tax": "81900.00",
+  "terms": {
+   "valid_days": 30,
+   "payment_days": 30,
+   "holdback_percent": "10.00",
+   "included_text": "Slab, paint and cleaning.",
+   "not_included_text": "Permits."
+  }
+ },
+ "upload_done_201": {
+  "id": "83ff3740-3e66-4350-9c2a-34f7d943e4ed",
+  "state": "done",
+  "file_name": "Maple St.xlsx",
+  "estimate_id": "95677c64-3e1a-4c48-88b8-ac6217c04a6f",
+  "estimate_number": "EST-26-001",
+  "version_no": 1,
+  "contract_amount": "78000.00",
+  "questions": [],
+  "notes": [
+   {
+    "place": "Estimate C12",
+    "code": "estimator_unknown",
+    "detail": "This estimator is not in your list; the estimate has none."
+   }
+  ],
+  "warnings": [],
+  "rates_today": [],
+  "file_difference": {
+   "compared": true,
+   "differs": false
+  },
+  "created_at": "2026-12-27T22:01:43.492261+00:00"
+ },
+ "upload_waiting_202": {
+  "id": "ce8413de-8ee7-4253-8d4c-37c90e046963",
+  "state": "waiting",
+  "file_name": "Maple St.xlsx",
+  "estimate_id": "59c72e21-f18d-4db6-a634-9cd04fb16edf",
+  "estimate_number": "EST-26-001",
+  "version_no": null,
+  "contract_amount": null,
+  "questions": [
+   {
+    "id": "q1",
+    "kind": "line",
+    "text": "Your file says 'Pump truck'. Which of yours is it?",
+    "places": [
+     "Crew and equipment C9"
+    ],
+    "choices": [
+     {
+      "id": "88933999-1fce-412f-aa96-c93d70e2a239",
+      "label": "Crew 1",
+      "kind": "crew"
+     },
+     {
+      "id": "be744860-b1f9-4115-8889-c0112070a946",
+      "label": "Crew 2",
+      "kind": "crew"
+     },
+     {
+      "…": "5 more of the company's crews and machines"
+     },
+     {
+      "id": "file",
+      "label": "It is another machine: use the name and the rate in the file",
+      "kind": "other"
+     }
+    ],
+    "remember": true
+   }
+  ],
+  "notes": [],
+  "warnings": [],
+  "rates_today": [],
+  "file_difference": null,
+  "created_at": "2026-12-27T22:01:48.016776+00:00"
+ },
+ "answers_done_200": {
+  "id": "ce8413de-8ee7-4253-8d4c-37c90e046963",
+  "state": "done",
+  "file_name": "Maple St.xlsx",
+  "estimate_id": "59c72e21-f18d-4db6-a634-9cd04fb16edf",
+  "estimate_number": "EST-26-001",
+  "version_no": 2,
+  "contract_amount": "78487.00",
+  "questions": [],
+  "notes": [],
+  "warnings": [],
+  "rates_today": [],
+  "file_difference": {
+   "compared": false,
+   "detail": "This file was not calculated by Excel, so we could not compare."
+  },
+  "created_at": "2026-12-27T22:01:48.016776+00:00"
+ },
+ "revise_waiting_202": {
+  "id": "fdb495e3-68b6-4bf0-88eb-696b18922044",
+  "state": "waiting",
+  "file_name": "Maple St.xlsx",
+  "estimate_id": "59c72e21-f18d-4db6-a634-9cd04fb16edf",
+  "estimate_number": "EST-26-001",
+  "version_no": null,
+  "contract_amount": null,
+  "questions": [
+   {
+    "id": "version",
+    "kind": "version",
+    "text": "You started from V1. V2 was stored on 27 December by Test. Add yours as V3?",
+    "places": [],
+    "choices": [
+     {
+      "id": "add",
+      "label": "Add it as V3"
+     }
+    ]
+   }
+  ],
+  "notes": [],
+  "warnings": [],
+  "rates_today": [],
+  "file_difference": null,
+  "created_at": "2026-12-27T22:01:48.150423+00:00"
+ },
+ "already_uploaded_409": {
+  "code": "already_uploaded",
+  "detail": "This file is already V1."
+ },
+ "file_url_200": {
+  "url": "https://store.invalid/con3-test/construction/57aa3920-9610-44b1-8aae-ac0f397cd8e…",
+  "expires_in": 300,
+  "name": "Estimate EST-26-001 V1.xlsx"
+ },
+ "client_page_v1_200": {
+  "company": {
+   "name": "Golden Builders",
+   "street_address": "",
+   "city": "",
+   "province_state": "BC",
+   "postal_code": "",
+   "phone": ""
+  },
+  "number": "EST-26-001",
+  "version_no": 1,
+  "estimate_date": "2027-01-08",
+  "price_valid_until": "2027-02-07",
+  "planned_start": "2027-01-18",
+  "client": {
+   "name": "Harbourview Property Group",
+   "contact": "M. Chen"
+  },
+  "job_name": "Maple St warehouse floor",
+  "site_address": "1480 Maple St, Burnaby",
+  "estimator": {
+   "name": "",
+   "phone": "",
+   "email": ""
+  },
+  "items": [
+   {
+    "description": "Concrete slab",
+    "quantity": "400.000",
+    "unit": "m²",
+    "unit_price": "150.63",
+    "item_total": "60252.00"
+   },
+   {
+    "description": "Painting",
+    "quantity": "900.000",
+    "unit": "m²",
+    "unit_price": "15.02",
+    "item_total": "13518.00"
+   },
+   {
+    "description": "Final cleaning",
+    "quantity": "900.000",
+    "unit": "m²",
+    "unit_price": "4.70",
+    "item_total": "4230.00"
+   }
+  ],
+  "contract_amount": "78000.00",
+  "tax_label": "GST",
+  "tax_amount": "3900.00",
+  "total_with_tax": "81900.00",
+  "terms": {
+   "valid_days": 30,
+   "payment_days": 30,
+   "holdback_percent": "10.00",
+   "included_text": "Labour, equipment, materials and the final cleaning.",
+   "not_included_text": "Permits, work at night or on weekends, and hidden site conditions.",
+   "taxes": "Taxes: PST on materials is inside the prices. GST is shown on its own line.",
+   "extra_work": "Extra work: starts only after a written change order with its own price.",
+   "acceptance": "We accept the work, prices and terms on this page. Please sign, or give your purchase order, and return this page to us."
+  },
+  "cannot_print": []
+ },
+ "client_terms_confirm_200": {
+  "taxes": "Taxes: PST on materials is inside the prices. GST is shown on its own line.",
+  "extra_work": "Extra work: starts only after a written change order with its own price.",
+  "acceptance": "Sign here, please.",
+  "defaults": {
+   "taxes": "Taxes: PST on materials is inside the prices. GST is shown on its own line.",
+   "extra_work": "Extra work: starts only after a written change order with its own price.",
+   "acceptance": "We accept the work, prices and terms on this page. Please sign, or give your purchase order, and return this page to us."
+  },
+  "changed": {
+   "taxes": false,
+   "extra_work": false,
+   "acceptance": true
+  },
+  "confirmed": true,
+  "confirmed_at": "2026-12-27T22:01:43.511905+00:00",
+  "max_length": 300
+ },
+ "client_pdf_409": {
+  "code": "client_terms_not_confirmed",
+  "detail": "These words go on your estimates. Change them or confirm."
+ },
+ "client_pdf_200": {
+  "Content-Type": "application/pdf",
+  "Content-Disposition": "attachment; filename=\"EST-26-001 V1.pdf\"; filename*=UTF-8''EST-26-001%20V1.pdf",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "bytes": 30420
+ },
+ "_source": "con2_report.md lines 2813-3504 (CON-2 Maple St through the API) and con3_report.md \"Finish\" lines 2649-3053 (CON-3 answers), extracted verbatim by script; ids are of those runs."
+}

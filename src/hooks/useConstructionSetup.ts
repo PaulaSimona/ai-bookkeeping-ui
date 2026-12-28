@@ -16,9 +16,10 @@
 // status-checks: null is silence, undefined is a failure with words (R-7,
 // R-8, R-17; AM-482 B 3). No rate, phone or e-mail is ever put in an address:
 // they travel in request bodies only.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
 import { useOptionalOrgContext, useOrgContext } from '@/context/OrgContext';
+import { ConstructionStatusContext } from '@/hooks/constructionStatusContext';
 
 const BASE = '/api/accounting/construction';
 export const CONSTRUCTION_SETTINGS_URL = `${BASE}/settings/`;
@@ -156,7 +157,7 @@ export interface Rates {
 }
 
 // ── Settings: one read for the owner of the active business ──────────────────
-const settingsOf = (data: Record<string, unknown>): ConstructionSettings => ({
+export const settingsOf = (data: Record<string, unknown>): ConstructionSettings => ({
   available: data.available === true,
   enabled: data.enabled === true,
   ot_multiplier: String(data.ot_multiplier ?? OVERTIME_DEFAULTS.ot_multiplier),
@@ -170,7 +171,7 @@ const settingsOf = (data: Record<string, unknown>): ConstructionSettings => ({
 export const patchConstructionSettings = (payload: SettingsPayload) =>
   api.patch(CONSTRUCTION_SETTINGS_URL, payload);
 
-interface LoadedSettings {
+export interface LoadedSettings {
   orgId: string;
   settings: ConstructionSettings | null;
   error: string | null;
@@ -181,7 +182,7 @@ interface LoadedSettings {
 
 export const SETTINGS_FAILED = 'Could not load the construction settings.';
 
-const settingsAnswer = (orgId: string, res: { status?: number; data?: any } | undefined): LoadedSettings => {
+export const settingsAnswer = (orgId: string, res: { status?: number; data?: any } | undefined): LoadedSettings => {
   if (res?.status === 200 && res.data && typeof res.data === 'object') {
     return { orgId, settings: settingsOf(res.data), error: null, denied: false };
   }
@@ -196,7 +197,11 @@ const settingsAnswer = (orgId: string, res: { status?: number; data?: any } | un
 // OrgProvider in its own tests) holds the one read for its tab bar and the
 // Construction tab, so the business is read from the optional context.
 export type ConstructionSettingsState = ReturnType<typeof useConstructionSettings>;
+// CON-3U ("Shared read"): with ConstructionStatusProvider mounted (App.tsx),
+// the read and the save are the provider's, one per business, shared with the
+// Sidebar; without it (a page drawn alone) the page reads for itself.
 export const useConstructionSettings = (wanted: boolean) => {
+  const shared = useContext(ConstructionStatusContext);
   const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;
   const orgId = wanted && activeOrgId ? activeOrgId : null;
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
@@ -209,7 +214,12 @@ export const useConstructionSettings = (wanted: boolean) => {
   }, []);
 
   useEffect(() => {
-    if (!orgId) return;
+    if (shared && orgId) return shared.want(orgId);
+    return undefined;
+  }, [shared, orgId]);
+
+  useEffect(() => {
+    if (!orgId || shared) return;
     let cancelled = false;
     api
       .get(CONSTRUCTION_SETTINGS_URL)
@@ -223,7 +233,7 @@ export const useConstructionSettings = (wanted: boolean) => {
     return () => {
       cancelled = true;
     };
-  }, [orgId, revision]);
+  }, [orgId, revision, shared]);
 
   // Sends the change; the shared value changes only from the server's answer,
   // and only while the same business is active.
@@ -242,6 +252,7 @@ export const useConstructionSettings = (wanted: boolean) => {
     [orgId],
   );
 
+  if (shared) return shared.view(orgId);
   // "Try again": the failed answer stays until the new one arrives.
   const current = orgId && loaded?.orgId === orgId ? loaded : null;
   return {

@@ -47,6 +47,12 @@ import { UnassignedPage } from '@/views/accounting/projects/UnassignedPage';
 import { ProjectReportPage } from '@/views/accounting/projects/ProjectReportPage';
 import { ProjectSummaryPage } from '@/views/accounting/projects/ProjectSummaryPage';
 import { ConstructionSetupPage } from '@/views/accounting/construction/ConstructionSetupPage';
+import { ConstructionStatusProvider } from '@/hooks/useConstructionStatus';
+import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
+import { EstimatesListPage } from '@/views/accounting/estimates/EstimatesListPage';
+import { EstimatePage } from '@/views/accounting/estimates/EstimatePage';
+import { ClientPage } from '@/views/accounting/estimates/ClientPage';
+import { UploadQuestionsPage } from '@/views/accounting/estimates/UploadQuestionsPage';
 import { Reports as AccountingReports } from '@/views/accounting/Reports';
 import { AccountLedgerPage } from '@/views/accounting/reports/AccountLedgerPage';
 import { Taxes as AccountingTaxes } from '@/views/accounting/Taxes';
@@ -145,6 +151,10 @@ const App: FC = () => {
     {/* J1c-1: "Projects is on" for the Sidebar and the Projects screens. Reads
         projects/settings/ once for a has_tier2 user; no call for anyone else. */}
     <ProjectSettingsProvider>
+    {/* CON-3U (Paula's ruling "Shared read"): the one construction settings
+        read of the active business, for the Sidebar's "Estimates", the
+        estimate screens and Settings; no call until a screen asks. */}
+    <ConstructionStatusProvider>
     {/* S98 G15 B6b: the business's Bookkeeping Service status, read only when
         a screen asks (banner, plans page, upload zone, success page). */}
     <SubscriptionStatusProvider>
@@ -197,6 +207,11 @@ const App: FC = () => {
         <Route path="/accounting/projects/:projectId" element={<RequireTier2><ProjectReportPage /></RequireTier2>} />
         {/* CON-1 screens (AM-453): construction setup, the owner's, only when available and on. */}
         <Route path="/accounting/construction/setup" element={<RequireTier2><ConstructionSetupPage /></RequireTier2>} />
+        {/* CON-3U (AM-495 I): the estimates of a construction business, the owner's. */}
+        <Route path="/accounting/estimates" element={<RequireTier2><EstimatesGate><EstimatesListPage /></EstimatesGate></RequireTier2>} />
+        <Route path="/accounting/estimates/:estimateId" element={<RequireTier2><EstimatesGate><EstimatePage /></EstimatesGate></RequireTier2>} />
+        <Route path="/accounting/estimates/:estimateId/client/:versionNo" element={<RequireTier2><EstimatesGate><ClientPage /></EstimatesGate></RequireTier2>} />
+        <Route path="/accounting/estimates/uploads/:uploadId" element={<RequireTier2><EstimatesGate><UploadQuestionsPage /></EstimatesGate></RequireTier2>} />
         <Route path="/accounting/reports" element={<RequireTier2><AccountingReports /></RequireTier2>} />
         {/* S68 E3 (O-S68-30): report drill-down — one account's ledger over the
             same URL-backed period as the report row it was reached from. */}
@@ -287,6 +302,7 @@ const App: FC = () => {
       <Route path="*" element={<NotFound />} />
     </Routes>
     </SubscriptionStatusProvider>
+    </ConstructionStatusProvider>
     </ProjectSettingsProvider>
     </OrgProvider>
   );

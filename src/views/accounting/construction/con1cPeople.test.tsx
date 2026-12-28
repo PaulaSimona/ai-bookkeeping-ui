@@ -266,7 +266,7 @@ describe('one press saves everything in order: new crew, person, cost, place (AM
     w.answerNext('POST', (url) => url.endsWith('/persons/'), LOST);
     await press(user, add);
     const ask = await within(add).findByRole('group', { name: 'Dave Miller is on the list. Is this the person you just added?' });
-    const yes = await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew' });
+    const yes = await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew added just now' });
     expect(within(ask).getByText('No cost yet')).toBeInTheDocument();
     expect(within(ask).getByRole('button', { name: 'No, add another Dave Miller' })).toBeInTheDocument();
     expect(within(add).getByRole('button', { name: 'Add the person' })).toHaveAttribute('aria-disabled', 'true');

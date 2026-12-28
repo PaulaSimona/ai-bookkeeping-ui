@@ -8,6 +8,7 @@ import { revokeRefreshToken } from '@/utils/api';
 import { setUser, setInProgress } from '@/store/features/authSlice';
 import { useOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { useEstimatesMenu } from '@/hooks/useConstructionStatus';
 import { useStaffMe } from '@/hooks/useStaffMe';
 import { MENU_ID, MenuCloseButton, menuAsideClass, trapMenuTab } from './PhoneMenu';
 
@@ -310,6 +311,10 @@ export const Sidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => {
   // J1c-1 (D-J1C-1): whether Projects is on for the active org. Read from the
   // shared value; this component makes no call of its own.
   const { projectsOn } = useProjectSettings();
+  // CON-3U (AM-495 I): "Estimates" for the owner of a business with
+  // construction on; read from the shared construction settings read, which
+  // asks for it only for an owner whose Projects is on.
+  const estimatesOn = useEstimatesMenu();
   // Accountant persona: the active membership is an accountant, OR (multi-client
   // accountant with no selection yet) every membership is accountant — so the
   // switcher shows before an org is picked. A pure owner is never the accountant
@@ -381,6 +386,11 @@ export const Sidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => {
               <NavItem to="/accounting/suppliers" label="Suppliers" icon="M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0l-3-3m3 3l3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z" />
               {/* §INV (S41): Invoices after Suppliers (invoices ⇄ clients). */}
               <NavItem to="/accounting/invoices" label="Invoices" icon="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+              {/* CON-3U (AM-495 I): Estimates between Invoices and Projects,
+                  only for the owner while construction is on. */}
+              {estimatesOn && (
+                <NavItem to="/accounting/estimates" label="Estimates" icon="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5M9 11.25v1.5M12 9v3.75m3-6v6.75" />
+              )}
               {/* J1c-1 (D-J1C-1): Projects after Invoices, only while Projects is
                   on. Glyph path inlined (briefcase) so the addition stays inside
                   this same hasTier2 && guard. */}

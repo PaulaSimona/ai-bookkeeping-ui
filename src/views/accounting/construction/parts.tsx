@@ -14,8 +14,13 @@ import {
 import { formatMoney } from '@/views/accounting/projects/money';
 
 // At 375 px every button and field is at least 44 px high.
-export const buttonCls = `${primaryButtonCls} min-h-11`;
-export const button2Cls = `${secondaryButtonCls} min-h-11 px-4 text-sm`;
+// CON-3U (AM-498 G): a button that is off (aria-disabled: nothing changed,
+// something missing, a request out) LOOKS off: pale, no hover, the
+// not-allowed pointer. It stays focusable and keeps its name (R-14).
+export const offCls =
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:shadow-none';
+export const buttonCls = `${primaryButtonCls} min-h-11 ${offCls} aria-disabled:hover:bg-[var(--color-primary)]`;
+export const button2Cls = `${secondaryButtonCls} min-h-11 px-4 text-sm ${offCls} aria-disabled:hover:bg-white`;
 export const fieldCls = `${inputCls} min-h-11 w-full`;
 export const linkCls = 'font-medium text-[var(--color-primary)] underline underline-offset-2';
 export { labelCls };
