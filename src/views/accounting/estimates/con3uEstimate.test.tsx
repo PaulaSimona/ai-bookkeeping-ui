@@ -157,7 +157,8 @@ describe('Maple St: the estimate as the server holds it', () => {
     expect(amountOf(box, 'Total contract with GST')).toBe('$81,900.00');
     expect(screen.getByText('The client sees only quantities, unit prices and totals. Hours, costs, markup and indirect costs stay with you.')).toBeInTheDocument();
     expect(screen.getByText('To change a number, download the file, change it in Excel and upload it.')).toBeInTheDocument();
-    expect(screen.queryByText(/Client accepted/)).toBeNull();
+    // CON-4U (restated, report §2a R5, Paula's ruling): V2 in force, nothing accepted: the button stands there.
+    expect(screen.getByRole('button', { name: 'Client accepted, open the job' })).toBeInTheDocument();
   });
 
   it('every number is the server\'s: a version whose total is not the sum of its items shows the server\'s total', async () => {

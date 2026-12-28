@@ -15,6 +15,16 @@
 // again (one GET), so a version stored meanwhile in another tab is shown in
 // force; at most once in 30 seconds, never while a call of the page is out
 // (a read, a download, an upload) or a box is open.
+//
+// CON-4U commit 1 (AM-481, AM-519): for the version in force, while nothing
+// is accepted, "Client accepted, open the job" opens the acceptance on this
+// page (?accept=1: Back closes it, a reload keeps it open and empty). After
+// the acceptance the page says "Accepted. Job 27-001" with a link to its
+// project, and the buttons the server now refuses (Download to revise,
+// Upload a new version, Change the details) are gone: "Extra work goes into
+// a change order." The job is found through jobs/ (report §1, gap G-1): one
+// list read (more pages only while not found) and one read per job of the
+// same name, newest first.
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import api from '@/utils/api';
@@ -38,7 +48,9 @@ import {
   type VersionItem,
   type VersionRow,
 } from '@/hooks/useEstimates';
+import { findEstimateJob, projectPath, type Found, type VersionTerms } from '@/hooks/useJobs';
 import { SuccessMessage } from '@/views/accounting/projects/shared';
+import { AcceptForm } from '@/views/accounting/jobs/AcceptForm';
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { DetailsBox } from './EstimateBox';
 import { DoneReport, UploadControl } from './UploadParts';
@@ -71,6 +83,8 @@ export const EstimatePage: FC = () => {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string[] | null>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  const accepting = params.get('accept') === '1';
   // F-5: the calls of this page that are out, the box, the last estimate read.
   const out = useRef(0);
   const busy = useCallback((on: boolean) => {
@@ -83,8 +97,8 @@ export const EstimatePage: FC = () => {
     },
     [busy],
   );
-  const editingRef = useRef(editing);
-  editingRef.current = editing;
+  const editingRef = useRef(editing || accepting);
+  editingRef.current = editing || accepting;
   const lastRead = useRef(0);
   // A done upload of this estimate, handed over in memory by the page that
   // sent the file (this one or the list, or the questions page).
@@ -148,6 +162,25 @@ export const EstimatePage: FC = () => {
   }, [linkedId]);
 
   const inForce = estimate ? inForceOf(estimate.versions) : null;
+  const accepted = !!estimate && estimate.versions.some((v) => v.status === 'accepted');
+  const canAccept = !!inForce && inForce.status === 'current' && !accepted;
+
+  // An accepted estimate: its job (number and project), found through jobs/.
+  const [job, setJob] = useState<{ orgId: string; estimateId: string; round: number; found: Found } | null>(null);
+  const [jobRound, setJobRound] = useState(0);
+  const jobName = estimate?.job_name ?? '';
+  useEffect(() => {
+    if (!accepted || !activeOrgId) return;
+    let cancelled = false;
+    const orgId = activeOrgId;
+    void tracked(findEstimateJob(estimateId, jobName, () => !cancelled && orgRef.current === orgId)).then((found) => {
+      if (!cancelled && found !== null) setJob({ orgId, estimateId, round: jobRound, found });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [accepted, activeOrgId, estimateId, jobName, jobRound, tracked]);
+  const jobNow = job && job.orgId === activeOrgId && job.estimateId === estimateId ? job.found : null;
   const asked = Number(params.get('v'));
   const shownNo = estimate
     ? estimate.versions.some((v) => v.version_no === asked)
@@ -172,6 +205,24 @@ export const EstimatePage: FC = () => {
   useEffect(() => {
     if (shownNo !== null && !versions[shownNo]) loadVersion(shownNo);
   }, [shownNo, versions, loadVersion]);
+  // The acceptance needs the version in force (its amount, start and terms).
+  const inForceNo = accepting && canAccept && inForce ? inForce.version_no : null;
+  useEffect(() => {
+    if (inForceNo !== null && !versions[inForceNo]) loadVersion(inForceNo);
+  }, [inForceNo, versions, loadVersion]);
+
+  const openAccept = () => {
+    const next = new URLSearchParams(params);
+    next.set('accept', '1');
+    setNotice(null);
+    setParams(next);
+  };
+  const closeAccept = () => {
+    const next = new URLSearchParams(params);
+    next.delete('accept');
+    setParams(next, { replace: true });
+    window.setTimeout(() => acceptRef.current?.focus(), 0);
+  };
 
   const show = (no: number) => {
     const next = new URLSearchParams(params);
@@ -218,18 +269,20 @@ export const EstimatePage: FC = () => {
           <h1 className="text-2xl font-semibold text-gray-900">{estimate.job_name}</h1>
           <p className="mt-1 text-sm text-gray-700">{estimate.number}</p>
         </div>
-        <button
-          ref={changeRef}
-          type="button"
-          className={button2Cls}
-          aria-expanded={editing}
-          onClick={() => {
-            setNotice(null);
-            setEditing(true);
-          }}
-        >
-          {T.T_CHANGE}
-        </button>
+        {!accepted && (
+          <button
+            ref={changeRef}
+            type="button"
+            className={button2Cls}
+            aria-expanded={editing}
+            onClick={() => {
+              setNotice(null);
+              setEditing(true);
+            }}
+          >
+            {T.T_CHANGE}
+          </button>
+        )}
       </div>
       <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         {[
@@ -246,10 +299,11 @@ export const EstimatePage: FC = () => {
             </div>
           ))}
       </dl>
+      {accepted && <AcceptedLine found={jobNow} onRetry={() => setJobRound((r) => r + 1)} />}
       {expired && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">{T.priceWasValid(shortDay(estimate.price_valid_until))}</p>
       )}
-      {editing && (
+      {editing && !accepted && (
         <div className="mt-4">
           <DetailsBox
             estimate={estimate}
@@ -268,6 +322,24 @@ export const EstimatePage: FC = () => {
         </div>
       )}
       {notice && <SuccessMessage className="mt-4">{notice.join(' ')}</SuccessMessage>}
+      {accepting && canAccept && inForce && (
+        versions[inForce.version_no]?.orgId === activeOrgId && versions[inForce.version_no]?.value ? (
+          <AcceptForm
+            key={inForce.version_no}
+            estimate={estimate}
+            version={versions[inForce.version_no].value as VersionTerms}
+            clientLabel={client}
+            today={settings?.today ?? null}
+            onCancel={closeAccept}
+            onReread={() => {
+              closeAccept();
+              reread();
+            }}
+          />
+        ) : (
+          <p className="mt-4 text-sm text-gray-500">Loading…</p>
+        )
+      )}
 
       {estimate.versions.length === 0 ? (
         <NoVersion estimateId={estimate.id} onSaved={reread} onBusy={busy} />
@@ -283,23 +355,34 @@ export const EstimatePage: FC = () => {
               estimateId={estimate.id}
               versionNo={shownNo}
               onBusy={busy}
+              revise={!accepted}
+              quiet={canAccept && !!inForce && shownNo === inForce.version_no && !accepting}
               extra={
-                <Link to={clientPath(estimate.id, shownNo)} className={`inline-flex items-center ${button2Cls}`}>
-                  {T.T_CLIENT_PDF}
-                </Link>
+                <>
+                  {canAccept && inForce && shownNo === inForce.version_no && !accepting && (
+                    <button ref={acceptRef} type="button" className={buttonCls} onClick={openAccept}>
+                      {T.T_CLIENT_ACCEPTED}
+                    </button>
+                  )}
+                  <Link to={clientPath(estimate.id, shownNo)} className={`inline-flex items-center ${button2Cls}`}>
+                    {T.T_CLIENT_PDF}
+                  </Link>
+                </>
               }
             />
           )}
-          <div className="mt-3">
-            <UploadControl
-              estimateId={estimate.id}
-              label={T.T_UPLOAD_NEW}
-              knownVersions={estimate.versions.length}
-              onSaved={reread}
-              onBusy={busy}
-              current={inForce ? { no: inForce.version_no, onShow: () => show(inForce.version_no) } : null}
-            />
-          </div>
+          {!accepted && (
+            <div className="mt-3">
+              <UploadControl
+                estimateId={estimate.id}
+                label={T.T_UPLOAD_NEW}
+                knownVersions={estimate.versions.length}
+                onSaved={reread}
+                onBusy={busy}
+                current={inForce ? { no: inForce.version_no, onShow: () => show(inForce.version_no) } : null}
+              />
+            </div>
+          )}
           {shown?.orgId === activeOrgId && shown?.error && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Banner text={shown.error} className="" />
@@ -362,7 +445,14 @@ const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no:
 // "Download to revise": a version that does not fit the Excel file is refused
 // (409 version_too_long): the server's sentence under the button, no file and
 // no "try again" (the button stays off for that version).
-const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; onBusy: (on: boolean) => void }> = ({ estimateId, versionNo, extra, onBusy }) => {
+const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; onBusy: (on: boolean) => void; revise?: boolean; quiet?: boolean }> = ({
+  estimateId,
+  versionNo,
+  extra,
+  onBusy,
+  revise: canRevise = true,
+  quiet = false,
+}) => {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ no: number; words: string; final: boolean } | null>(null);
   const inFlight = useRef(false);
@@ -388,15 +478,17 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; on
   return (
     <div className="mt-4">
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={buttonCls}
-          aria-disabled={busy || !!here?.final}
-          aria-describedby={here ? errorId : undefined}
-          onClick={() => void revise()}
-        >
-          {busy ? T.T_DOWNLOADING : T.T_DOWNLOAD_REVISE}
-        </button>
+        {canRevise && (
+          <button
+            type="button"
+            className={quiet ? button2Cls : buttonCls}
+            aria-disabled={busy || !!here?.final}
+            aria-describedby={here ? errorId : undefined}
+            onClick={() => void revise()}
+          >
+            {busy ? T.T_DOWNLOADING : T.T_DOWNLOAD_REVISE}
+          </button>
+        )}
         {extra}
       </div>
       {here && (
@@ -407,6 +499,30 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; on
     </div>
   );
 };
+
+// After the acceptance: "Accepted. Job 27-001" (a link to its project) and
+// the one line on extra work. A job that could not be found says so.
+const AcceptedLine: FC<{ found: Found; onRetry: () => void }> = ({ found, onRetry }) => (
+  <div className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-900">
+    <p className="font-medium">
+      {T.T_ACCEPTED}{' '}
+      {found && 'job' in found && (
+        <Link to={projectPath(found.job.project_id)} className="underline underline-offset-2">
+          {T.jobWord(found.job.job_number)}
+        </Link>
+      )}
+    </p>
+    <p className="mt-1">{T.T_CHANGE_ORDER}</p>
+    {found && 'failed' in found && (
+      <p className="mt-1 flex flex-wrap items-center gap-2 text-red-700">
+        {T.T_JOB_FIND_FAILED}
+        <button type="button" className={button2Cls} onClick={onRetry}>
+          {T.T_TRY_AGAIN}
+        </button>
+      </p>
+    )}
+  </div>
+);
 
 const NoVersion: FC<{ estimateId: string; onSaved: () => void; onBusy: (on: boolean) => void }> = ({ estimateId, onSaved, onBusy }) => {
   const [busy, setBusy] = useState(false);

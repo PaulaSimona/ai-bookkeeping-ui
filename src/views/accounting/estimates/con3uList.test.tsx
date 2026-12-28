@@ -178,48 +178,60 @@ describe('the result, changed in its row', () => {
     await waitFor(() => expect(summaries()).toBe(before + 1));
   });
 
-  it('Won without a version: the server\'s words in that row ("An estimate can be won only with a current version."); it stays Pending', async () => {
+  // CON-4U (restated, report §2 R1): CON-4 refuses every "won" from the list
+  // (estimate_service.set_result, origin/con/con4-jobs 860ebf8); the CON-3
+  // stand-in does not know it, so the test gives CON-4's answer.
+  it('Won: the server\'s won_by_acceptance words in that row and the way to the acceptance; it stays Pending', async () => {
     const user = userEvent.setup();
     seed(1);
     renderEstimates();
     await waitFor(() => expect(tableRows()).toHaveLength(1));
+    w.answerNext('POST', (u) => u.endsWith('/result/'), {
+      status: 409,
+      data: { code: 'won_by_acceptance', detail: 'An estimate is won when the client accepts it. Use Accept.' },
+    });
     await user.selectOptions(within(tableRows()[0]).getByRole('combobox'), 'Won');
-    expect(await within(tableRows()[0]).findByText('An estimate can be won only with a current version.')).toBeInTheDocument();
+    expect(await within(tableRows()[0]).findByText('An estimate is won when the client accepts it. Use Accept.')).toBeInTheDocument();
     expect(within(tableRows()[0]).getByRole('combobox')).toHaveDisplayValue('Pending');
+    const way = within(tableRows()[0]).getByRole('link', { name: 'Client accepted, open the job' });
+    expect(way.getAttribute('href')).toMatch(/^\/accounting\/estimates\/[^/?]+\?accept=1$/);
   });
 
-  it('a lost answer, the server did it: the estimate is read and the row says Won, nothing is sent again', async () => {
+  // CON-4U (restated, report §2 R2): Lost, since CON-4 refuses Won from the list.
+  it('a lost answer, the server did it: the estimate is read and the row says Lost, nothing is sent again', async () => {
     const user = userEvent.setup();
     seedMaple(w.es, 'org-1');
     renderEstimates();
     await waitFor(() => expect(tableRows()).toHaveLength(1));
     w.answerNext('POST', (u) => u.endsWith('/result/'), LOST);
-    await user.selectOptions(within(rowOf('EST-26-001')).getByRole('combobox'), 'Won');
-    await waitFor(() => expect(within(rowOf('EST-26-001')).getByRole('combobox')).toHaveDisplayValue('Won'));
+    await user.selectOptions(within(rowOf('EST-26-001')).getByRole('combobox'), 'Lost');
+    await waitFor(() => expect(within(rowOf('EST-26-001')).getByRole('combobox')).toHaveDisplayValue('Lost'));
     expect(writes()).toHaveLength(1);
     expect(w.sent().some((s) => /^GET \/estimates\/[^/]+\/$/.test(s))).toBe(true);
     expect(rowOf('EST-26-001').textContent).not.toContain('not changed');
   });
 
+  // CON-4U (restated, report §2 R3): Lost, since CON-4 refuses Won from the list.
   it('a lost answer, the server did not: "The result was not changed." and the row shows what the server holds', async () => {
     const user = userEvent.setup();
     seedMaple(w.es, 'org-1');
     renderEstimates();
     await waitFor(() => expect(tableRows()).toHaveLength(1));
     w.answerNext('POST', (u) => u.endsWith('/result/'), DROPPED);
-    await user.selectOptions(within(rowOf('EST-26-001')).getByRole('combobox'), 'Won');
+    await user.selectOptions(within(rowOf('EST-26-001')).getByRole('combobox'), 'Lost');
     expect(await within(rowOf('EST-26-001')).findByText('The result was not changed.')).toBeInTheDocument();
     expect(within(rowOf('EST-26-001')).getByRole('combobox')).toHaveDisplayValue('Pending');
   });
 
+  // CON-4U (restated, report §2 R4): lost then did_not_bid, since CON-4 refuses Won from the list.
   it('two changes in one tick make one POST', async () => {
     seedMaple(w.es, 'org-1');
     renderEstimates();
     await waitFor(() => expect(tableRows()).toHaveLength(1));
     const select = within(rowOf('EST-26-001')).getByRole('combobox');
     act(() => {
-      fireEvent.change(select, { target: { value: 'won' } });
       fireEvent.change(select, { target: { value: 'lost' } });
+      fireEvent.change(select, { target: { value: 'did_not_bid' } });
     });
     await settle();
     expect(writes()).toHaveLength(1);

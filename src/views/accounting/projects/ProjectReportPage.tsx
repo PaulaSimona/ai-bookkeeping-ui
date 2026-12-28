@@ -16,7 +16,12 @@
 // was opened for: after a switch it shows and sends nothing of that project.
 // Prints with the reports' print styles (.reports-print, .no-print).
 // Client lane only.
-import { useId, useRef, useState, type FC, type ReactNode } from 'react';
+//
+// CON-4U commit 1 (AM-481, AM-519): right after the client's acceptance the
+// page says "Job 27-001 is open.", the server's note about an expired price
+// and the e-mail's answer (the acceptance's answer, handed over in memory for
+// this business and this project, taken once).
+import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { StatusBadge } from '@/components/t2/StatusBadge';
@@ -25,6 +30,8 @@ import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { type ProjectRow, type ProjectStatus } from '@/hooks/useProjects';
 import { useProjectReport, type ProjectReport, type ReassignedRow } from '@/hooks/useProjectReports';
 import { formatIsoDate } from '@/utils/dates';
+import { takeJobHanded, type Handed } from '@/hooks/useJobs';
+import { JobOpened } from '@/views/accounting/jobs/JobOpened';
 import { lineCategoryLabel } from './AssignControls';
 import { formatMoney } from './money';
 import { ProjectForm, statusLabel, STATUS_VARIANT } from './ProjectsPage';
@@ -460,6 +467,19 @@ export const ProjectReportPage: FC = () => {
   const opened = useRef(activeOrgId);
   if (opened.current === null) opened.current = activeOrgId;
   const openedFor = opened.current;
+  // The acceptance just made for this project (taken once; a second run of
+  // the effect finds nothing and keeps what was taken).
+  const [handed, setHanded] = useState<Handed | null>(null);
+  useEffect(() => {
+    // A change of business takes it away for good.
+    if (activeOrgId !== openedFor) {
+      setHanded(null);
+      return;
+    }
+    const taken = takeJobHanded(activeOrgId, projectId);
+    if (taken) setHanded(taken);
+  }, [activeOrgId, openedFor, projectId]);
+  const handedNow = handed && handed.job.project_id === projectId && activeOrgId === openedFor ? handed : null;
 
   let body;
   if (projectsOn) {
@@ -482,6 +502,7 @@ export const ProjectReportPage: FC = () => {
   return (
     <PageFrame>
       <BackToProjects />
+      {handedNow && projectsOn && <JobOpened handed={handedNow} />}
       {body}
     </PageFrame>
   );

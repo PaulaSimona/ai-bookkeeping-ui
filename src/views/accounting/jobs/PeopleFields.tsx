@@ -1,0 +1,182 @@
+// CON-4U — the job's people and dates, the same fields in the acceptance and
+// in the job's "Change": Start, Finish, Crew (active crews, each with the
+// hour's cost as the setup shows it), the foreman from that crew,
+// Superintendent and Project manager (people with that office role; nobody:
+// a link to Settings → Construction → People), and "The project manager may
+// see prices" only when one is chosen.
+//
+// In the acceptance a chosen crew brings its foreman; in the job's "Change"
+// a new crew empties the foreman until he is chosen again (`crewBrings`).
+// Names stand on the screen only: a control is named by its visible label.
+import { Link } from 'react-router-dom';
+import { type FC } from 'react';
+import {
+  AREAS_URL,
+  CREWS_URL,
+  PERSONS_URL,
+  useConstructionList,
+  type Area,
+  type Crew,
+  type Person,
+} from '@/hooks/useConstructionSetup';
+import type { JobPerson } from '@/hooks/useJobs';
+import { Field, fieldCls, linkCls } from '@/views/accounting/construction/parts';
+import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
+import * as T from './texts';
+
+export interface PeopleValues {
+  start: string;
+  finish: string;
+  crewId: string;
+  foremanId: string;
+  superId: string;
+  pmId: string;
+  pmPrices: boolean;
+}
+
+export const useJobLists = (enabled: boolean) => {
+  const crews = useConstructionList<Crew>(CREWS_URL, enabled);
+  const persons = useConstructionList<Person>(PERSONS_URL, enabled);
+  const areas = useConstructionList<Area>(AREAS_URL, enabled);
+  return {
+    crews: crews.items.filter((c) => c.active),
+    persons: persons.items,
+    areas: areas.items.filter((a) => a.active),
+    isLoading: crews.isLoading || persons.isLoading || areas.isLoading,
+    error: crews.error ?? persons.error ?? areas.error,
+    refetch: () => {
+      crews.refetch();
+      persons.refetch();
+      areas.refetch();
+    },
+  };
+};
+export type JobLists = ReturnType<typeof useJobLists>;
+
+// The crew's own foreman (a member whose role is Foreman), else nobody.
+export const foremanOf = (crew: Crew | undefined): string => crew?.members.find((m) => m.role === 'foreman')?.person_id ?? '';
+
+const byRole = (persons: Person[], role: 'superintendent' | 'project_manager') =>
+  persons.filter((p) => p.active && p.office_roles.includes(role));
+
+export const PeopleFields: FC<{
+  v: PeopleValues;
+  onChange: (next: Partial<PeopleValues>) => void;
+  lists: JobLists;
+  fields: Record<string, string>;
+  busy: boolean;
+  crewBrings: 'foreman' | 'nobody';
+  startRequired: boolean;
+  // The job's own choices, kept on offer when a list no longer has them.
+  keep?: { crew: { id: string; name: string } | null; foreman: JobPerson | null; superintendent: JobPerson | null; projectManager: JobPerson | null };
+}> = ({ v, onChange, lists, fields, busy, crewBrings, startRequired, keep }) => {
+  const crew = lists.crews.find((c) => c.id === v.crewId);
+  const members = crew?.members ?? [];
+  const supers = byRole(lists.persons, 'superintendent');
+  const pms = byRole(lists.persons, 'project_manager');
+  const keepCrew = keep?.crew && keep.crew.id === v.crewId && !crew ? keep.crew : null;
+  const keepForeman = keep?.foreman && keep.foreman.id === v.foremanId && !members.some((m) => m.person_id === v.foremanId) ? keep.foreman : null;
+  const keepSuper = keep?.superintendent && keep.superintendent.id === v.superId && !supers.some((p) => p.id === v.superId) ? keep.superintendent : null;
+  const keepPm = keep?.projectManager && keep.projectManager.id === v.pmId && !pms.some((p) => p.id === v.pmId) ? keep.projectManager : null;
+  const nobody = (
+    <>
+      {T.T_NOBODY_ROLE}{' '}
+      <Link to={CONSTRUCTION_TAB_PATH} className={linkCls}>
+        {T.T_PEOPLE_LINK}
+      </Link>
+    </>
+  );
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label={T.T_START} error={fields.start_date}>
+        {(p) => <input {...p} type="date" required={startRequired} className={fieldCls} value={v.start} aria-disabled={busy} onChange={(e) => onChange({ start: e.target.value })} />}
+      </Field>
+      <Field label={T.T_FINISH} error={fields.finish_date} hint={T.T_OPTIONAL}>
+        {(p) => <input {...p} type="date" className={fieldCls} value={v.finish} min={v.start || undefined} aria-disabled={busy} onChange={(e) => onChange({ finish: e.target.value })} />}
+      </Field>
+      <Field label={T.T_CREW} error={fields.crew_id}>
+        {(p) => (
+          <select
+            {...p}
+            className={fieldCls}
+            value={v.crewId}
+            aria-disabled={busy}
+            onChange={(e) => {
+              const next = e.target.value;
+              const chosen = lists.crews.find((c) => c.id === next);
+              onChange({ crewId: next, foremanId: crewBrings === 'foreman' ? foremanOf(chosen) : '' });
+            }}
+          >
+            <option value="">{T.T_NO_CREW}</option>
+            {keepCrew && <option value={keepCrew.id}>{keepCrew.name}</option>}
+            {lists.crews.map((c) => (
+              <option key={c.id} value={c.id}>
+                {T.crewOption(c.display_name || c.name, c.rate)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={T.T_FOREMAN} error={fields.foreman_id}>
+        {(p) => (
+          <select {...p} className={fieldCls} value={v.foremanId} aria-disabled={busy || (!crew && !keepForeman)} onChange={(e) => onChange({ foremanId: e.target.value })}>
+            <option value="">{T.T_NO_FOREMAN}</option>
+            {keepForeman && <option value={keepForeman.id}>{keepForeman.full_name}</option>}
+            {members.map((m) => (
+              <option key={m.person_id} value={m.person_id}>
+                {m.full_name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={T.T_SUPERINTENDENT} error={fields.superintendent_id} hint={supers.length === 0 && !keepSuper && !lists.isLoading ? nobody : undefined}>
+        {(p) => (
+          <select {...p} className={fieldCls} value={v.superId} aria-disabled={busy} onChange={(e) => onChange({ superId: e.target.value })}>
+            <option value="">{T.T_NOBODY}</option>
+            {keepSuper && <option value={keepSuper.id}>{keepSuper.full_name}</option>}
+            {supers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.full_name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label={T.T_PROJECT_MANAGER} error={fields.project_manager_id} hint={pms.length === 0 && !keepPm && !lists.isLoading ? nobody : undefined}>
+        {(p) => (
+          <select
+            {...p}
+            className={fieldCls}
+            value={v.pmId}
+            aria-disabled={busy}
+            onChange={(e) => onChange({ pmId: e.target.value, ...(e.target.value ? {} : { pmPrices: false }) })}
+          >
+            <option value="">{T.T_NOBODY}</option>
+            {keepPm && <option value={keepPm.id}>{keepPm.full_name}</option>}
+            {pms.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.full_name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {v.pmId && (
+        <label className="flex min-h-11 items-center gap-2 text-sm text-gray-800 sm:col-span-2">
+          <input type="checkbox" className="h-5 w-5" checked={v.pmPrices} aria-disabled={busy} onChange={(e) => !busy && onChange({ pmPrices: e.target.checked })} />
+          {T.T_PM_PRICES}
+        </label>
+      )}
+    </div>
+  );
+};
+
+// Who would get the job's e-mail: the foreman, else nobody (and why).
+export const emailWords = (foremanId: string, persons: Person[], members: { person_id: string; full_name: string }[]): { sends: boolean; words: string[] } => {
+  if (!foremanId) return { sends: false, words: [T.T_NO_EMAIL, T.T_NO_EMAIL_NO_FOREMAN] };
+  const person = persons.find((p) => p.id === foremanId);
+  const name = person?.full_name ?? members.find((m) => m.person_id === foremanId)?.full_name ?? '';
+  if (person && !person.email) return { sends: false, words: [T.T_NO_EMAIL, T.noEmailAddress(name)] };
+  return { sends: true, words: [T.emailGoesTo(name)] };
+};
