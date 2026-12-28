@@ -37,7 +37,8 @@ import { DeleteAccountSection } from './DeleteAccountSection';
 import { BookkeepingSubscriptionCard } from './BookkeepingSubscriptionCard';
 import { useOptionalOrgContext } from '@/context/OrgContext';
 import { useConstructionSettings } from '@/hooks/useConstructionSetup';
-import { ConstructionSettingsTab } from './ConstructionSettingsCard';
+import { ConstructionLockedTab, ConstructionSettingsTab } from './ConstructionSettingsCard';
+import { CONSTRUCTION_FOR_SALE } from '@/pages/accounting/ConstructionCard';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -583,7 +584,9 @@ const BASE_TABS = {
   team:         { id: 'team',         label: 'Team & access' },
 };
 
-export const Settings: FC = () => {
+// CON-14c (AM-507 C 1): constructionForSale is the sale's state
+// (CONSTRUCTION_FOR_SALE unless a test gives it).
+export const Settings: FC<{ constructionForSale?: boolean }> = ({ constructionForSale = CONSTRUCTION_FOR_SALE }) => {
   const { toast, showSuccess, showError } = useToast();
 
   // Entitlement — identical expression to App.tsx RequireTier2 (do not invent a
@@ -598,7 +601,11 @@ export const Settings: FC = () => {
   const org = useOptionalOrgContext();
   const isConstructionOwner = hasTier2 === true && org?.activeRole === 'owner' && !!org?.activeOrgId;
   const construction = useConstructionSettings(isConstructionOwner);
-  const showConstruction = isConstructionOwner && construction.settings?.available === true;
+  // CON-14c: while construction is for sale, the owner whose answer says
+  // available: false gets the tab too, locked (the card, no setup).
+  const constructionLocked =
+    constructionForSale && isConstructionOwner && construction.settings != null && construction.settings.available === false;
+  const showConstruction = isConstructionOwner && (construction.settings?.available === true || constructionLocked);
 
   // Team & access is LAST in the tab bar (ruled order).
   const tabs = hasTier2
@@ -690,7 +697,7 @@ export const Settings: FC = () => {
           {shown === 'projects'     && hasTier2 && <ProjectsSettingsTab />}
           {shown === 'construction' && (construction.isLoading
             ? <div role="status" className="flex h-48 items-center justify-center"><Spinner /><span className="sr-only">Loading…</span></div>
-            : <ConstructionSettingsTab construction={construction} />)}
+            : constructionLocked ? <ConstructionLockedTab /> : <ConstructionSettingsTab construction={construction} />)}
           {shown === 'subscription' && <SubscriptionSection showError={showError} hasTier2={hasTier2} />}
           {shown === 'security'     && <div className="space-y-6"><SecuritySection showSuccess={showSuccess} showError={showError} /><DeleteAccountSection /></div>}
           {shown === 'team'         && hasTier2 && <TeamAccessTab showSuccess={showSuccess} showError={showError} />}

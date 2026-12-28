@@ -12,6 +12,7 @@ import { type Mock } from 'vitest';
 import { makeStore } from '@/store/store';
 import { setUser } from '@/store/features/authSlice';
 import { ProjectSettingsContext, type ProjectSettingsValue } from '@/hooks/useProjectSettings';
+import { SubscriptionStatusProvider } from '@/context/SubscriptionStatusProvider';
 import { ConstructionSetupPage } from '@/views/accounting/construction/ConstructionSetupPage';
 import { Settings } from '@/views/settings';
 import { ConstructionStub, type Answer } from './constructionStub';
@@ -149,24 +150,40 @@ const ProjectsHost: FC<{ initial: ProjectSettingsValue; control: ProjectsControl
   return <ProjectSettingsContext.Provider value={value}>{children}</ProjectSettingsContext.Provider>;
 };
 
+// CON-14c (ruling A): Settings is rendered with the sale's state said here,
+// never taken from CONSTRUCTION_FOR_SALE: not for sale unless a test says
+// forSale. withStatus adds the shared subscription status (the locked tab's
+// card reads it); without it the status is "unknown" and nothing is read.
 export const renderSetup = (
-  opts: { store?: ReturnType<typeof makeStore>; projectsOn?: boolean; projectsLoading?: boolean; path?: string } = {},
+  opts: {
+    store?: ReturnType<typeof makeStore>;
+    projectsOn?: boolean;
+    projectsLoading?: boolean;
+    path?: string;
+    forSale?: boolean;
+    withStatus?: boolean;
+  } = {},
 ) => {
   const store = opts.store ?? makeTestStore();
   const control: ProjectsControl = {};
   const initial = projectsValue(opts.projectsOn ?? true, opts.projectsLoading ?? false);
   // A fresh element each time: the same element again would be skipped, and
   // a business switch (the mocked context changed) would never re-render.
+  const routes = () => (
+    <>
+      <Routes>
+        <Route path="/accounting/construction/setup" element={<ConstructionSetupPage />} />
+        <Route path="/dashboard" element={<p>dashboard</p>} />
+        <Route path="/settings" element={<Settings constructionForSale={opts.forSale ?? false} />} />
+      </Routes>
+      <Location />
+    </>
+  );
   const tree = () => (
     <Provider store={store}>
       <ProjectsHost initial={initial} control={control}>
         <MemoryRouter initialEntries={[opts.path ?? SETUP_PATH]}>
-          <Routes>
-            <Route path="/accounting/construction/setup" element={<ConstructionSetupPage />} />
-            <Route path="/dashboard" element={<p>dashboard</p>} />
-            <Route path="/settings" element={<Settings />} />
-          </Routes>
-          <Location />
+          {opts.withStatus ? <SubscriptionStatusProvider>{routes()}</SubscriptionStatusProvider> : routes()}
         </MemoryRouter>
       </ProjectsHost>
     </Provider>
