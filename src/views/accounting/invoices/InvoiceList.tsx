@@ -86,6 +86,9 @@ export const InvoiceList: FC = () => {
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
       <div className="mx-auto max-w-5xl px-6 py-8">
+        {/* CON-14c: under 768 px the buttons go under the title when both do
+            not fit (320 px), instead of lying over it. */}
+        <div className="not-print:max-md:[&>div]:flex-wrap">
         <PageHeader
           title="Invoices"
           subtitle="Sales invoices and credit notes"
@@ -96,6 +99,7 @@ export const InvoiceList: FC = () => {
             </div>
           ) : undefined}
         />
+        </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-2">
           {STATUS_FILTERS.map((f) => (
@@ -125,14 +129,12 @@ export const InvoiceList: FC = () => {
         )}
 
         <Card className="mt-4">
-          {/* S98 G61b (R-12): under 768 px (screen only) the table is at least
-              36rem wide and scrolls sideways instead of cutting off "Total".
-              Not TableShell's minWidth: that works at every width, and at
-              768 px this table is only about 480 px wide. */}
-          <div className="not-print:max-md:overflow-x-auto">
-          <div className="not-print:max-md:min-w-[36rem]">
+          {/* S98 G61b (R-12), CON-14c: under 768 px (screen only) the table is
+              at least 42rem wide and slides sideways inside its own frame
+              (TableShell's phoneMinWidth); from 768 px up nothing changes. */}
           <TableShell
             columns={COLUMNS}
+            phoneMinWidth="42rem"
             isEmpty={!isLoading && items.length === 0}
             empty={isLoading ? 'Loading…' : 'No invoices yet.'}
           >
@@ -145,7 +147,8 @@ export const InvoiceList: FC = () => {
                   onClick={() => navigate(`/accounting/invoices/${inv.id}`)}
                   cells={[
                     <span className="font-medium text-gray-900">{invoiceNumberLabel(inv)}</span>,
-                    <span className="truncate">{byId[inv.counterparty]?.name ?? '—'}</span>,
+                    // CON-14c: on a phone a long name wraps in its column, never over the dates.
+                    <span className="truncate not-print:max-md:whitespace-normal not-print:max-md:[overflow-wrap:anywhere]">{byId[inv.counterparty]?.name ?? '—'}</span>,
                     inv.issue_date ?? '—',
                     inv.due_date ?? '—',
                     <StatusBadge variant={meta.variant}>{meta.label}</StatusBadge>,
@@ -155,8 +158,6 @@ export const InvoiceList: FC = () => {
               );
             })}
           </TableShell>
-          </div>
-          </div>
         </Card>
 
         <div className="mt-3 flex items-center justify-between text-[13px] text-gray-500">
