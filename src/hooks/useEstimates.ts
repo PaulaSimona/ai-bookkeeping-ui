@@ -1,0 +1,175 @@
+// useEstimates (CON-3U) — the data layer of the estimate screens. Owner lane
+// only, behind CON-1's gate; nothing here is used by Tier 1.
+//
+// Shapes copied from the backend, origin/con/con3-excel dfe127c:
+// construction/estimate_serializers.py (estimate_row, estimate_answer,
+// version_answer, win_rate), estimate_views.py (the list, the summary, the
+// result), template_views.py (the Excel file) and the refusals of
+// con3_report.md "Finish" and con3_fix_report.md.
+//
+// Every number is the server's string; the screens never add or round one.
+// No cost, rate, name or amount is ever put in an address, a store or the
+// console: they travel in bodies and live in the state of the screen that
+// read them. The api interceptor resolves non-401 errors, resolves a
+// cancelled request to null and a dropped connection to undefined, so every
+// caller status-checks.
+import api from '@/utils/api';
+import { filenameFromDisposition } from '@/hooks/useReportExport';
+
+const BASE = '/api/accounting/construction';
+const id = (value: string) => encodeURIComponent(value);
+export const ESTIMATES_URL = `${BASE}/estimates/`;
+export const SUMMARY_URL = `${BASE}/estimates/summary/`;
+export const estimateUrl = (estimateId: string) => `${ESTIMATES_URL}${id(estimateId)}/`;
+export const resultUrl = (estimateId: string) => `${estimateUrl(estimateId)}result/`;
+export const templateUrl = (estimateId: string) => `${estimateUrl(estimateId)}template.xlsx`;
+// The customers of the books (accounting counterparties marked client).
+export const CLIENTS_URL = '/api/accounting/counterparties/?role=client';
+export const LIST_PAGE_SIZE = 50;
+
+// ── Shapes ───────────────────────────────────────────────────────────────────
+export type Result = 'pending' | 'won' | 'lost' | 'did_not_bid';
+export const RESULTS: Result[] = ['pending', 'won', 'lost', 'did_not_bid'];
+
+// estimate_row: one row of the list.
+export interface EstimateRow {
+  id: string;
+  number: string;
+  job_name: string;
+  client_name: string;
+  result: Result;
+  current_version: number | null;
+  contract_amount: string | null;
+  created_at: string;
+}
+
+export interface Summary {
+  total: number;
+  pending: number;
+  won: number;
+  lost: number;
+  did_not_bid: number;
+  // 4 decimals as a string, null when nothing is decided.
+  win_rate: string | null;
+}
+
+export type VersionStatus = 'current' | 'replaced' | 'accepted';
+export interface VersionRow {
+  version_no: number;
+  status: VersionStatus;
+  source: 'upload' | 'screen';
+  change_note: string;
+  estimate_date: string;
+  contract_amount: string;
+  created_at: string;
+}
+
+// estimate_answer: the header and its versions.
+export interface Estimate {
+  id: string;
+  number: string;
+  job_name: string;
+  client_id: string | null;
+  client_name: string;
+  client_contact: string;
+  site_address: string;
+  estimator_id: string | null;
+  estimator_name: string;
+  result: Result;
+  result_at: string | null;
+  created_at: string;
+  current_version: number | null;
+  price_valid_until: string | null;
+  versions: VersionRow[];
+}
+
+export interface EstimateHeader {
+  job_name: string;
+  client_id?: string | null;
+  client_name?: string;
+  client_contact?: string;
+  site_address?: string;
+  estimator_id?: string | null;
+}
+
+export interface Counterparty {
+  id: string;
+  name: string;
+}
+
+export type Res = { status?: number; data?: any; headers?: Record<string, unknown> } | null | undefined;
+
+// ── Calls ────────────────────────────────────────────────────────────────────
+export const listEstimates = (page: number, result: Result | null) =>
+  api.get(ESTIMATES_URL, { params: { page, page_size: LIST_PAGE_SIZE, ...(result ? { result } : {}) } });
+export const readSummary = () => api.get(SUMMARY_URL);
+export const readEstimate = (estimateId: string) => api.get(estimateUrl(estimateId));
+export const createEstimate = (body: EstimateHeader) => api.post(ESTIMATES_URL, body);
+export const setResult = (estimateId: string, result: Result) => api.post(resultUrl(estimateId), { result });
+
+// A lost answer: the connection dropped (undefined) or the server failed
+// without saying no (5xx): the write may or may not be done.
+export const lostAnswer = (res: Res): boolean =>
+  res === undefined || (typeof res?.status === 'number' && [500, 502, 503, 504].includes(res.status) && !res?.data?.code);
+
+// ── A file from the server (the blob of useInvoicePdf, saved as a download) ─
+// The bytes come through the api client (auth in the header, never in an
+// address); the object address is released after the download. The name is
+// the server's (Content-Disposition); it is never logged or stored.
+export type Download = { ok: true } | { ok: false; status: number | null; code: string | null; detail: string | null; lost: boolean };
+
+// Blob.text() where there is one; else a FileReader (older engines).
+const blobText = (blob: Blob): Promise<string> =>
+  typeof blob.text === 'function'
+    ? blob.text()
+    : new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(blob);
+      });
+
+const readBlobJson = async (data: unknown): Promise<{ code?: string; detail?: string } | null> => {
+  try {
+    const text = data instanceof Blob ? await blobText(data) : typeof data === 'string' ? data : null;
+    if (text === null) return data && typeof data === 'object' ? (data as { code?: string; detail?: string }) : null;
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveBlob = (data: BlobPart, type: string, name: string) => {
+  const href = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Released once the click has been handed to the browser's download manager.
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+};
+
+export const downloadFile = async (url: string, fallbackName: string, type: string): Promise<Download | null> => {
+  const res: Res = await api.get(url, { responseType: 'blob' } as any);
+  if (res === null) return null;
+  if (res?.status === 200) {
+    const header = res.headers?.['content-disposition'];
+    saveBlob(res.data, type, filenameFromDisposition(typeof header === 'string' ? header : null, fallbackName));
+    return { ok: true };
+  }
+  const body = res ? await readBlobJson(res.data) : null;
+  return {
+    ok: false,
+    status: res?.status ?? null,
+    code: typeof body?.code === 'string' ? body.code : null,
+    detail: typeof body?.detail === 'string' ? body.detail : null,
+    lost: lostAnswer(res),
+  };
+};
+
+export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const downloadTemplate = (estimateId: string) => downloadFile(templateUrl(estimateId), 'Estimate.xlsx', XLSX);

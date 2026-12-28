@@ -1,0 +1,176 @@
+// CON-3U — /accounting/estimates in the real route table (App.tsx, inside
+// RequireTier2) and "Estimates" in the real Sidebar. DENY first: only the
+// OWNER of a business with construction on (available and enabled) sees the
+// item or the page; everybody else has no item, no word and no call beyond
+// the one that tells, and the address leads where RequireTier2 sends
+// (/dashboard). One settings read per load and business, only for an owner
+// whose Projects is on; the item comes and goes with the switch in Settings
+// without a reload (Paula's ruling "Shared read").
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Provider } from 'react-redux';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import api from '@/utils/api';
+import { getActiveOrgId } from '@/utils/activeOrg';
+import { makeStore } from '@/store/store';
+import { setInProgress, setUser } from '@/store/features/authSlice';
+import { constructionOrg, wireEstimates, type ApiMock, type EstWired } from '@/test/estimatesHarness';
+import { seedMaple } from '@/test/estimatesStub';
+import App from './App';
+
+vi.mock('@/utils/api', () => ({
+  default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
+  revokeRefreshToken: vi.fn(),
+}));
+vi.mock('@/api/user/useUser', () => ({ useUser: () => ({ getUser: vi.fn() }) }));
+vi.mock('@/views/dashboard', () => ({ Dashboard: () => <p>client dashboard page</p> }));
+
+const ORG = '11111111-1111-4111-8111-111111111111';
+let w: EstWired;
+
+const Probe = () => {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname + location.search}</output>;
+};
+
+const renderAt = (path: string, opts: { tier2?: boolean; role?: string } = {}) => {
+  const tier2 = opts.tier2 ?? true;
+  const role = opts.role ?? 'owner';
+  const store = makeStore();
+  store.dispatch(
+    setUser({
+      user: {
+        email: 'owner@example.test',
+        first_name: 'Olive',
+        is_staff: false,
+        is_superuser: false,
+        has_tier2: tier2,
+        memberships: tier2 ? [{ org_id: ORG, org_name: 'Golden Builders', role }] : [],
+      },
+    }),
+  );
+  store.dispatch(setInProgress(false));
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Probe />
+      </MemoryRouter>
+    </Provider>,
+  );
+};
+
+const location = () => screen.getByTestId('location').textContent;
+const constructionCalls = () => w.sent().filter((s) => !s.includes('/projects/settings/') && /^(GET|POST|PATCH|DELETE) \/(settings|estimates|persons|crews|machines|work-types|areas|files)\//.test(s));
+const settingsReads = () => w.sent().filter((s) => s === 'GET /settings/');
+const menuLinks = () => {
+  const nav = document.querySelector('aside') ?? document.body;
+  return within(nav as HTMLElement).queryAllByRole('link').map((a) => a.textContent?.trim());
+};
+
+beforeEach(() => {
+  const mock = api as unknown as ApiMock;
+  Object.values(mock).forEach((fn) => (fn as { mockReset: () => void }).mockReset());
+  w = wireEstimates(mock, () => getActiveOrgId() ?? ORG);
+  w.cs.orgs[ORG] = constructionOrg();
+});
+
+describe('DENY: nobody but the owner of a business with construction on', () => {
+  it('a customer without Tier 2: /dashboard (where RequireTier2 sends), no item, no construction call', async () => {
+    renderAt('/accounting/estimates', { tier2: false });
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(menuLinks()).not.toContain('Estimates');
+    expect(constructionCalls()).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/stimate/);
+  });
+
+  for (const role of ['accountant', 'reviewer']) {
+    it(`the ${role} of a business with construction on: /dashboard, no item, no construction call`, async () => {
+      w.cs.orgs[ORG].role = role;
+      renderAt('/accounting/estimates', { role });
+      await waitFor(() => expect(location()).toBe('/dashboard'));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(menuLinks()).not.toContain('Estimates');
+      expect(constructionCalls()).toEqual([]);
+    });
+  }
+
+  it('the owner of a business whose Projects is off: /dashboard, no item, no construction call', async () => {
+    w.cs.orgs[ORG].projectsOn = false;
+    renderAt('/accounting/estimates');
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(menuLinks()).not.toContain('Estimates');
+    expect(constructionCalls()).toEqual([]);
+  });
+
+  it('the owner, construction not available: the one settings read, then /dashboard and no item', async () => {
+    w.cs.orgs[ORG].settings = { available: false, enabled: false };
+    w.cs.orgs[ORG].sendsAvailable = true;
+    renderAt('/accounting/estimates');
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(menuLinks()).not.toContain('Estimates');
+    expect(constructionCalls()).toEqual(['GET /settings/']);
+  });
+
+  it('the owner, available but switched off: the one settings read, then /dashboard and no item', async () => {
+    w.cs.orgs[ORG].settings = { available: true, enabled: false };
+    w.cs.orgs[ORG].sendsAvailable = true;
+    renderAt('/accounting/estimates');
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(menuLinks()).not.toContain('Estimates');
+    expect(constructionCalls()).toEqual(['GET /settings/']);
+  });
+});
+
+describe('the owner with construction on', () => {
+  beforeEach(() => {
+    w.cs.orgs[ORG].sendsAvailable = true;
+    seedMaple(w.es, ORG);
+  });
+
+  it('"Estimates" stands between Invoices and Projects; the page opens; one settings read for the menu and the page together', async () => {
+    renderAt('/accounting/estimates');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Estimates' })).toBeInTheDocument();
+    await waitFor(() => expect(menuLinks()).toContain('Estimates'));
+    const links = menuLinks();
+    expect(links.indexOf('Estimates')).toBe(links.indexOf('Invoices') + 1);
+    expect(links.indexOf('Projects')).toBe(links.indexOf('Estimates') + 1);
+    expect((await screen.findAllByText('Maple St warehouse floor')).length).toBeGreaterThan(0);
+    expect(settingsReads()).toHaveLength(1);
+    expect(location()).toBe('/accounting/estimates');
+  });
+
+  it('the item goes and comes with the switch in Settings → Construction, without a reload and without another settings read', async () => {
+    const user = userEvent.setup();
+    renderAt('/settings?tab=construction');
+    await waitFor(() => expect(menuLinks()).toContain('Estimates'));
+    const box = await screen.findByRole('checkbox', { name: 'Turn construction on' });
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Construction is switched off.')).toBeInTheDocument();
+    await waitFor(() => expect(menuLinks()).not.toContain('Estimates'));
+    await user.click(screen.getByRole('checkbox', { name: 'Turn construction on' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Construction is switched on.')).toBeInTheDocument();
+    await waitFor(() => expect(menuLinks()).toContain('Estimates'));
+    expect(settingsReads()).toHaveLength(1);
+  });
+
+  it('a Save that is off looks off: pale, no hover, the not-allowed pointer (AM-498 G), and keeps its focus and name', async () => {
+    renderAt('/settings?tab=construction');
+    await screen.findByRole('checkbox', { name: 'Turn construction on' });
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+    expect(saveButton).toHaveAttribute('aria-disabled', 'true');
+    expect(saveButton).not.toBeDisabled();
+    for (const cls of ['aria-disabled:opacity-40', 'aria-disabled:cursor-not-allowed', 'aria-disabled:hover:bg-[var(--color-primary)]']) {
+      expect(saveButton.className.split(' ')).toContain(cls);
+    }
+    saveButton.focus();
+    expect(saveButton).toHaveFocus();
+  });
+});

@@ -307,12 +307,12 @@ describe('a lost crew or person: the page reads and says it, or asks (M4, C4, C5
     const ask = await within(add).findByRole('group', { name: 'John Smith is on the list. Is this the person you just added?' });
     await waitFor(() => expect(within(ask).getAllByRole('button', { name: /^Yes, this one/ })).toHaveLength(2));
     const rows = within(ask).getAllByRole('listitem').map((li) => li.textContent);
-    expect(rows).toEqual(['John SmithLabourer, Paving$60.00 an hourYes, this one', 'John SmithNo crewNo cost yetYes, this one']);
+    expect(rows).toEqual(['John SmithLabourer, Paving$60.00 an hourYes, this one', 'John SmithNo crewNo cost yetadded just nowYes, this one']);
     expect(within(ask).getByRole('button', { name: 'No, add another John Smith' })).toBeInTheDocument();
     await pressAdd(user, add);
     await settle();
     expect(writes()).toEqual(['POST /persons/']);
-    await user.click(within(ask).getByRole('button', { name: 'Yes, this one John Smith No crew' }));
+    await user.click(within(ask).getByRole('button', { name: 'Yes, this one John Smith No crew added just now' }));
     await within(add).findByText('John Smith is added.');
     const son = named('John Smith').find((p) => p.id !== john.id)!;
     expect(writes()).toEqual(['POST /persons/', 'POST /persons/:id/rates/', 'POST /crews/:id/members/']);
@@ -411,7 +411,7 @@ describe('a lost crew or person: the page reads and says it, or asks (M4, C4, C5
     await user.click(within(add).getByRole('button', { name: /^Try again/ }));
     const ask = await within(add).findByRole('group', { name: 'Dave Miller is on the list. Is this the person you just added?' });
     expect(within(add).queryByText('Could not check what was saved.')).toBeNull();
-    await user.click(await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew' }));
+    await user.click(await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew added just now' }));
     await within(add).findByText('Dave Miller is added.');
     expect(writes()).toEqual(['POST /persons/', 'POST /persons/:id/rates/', 'POST /crews/:id/members/']);
   });
@@ -428,7 +428,7 @@ describe('a lost crew or person: the page reads and says it, or asks (M4, C4, C5
     await user.clear(nameField);
     await user.type(nameField, 'David Miller');
     expect(within(add).getByRole('group', { name: 'Dave Miller is on the list. Is this the person you just added?' })).toBe(ask);
-    await user.click(await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew' }));
+    await user.click(await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew added just now' }));
     await waitFor(() => expect(writes()).toEqual(['POST /persons/', 'POST /persons/:id/rates/', 'POST /crews/:id/members/']));
     expect(named('Dave Miller')).toHaveLength(1);
     expect(named('David Miller')).toHaveLength(0);
@@ -442,7 +442,7 @@ describe('a lost crew or person: the page reads and says it, or asks (M4, C4, C5
     w.answerNext('POST', (u) => u.endsWith('/persons/'), LOST);
     await pressAdd(user, add);
     const ask = await within(add).findByRole('group', { name: 'Dave Miller is on the list. Is this the person you just added?' });
-    await user.click(await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew' }));
+    await user.click(await within(ask).findByRole('button', { name: 'Yes, this one Dave Miller No crew added just now' }));
     await waitFor(() => expect(writes()).toEqual(['POST /persons/', 'POST /persons/:id/rates/', 'POST /crews/:id/members/']));
     expect(org.persons.filter((p) => p.full_name === 'Dave Miller')).toHaveLength(1);
   });

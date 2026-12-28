@@ -98,6 +98,8 @@ export const personAnchor = (personId: string) => `person-${personId}`;
 // Text 53, AM-482 B 8: true on the day it goes out (no hours are recorded
 // yet; the rates stay, without the name).
 export const REMOVE_KEEPS = 'Their past hourly costs stay in your records, without their name.';
+// AM-495 H (L-2): the row the box itself just made, among people of the same name.
+export const ADDED_JUST_NOW = 'added just now';
 
 export const costWords = (rate: string) => `${money(rate)} an hour`;
 export const twoDecimals = (typed: string) => {
@@ -216,6 +218,8 @@ export const nameKey = (text: string) =>
   text.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/gu, ' ').trim().toLowerCase();
 // A name as the server keeps it: white space collapsed (case kept).
 const spoken = (t: string) => t.replace(/\s+/gu, ' ').trim();
+// AM-495 H (L-1): the way back's answer was lost and his place could not be read.
+export const backNotChecked = (who: string, crew: string) => `Could not check whether ${who} is back in ${crew}.`;
 export const CHECK_FAILED = 'Could not check what was saved.';
 export const COST_MAY_NOT = 'The cost may not be saved.';
 export const LOAD_COST_FIRST = 'Load the cost first.';
@@ -239,7 +243,7 @@ export const readAll = async <T,>(url: string): Promise<T[] | 'failed'> => {
   return rows;
 };
 
-type Candidate = { person: Person; place: string; cost: RowCost };
+type Candidate = { person: Person; place: string; cost: RowCost; fresh: boolean };
 
 export const PersonBox: FC<{
   mode: 'add' | 'edit';
@@ -253,6 +257,10 @@ export const PersonBox: FC<{
   onRetryCost?: () => void;
   onAddCost?: (personId: string) => void;
   onNoCrew?: (personId: string) => void;
+  // AM-495 H (L-2): the people the page listed before the press (null: the
+  // list is not known). A person of the same name who is in neither this
+  // list nor this box's earlier answers is the one the box just made.
+  knownPeople?: string[] | null;
   // person is null only when a step before the person was saved (a new crew).
   onSaved: (outcome: {
     person: Person | null;
@@ -263,7 +271,7 @@ export const PersonBox: FC<{
     costDateChosen: boolean;
   }) => void;
   onCancel?: () => void;
-}> = ({ mode, person, place, cost, crews, today, nameId, focusCost = false, onRetryCost, onAddCost, onNoCrew, onSaved, onCancel }) => {
+}> = ({ mode, person, place, cost, crews, today, nameId, focusCost = false, onRetryCost, onAddCost, onNoCrew, knownPeople = null, onSaved, onCancel }) => {
   const { activeOrgId } = useOrgContext();
   // AM-491 B 2: a cost is known only from the server's answer; while it loads
   // or after its read failed, the box takes no cost.
@@ -292,6 +300,8 @@ export const PersonBox: FC<{
   const [added, setAdded] = useState<{ words: string; noCostOf: string | null } | null>(null);
   const [candidates, setCandidatesState] = useState<Candidate[] | null>(null);
   const asking = useRef(false);
+  // L-2: the people this box made in its earlier presses (they are not "just now").
+  const madeEarlier = useRef<Set<string>>(new Set());
   const setCandidates = (next: Candidate[] | null | ((now: Candidate[] | null) => Candidate[] | null)) =>
     setCandidatesState((now) => {
       const value = typeof next === 'function' ? next(now) : next;
@@ -494,7 +504,12 @@ export const PersonBox: FC<{
       }
       return 'No crew';
     };
-    setCandidates(same.map((x) => ({ person: x, place: placeWords(x.id), cost: { state: 'loading' } })));
+    // L-2: marked only when exactly one of them is new to the page and the box.
+    const unknown = knownPeople
+      ? same.filter((x) => !knownPeople.includes(x.id) && !madeEarlier.current.has(x.id)).map((x) => x.id)
+      : [];
+    const freshId = unknown.length === 1 ? unknown[0] : null;
+    setCandidates(same.map((x) => ({ person: x, place: placeWords(x.id), cost: { state: 'loading' }, fresh: x.id === freshId })));
     for (const x of same) readCandidateCost(x.id);
   };
   const readCandidateCost = (id: string) => {
@@ -711,6 +726,27 @@ export const PersonBox: FC<{
               choosePlace({ crew: old.crew, member: { ...old.member, ...(again.data as CrewMember) } });
               return 'back';
             }
+            // AM-495 H (L-1): the answer of the way back was lost: his place is
+            // read, never guessed (an ordinary Save must not end a real place).
+            if (lostAnswer(again)) {
+              // eslint-disable-next-line no-await-in-loop
+              const where = await placeNow(personId);
+              if (!here()) return 'gone';
+              if (where === 'failed') {
+                setBanner(words);
+                lineNow = backNotChecked(who, old.crew.display_name);
+                return 'back';
+              }
+              if (where !== null) {
+                setBanner(
+                  [words, where.crew.id === old.crew.id ? `${who} stays in ${old.crew.display_name}.` : `${who} is in ${where.crew.display_name}.`]
+                    .filter(Boolean)
+                    .join(' '),
+                );
+                choosePlace(where);
+                return 'back';
+              }
+            }
             setBanner(words);
             lineNow = `${who} is in no crew now.`;
             setCrewChoice('');
@@ -729,6 +765,7 @@ export const PersonBox: FC<{
         if (step === 'person' && sentTo === null) {
           p.saved = res.data as Person;
           p.createdHere = true;
+          if (p.saved?.id) madeEarlier.current.add(p.saved.id);
         } else if (step === 'person') {
           p.saved = res.data as Person;
         }
@@ -750,7 +787,9 @@ export const PersonBox: FC<{
       if (mode === 'add') {
         resetForNext(crewKept);
         // AM-491 B 5 (F-8): a person added without a cost says so, with a way to add it.
-        setAdded(costNow || !answer ? { words: `${who} is added.`, noCostOf: null } : { words: `${who} is added. No cost yet.`, noCostOf: answer.id });
+        // AM-495 H (L-3): a person chosen with "Yes, this one" is named as the server holds him.
+        const shown = p.chosen && answer ? spoken(answer.full_name) : who;
+        setAdded(costNow || !answer ? { words: `${shown} is added.`, noCostOf: null } : { words: `${shown} is added. No cost yet.`, noCostOf: answer.id });
         nameRef.current?.focus();
       }
       return;
@@ -1028,6 +1067,7 @@ const CandidateRow: FC<{ candidate: Candidate; onYes: () => void; onRetry: () =>
   const nameId = useId();
   const placeId = useId();
   const yesId = useId();
+  const freshId = useId();
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
       <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700">
@@ -1036,9 +1076,14 @@ const CandidateRow: FC<{ candidate: Candidate; onYes: () => void; onRetry: () =>
         </span>
         <span id={placeId}>{candidate.place}</span>
         <CostLine cost={candidate.cost} nameId={nameId} onRetry={onRetry} />
+        {candidate.fresh && (
+          <span id={freshId} className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+            {ADDED_JUST_NOW}
+          </span>
+        )}
       </p>
       {candidate.cost.state === 'known' && (
-        <button id={yesId} type="button" className={button2Cls} aria-labelledby={`${yesId} ${nameId} ${placeId}`} onClick={onYes}>
+        <button id={yesId} type="button" className={button2Cls} aria-labelledby={`${yesId} ${nameId} ${placeId}${candidate.fresh ? ` ${freshId}` : ''}`} onClick={onYes}>
           Yes, this one
         </button>
       )}
@@ -1297,6 +1342,7 @@ export const PeopleSection: FC<{
           today={today}
           onAddCost={onAddCost}
           onNoCrew={markNoCrew}
+          knownPeople={people.error || people.isLoading ? null : people.items.map((x) => x.id)}
           onSaved={(outcome) => {
             if (outcome.person) afterAdded(costs, outcome.person.id, outcome, today);
             onChanged();
