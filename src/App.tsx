@@ -50,6 +50,7 @@ import { ConstructionSetupPage } from '@/views/accounting/construction/Construct
 import { ConstructionStatusProvider } from '@/hooks/useConstructionStatus';
 import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
 import { EstimatesListPage } from '@/views/accounting/estimates/EstimatesListPage';
+import { EstimatePage } from '@/views/accounting/estimates/EstimatePage';
 import { Reports as AccountingReports } from '@/views/accounting/Reports';
 import { AccountLedgerPage } from '@/views/accounting/reports/AccountLedgerPage';
 import { Taxes as AccountingTaxes } from '@/views/accounting/Taxes';
@@ -206,6 +207,7 @@ const App: FC = () => {
         <Route path="/accounting/construction/setup" element={<RequireTier2><ConstructionSetupPage /></RequireTier2>} />
         {/* CON-3U (AM-495 I): the estimates of a construction business, the owner's. */}
         <Route path="/accounting/estimates" element={<RequireTier2><EstimatesGate><EstimatesListPage /></EstimatesGate></RequireTier2>} />
+        <Route path="/accounting/estimates/:estimateId" element={<RequireTier2><EstimatesGate><EstimatePage /></EstimatesGate></RequireTier2>} />
         <Route path="/accounting/reports" element={<RequireTier2><AccountingReports /></RequireTier2>} />
         {/* S68 E3 (O-S68-30): report drill-down — one account's ledger over the
             same URL-backed period as the report row it was reached from. */}

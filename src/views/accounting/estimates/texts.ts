@@ -68,3 +68,54 @@ export const T_NO_MAKE = 'No, make it now';
 export const T_NOT_SAVED = 'The estimate is not saved. Press the button again to make it.';
 export const T_CHECK_FAILED = 'Could not check what was saved.';
 export const T_CHECK_AGAIN = 'Check again';
+
+// ── One estimate (commit 2) ──────────────────────────────────────────────────
+export const T_BACK = 'Back to all estimates';
+export const T_CHANGE = 'Change the details';
+export const T_DETAILS_TITLE = 'The details of the estimate';
+export const T_DETAILS_NOTE = 'A client page that was already made keeps its words. The next version takes the new ones.';
+export const T_SAVE_DETAILS = 'Save the details';
+export const T_DETAILS_FAILED = 'Could not save the details.';
+export const T_DETAILS_LOST = 'The details may not be saved.';
+export const T_DETAILS_SAVED = 'The details are saved.';
+export const T_NOTHING_CHANGED = 'Nothing is changed yet.';
+export const T_ESTIMATE_FAILED = 'Could not load this estimate.';
+export const T_VERSION_FAILED = 'Could not load this version.';
+export const T_LABEL_CLIENT = 'Client';
+export const T_LABEL_SITE = 'Site address';
+export const T_LABEL_CONTACT = 'Contact';
+export const T_LABEL_ESTIMATOR = 'Estimator';
+export const priceWasValid = (day: string) => `The price was valid until ${day}`;
+export const T_VERSIONS = 'Versions';
+export const versionName = (no: number, status: 'current' | 'replaced' | 'accepted') =>
+  `V${no}, ${status === 'current' ? 'in force' : status === 'accepted' ? 'accepted' : 'replaced'}`;
+export const T_FROM_EXCEL = 'from Excel';
+export const T_TYPED = 'typed';
+export const lookingAt = (no: number, inForce: number | null) =>
+  inForce === null ? `You are looking at V${no}.` : `You are looking at V${no}. V${inForce} is in force.`;
+export const T_NO_VERSION = 'No version yet. Fill in the Excel file of this estimate and upload it.';
+export const T_ITEMS = 'Items';
+export const T_COL_ITEM = 'Item';
+export const T_COL_CREW = 'Crew';
+export const T_COL_EQUIPMENT = 'Equipment';
+export const T_COL_MATERIALS = 'Materials, PST included';
+export const T_COL_SUB = 'Subcontractor';
+export const T_COL_MARKUP = 'Markup';
+export const T_COL_INDIRECT = 'Indirect costs';
+export const T_COL_UNIT_PRICE = 'Unit price';
+export const T_COL_ITEM_TOTAL = 'Item total';
+export const T_NONE = 'none';
+export const hoursLine = (label: string, regular: string, overtime: string, double: string) =>
+  [`${label}, ${regular} h`, overtime && overtime !== '0' ? `${overtime} h overtime` : '', double && double !== '0' ? `${double} h double time` : '']
+    .filter(Boolean)
+    .join(', ');
+export const T_INDIRECT_TITLE = 'Indirect costs';
+export const T_SPREAD = 'Spread over the items';
+export const T_CONTRACT = 'Contract';
+export const T_COST_OF_ITEMS = 'Cost of the items';
+export const T_PLANNED_PROFIT = 'Planned profit';
+export const T_TOTAL_BEFORE_TAX = 'Total contract amount, before tax';
+export const totalWithTax = (label: string) => `Total contract with ${label || 'tax'}`;
+export const T_CLIENT_SEES = 'The client sees only quantities, unit prices and totals. Hours, costs, markup and indirect costs stay with you.';
+export const T_DOWNLOAD_REVISE = 'Download to revise';
+export const T_TO_CHANGE = 'To change a number, download the file, change it in Excel and upload it.';

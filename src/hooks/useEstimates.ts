@@ -23,6 +23,8 @@ export const SUMMARY_URL = `${BASE}/estimates/summary/`;
 export const estimateUrl = (estimateId: string) => `${ESTIMATES_URL}${id(estimateId)}/`;
 export const resultUrl = (estimateId: string) => `${estimateUrl(estimateId)}result/`;
 export const templateUrl = (estimateId: string) => `${estimateUrl(estimateId)}template.xlsx`;
+export const versionUrl = (estimateId: string, no: number) => `${estimateUrl(estimateId)}versions/${no}/`;
+export const revisionUrl = (estimateId: string, no: number) => `${versionUrl(estimateId, no)}template.xlsx`;
 // The customers of the books (accounting counterparties marked client).
 export const CLIENTS_URL = '/api/accounting/counterparties/?role=client';
 export const LIST_PAGE_SIZE = 50;
@@ -92,6 +94,75 @@ export interface EstimateHeader {
   estimator_id?: string | null;
 }
 
+// version_answer: the stored version whole, its own rates and taxes.
+export interface ResourceLine {
+  position: number;
+  kind: 'crew' | 'machine';
+  crew_id: string | null;
+  machine_id: string | null;
+  name: string;
+  label: string;
+  hours_regular: string;
+  hours_overtime: string;
+  hours_double: string;
+  list_rate: string | null;
+  rate: string;
+  own_rate: boolean;
+  people_count: number | null;
+  cost: string;
+}
+export interface MaterialLine {
+  position: number;
+  kind: 'material' | 'subcontractor';
+  name: string;
+  quantity: string;
+  unit: string;
+  price: string;
+  pst: boolean;
+  pst_rate: string;
+  cost: string;
+}
+export interface VersionItem {
+  position: number;
+  description: string;
+  work_type_id: string | null;
+  work_type_name: string;
+  quantity: string;
+  unit: string;
+  markup: string;
+  crew_cost: string;
+  equipment_cost: string;
+  material_cost: string;
+  subcontractor_cost: string;
+  item_cost: string;
+  indirect_share: string;
+  unit_price: string;
+  item_total: string;
+  crew_hours: string;
+  resource_lines: ResourceLine[];
+  material_lines: MaterialLine[];
+}
+export interface Version {
+  estimate_id: string;
+  number: string;
+  version_no: number;
+  status: VersionStatus;
+  source: 'upload' | 'screen';
+  change_note: string;
+  estimate_date: string;
+  price_valid_until: string;
+  tax_label: string;
+  tax_rate: string;
+  cost_total: string;
+  indirect_total: string;
+  contract_amount: string;
+  planned_profit: string;
+  tax_amount: string;
+  total_with_tax: string;
+  items: VersionItem[];
+  indirect_costs: { position: number; name: string; amount: string }[];
+}
+
 export interface Counterparty {
   id: string;
   name: string;
@@ -106,6 +177,8 @@ export const readSummary = () => api.get(SUMMARY_URL);
 export const readEstimate = (estimateId: string) => api.get(estimateUrl(estimateId));
 export const createEstimate = (body: EstimateHeader) => api.post(ESTIMATES_URL, body);
 export const setResult = (estimateId: string, result: Result) => api.post(resultUrl(estimateId), { result });
+export const patchEstimate = (estimateId: string, body: Partial<EstimateHeader>) => api.patch(estimateUrl(estimateId), body);
+export const readVersion = (estimateId: string, no: number) => api.get(versionUrl(estimateId, no));
 
 // A lost answer: the connection dropped (undefined) or the server failed
 // without saying no (5xx): the write may or may not be done.
@@ -173,3 +246,4 @@ export const downloadFile = async (url: string, fallbackName: string, type: stri
 
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const downloadTemplate = (estimateId: string) => downloadFile(templateUrl(estimateId), 'Estimate.xlsx', XLSX);
+export const downloadRevision = (estimateId: string, no: number) => downloadFile(revisionUrl(estimateId, no), 'Estimate.xlsx', XLSX);

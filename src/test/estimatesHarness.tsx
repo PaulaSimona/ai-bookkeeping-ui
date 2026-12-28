@@ -13,6 +13,7 @@ import { ProjectSettingsContext, type ProjectSettingsValue } from '@/hooks/usePr
 import { ConstructionStatusProvider } from '@/hooks/useConstructionStatus';
 import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
 import { EstimatesListPage } from '@/views/accounting/estimates/EstimatesListPage';
+import { EstimatePage } from '@/views/accounting/estimates/EstimatePage';
 import { Location, makeTestStore, projectsValue, DROPPED, CANCELLED, LOST } from './constructionHarness';
 import { ConstructionStub, emptyOrg, type Answer, type StubOrg } from './constructionStub';
 import { EstimatesStub } from './estimatesStub';
@@ -49,6 +50,8 @@ export const wireEstimates = (api: ApiMock, activeOrg: () => string | null): Est
   const sent: string[] = [];
   const configs: { method: string; url: string; config: unknown; body: unknown }[] = [];
   const serve = (method: string, url: string, body?: Record<string, unknown>, params?: Record<string, unknown>): Answer => {
+    const one = url.match(/^\/api\/accounting\/counterparties\/([0-9a-f-]{36})\/$/);
+    if (one) return es.counterparty(one[1]);
     if (url.startsWith('/api/accounting/counterparties/')) return es.counterparties(params);
     // The Projects settings (ProjectSettingsProvider), from the business's own flag.
     if (url === '/api/accounting/projects/settings/') {
@@ -136,6 +139,7 @@ export const renderEstimates = (
           <MemoryRouter initialEntries={[opts.path ?? '/accounting/estimates']}>
             <Routes>
               <Route path="/accounting/estimates" element={<EstimatesGate><EstimatesListPage /></EstimatesGate>} />
+              <Route path="/accounting/estimates/:estimateId" element={<EstimatesGate><EstimatePage /></EstimatesGate>} />
               {(opts.routes ?? []).map((r) => (
                 <Route key={r.path} path={r.path} element={<EstimatesGate>{r.element}</EstimatesGate>} />
               ))}

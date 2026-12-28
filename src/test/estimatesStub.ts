@@ -67,6 +67,8 @@ export const estId = (prefix: string) => {
   return `${prefix.padEnd(8, '0').slice(0, 8)}-0000-4000-8000-${n}`;
 };
 
+// template_layout: the rows of the file (items 17–31, lines 7–56, materials 7–66, indirect 35–39).
+export const VERSION_ROOM = { items: 15, lines: 50, materials: 60, indirect: 5 };
 const refusal = (status: number, code: string, detail: string): Answer => ({ status, data: { code, detail } });
 const notFound = () => refusal(404, 'not_found', 'Not found.');
 const money = (v: string) => Number(v).toFixed(2);
@@ -296,7 +298,45 @@ export class EstimatesStub {
       return { status: 200, data: new Blob(['xlsx bytes'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), headers: { 'content-disposition': `attachment; filename="Estimate ${e.number} V${next}.xlsx"` } } as Answer;
     }
 
+    // GET versions/<n>/ (version_answer) and versions/<n>/template.xlsx
+    // (RevisionTemplateView: any version; B-15 room check first).
+    if ((m = path.match(/^\/estimates\/([^/]+)\/versions\/(\d+)\/$/)) && method === 'GET') {
+      const g = this.gate();
+      if ('status' in g) return g;
+      const e = this.find(g.id, m[1]);
+      const v = e?.versions.find((x) => x.version_no === Number(m![2]));
+      if (!e || !v) return notFound();
+      return { status: 200, data: { ...v.answer, status: v.status } };
+    }
+    if ((m = path.match(/^\/estimates\/([^/]+)\/versions\/(\d+)\/template\.xlsx$/)) && method === 'GET') {
+      const g = this.gate();
+      if ('status' in g) return g;
+      const e = this.find(g.id, m[1]);
+      const v = e?.versions.find((x) => x.version_no === Number(m![2]));
+      if (!e || !v) return notFound();
+      const items = v.answer.items as { resource_lines: unknown[]; material_lines: unknown[] }[];
+      const sizes: [number, number, string][] = [
+        [items.length, VERSION_ROOM.items, 'items'],
+        [items.reduce((n, i) => n + i.resource_lines.length, 0), VERSION_ROOM.lines, 'crew and equipment lines'],
+        [items.reduce((n, i) => n + i.material_lines.length, 0), VERSION_ROOM.materials, 'material lines'],
+        [(v.answer.indirect_costs as unknown[]).length, VERSION_ROOM.indirect, 'indirect costs'],
+      ];
+      for (const [size, room, words] of sizes)
+        if (size > room) return refusal(409, 'version_too_long', `This version has ${size} ${words}; the Excel file has room for ${room}. It cannot be revised in Excel.`);
+      const d = this.of(g.id);
+      if (d.listTooLong) return refusal(409, 'list_too_long', d.listTooLong);
+      const next = e.versions.length + 1;
+      return { status: 200, data: new Blob(['xlsx bytes'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), headers: { 'content-disposition': `attachment; filename="Estimate ${e.number} V${next}.xlsx"` } } as Answer;
+    }
+
     return { status: 404, data: { detail: 'Not found.' } };
+  }
+
+  // GET /api/accounting/counterparties/<id>/ (CounterpartyDetailView): the name only is read.
+  counterparty(id: string): Answer {
+    const org = this.activeOrg() ?? Object.keys(this.cs.orgs)[0];
+    const c = this.of(org).clients.find((x) => x.id === id);
+    return c ? { status: 200, data: { id: c.id, name: c.name, is_client: c.is_client, archived: c.archived } } : notFound();
   }
 
   // GET /api/accounting/counterparties/?role=client (AccountingPagination).

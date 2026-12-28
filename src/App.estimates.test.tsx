@@ -6,7 +6,7 @@
 // (/dashboard). One settings read per load and business, only for an owner
 // whose Projects is on; the item comes and goes with the switch in Settings
 // without a reload (Paula's ruling "Shared read").
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Provider } from 'react-redux';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -127,6 +127,41 @@ describe('DENY: nobody but the owner of a business with construction on', () => 
   });
 });
 
+// Commit 2: the address of one estimate is shut the same way (a bookmark).
+describe('DENY on the address of one estimate', () => {
+  const ONE = '/accounting/estimates/e5700000-0000-4000-8000-0000000000aa';
+  it('a customer without Tier 2: /dashboard, no construction call', async () => {
+    renderAt(ONE, { tier2: false });
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(constructionCalls()).toEqual([]);
+  });
+  for (const role of ['accountant', 'reviewer']) {
+    it(`the ${role}: /dashboard, no construction call, no estimate read`, async () => {
+      w.cs.orgs[ORG].role = role;
+      renderAt(ONE, { role });
+      await waitFor(() => expect(location()).toBe('/dashboard'));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(constructionCalls()).toEqual([]);
+    });
+  }
+  it('the owner, Projects off: /dashboard, no construction call', async () => {
+    w.cs.orgs[ORG].projectsOn = false;
+    renderAt(ONE);
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(constructionCalls()).toEqual([]);
+  });
+  it('the owner, construction switched off: the one settings read, then /dashboard; the estimate is never read', async () => {
+    w.cs.orgs[ORG].settings = { available: true, enabled: false };
+    w.cs.orgs[ORG].sendsAvailable = true;
+    renderAt(ONE);
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(constructionCalls()).toEqual(['GET /settings/']);
+  });
+});
+
 describe('the owner with construction on', () => {
   beforeEach(() => {
     w.cs.orgs[ORG].sendsAvailable = true;
@@ -143,6 +178,16 @@ describe('the owner with construction on', () => {
     expect((await screen.findAllByText('Maple St warehouse floor')).length).toBeGreaterThan(0);
     expect(settingsReads()).toHaveLength(1);
     expect(location()).toBe('/accounting/estimates');
+  });
+
+  it('the owner opens one estimate from its row: the page of Maple St with V2 in force; still one settings read', async () => {
+    renderAt('/accounting/estimates');
+    const [link] = await screen.findAllByRole('link', { name: 'Maple St warehouse floor' });
+    fireEvent.click(link);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Maple St warehouse floor' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^V2, in force/ })).toBeInTheDocument();
+    expect(location()).toMatch(/^\/accounting\/estimates\/[0-9a-f-]{36}$/);
+    expect(settingsReads()).toHaveLength(1);
   });
 
   it('the item goes and comes with the switch in Settings → Construction, without a reload and without another settings read', async () => {
