@@ -37,7 +37,7 @@ import { SuccessMessage } from '@/views/accounting/projects/shared';
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { DetailsBox } from './EstimateBox';
 import { DoneReport, UploadControl } from './UploadParts';
-import { ESTIMATES_PATH } from './EstimatesListPage';
+import { ESTIMATES_PATH, clientPath } from './EstimatesListPage';
 import { before, longDay, percent, plain, shortDay } from './format';
 import * as T from './texts';
 
@@ -245,7 +245,17 @@ export const EstimatePage: FC = () => {
             <p className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{T.lookingAt(shownNo, inForce.version_no)}</p>
           )}
           {done && <DoneReport answer={done} taxLabel={done.version_no !== null ? versions[done.version_no]?.value?.tax_label ?? null : null} />}
-          {shownNo !== null && <Actions estimateId={estimate.id} versionNo={shownNo} />}
+          {shownNo !== null && (
+            <Actions
+              estimateId={estimate.id}
+              versionNo={shownNo}
+              extra={
+                <Link to={clientPath(estimate.id, shownNo)} className={`inline-flex items-center ${button2Cls}`}>
+                  {T.T_CLIENT_PDF}
+                </Link>
+              }
+            />
+          )}
           <div className="mt-3">
             <UploadControl
               estimateId={estimate.id}
@@ -322,14 +332,16 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode }> 
   const [refused, setRefused] = useState<{ no: number; words: string; final: boolean } | null>(null);
   const inFlight = useRef(false);
   const errorId = useId();
+  const orgRef = useOrgNow();
   const here = refused && refused.no === versionNo ? refused : null;
   const revise = async () => {
     if (inFlight.current || here?.final) return;
+    const org = orgRef.current;
     inFlight.current = true;
     setBusy(true);
     setRefused(null);
     try {
-      const file = await downloadRevision(estimateId, versionNo);
+      const file = await downloadRevision(estimateId, versionNo, () => !!org && orgRef.current === org);
       if (file && !file.ok) setRefused({ no: versionNo, words: file.detail ?? T.T_FILE_FAILED, final: file.code === 'version_too_long' });
     } finally {
       inFlight.current = false;
@@ -363,13 +375,15 @@ const NoVersion: FC<{ estimateId: string; onSaved: () => void }> = ({ estimateId
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const orgRef = useOrgNow();
   const download = async () => {
     if (inFlight.current) return;
+    const org = orgRef.current;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const file = await downloadTemplate(estimateId);
+      const file = await downloadTemplate(estimateId, () => !!org && orgRef.current === org);
       if (file && !file.ok) setError(file.detail ?? T.T_FILE_FAILED);
     } finally {
       inFlight.current = false;

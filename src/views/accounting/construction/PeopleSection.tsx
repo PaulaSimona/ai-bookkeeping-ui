@@ -98,6 +98,8 @@ export const personAnchor = (personId: string) => `person-${personId}`;
 // Text 53, AM-482 B 8: true on the day it goes out (no hours are recorded
 // yet; the rates stay, without the name).
 export const REMOVE_KEEPS = 'Their past hourly costs stay in your records, without their name.';
+// CON-3U (AM-471): uploaded Excel files and client pages keep what was typed in them.
+export const REMOVE_KEEPS_FILES = 'Excel files you uploaded and estimates you gave to a client keep what was typed in them.';
 // AM-495 H (L-2): the row the box itself just made, among people of the same name.
 export const ADDED_JUST_NOW = 'added just now';
 
@@ -1178,6 +1180,7 @@ const RemoveDetails: FC<{ person: Person; onRemoved: () => void }> = ({ person, 
         >
           <p>Their name, phone number and e-mail address are removed. This cannot be undone.</p>
           <p>{REMOVE_KEEPS}</p>
+          <p>{REMOVE_KEEPS_FILES}</p>
         </ConfirmDialog>
       )}
     </>

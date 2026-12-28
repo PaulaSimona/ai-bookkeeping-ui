@@ -25,6 +25,8 @@ export interface StubVersion {
   created_at: string;
   // version_answer as the server reads it back (numbers are the server's).
   answer: Record<string, any>;
+  // client_page rows, oldest first; the newest counts (B-11).
+  pages: { words_confirmed: boolean; document: Record<string, any> }[];
 }
 
 export interface StubEstimate {
@@ -60,6 +62,10 @@ export interface EstimatesOrg {
   // (the real server keys them by the bytes' sha256; the stand-in by name and size).
   uploads: StubUpload[];
   kept: Record<string, number>;
+  // client_terms: the three columns as written ('' = the default) and the confirmation.
+  terms: { taxes: string; extra_work: string; acceptance: string; confirmed_at: string | null };
+  // client_page.cannot_print for every page of this business (the font's misses).
+  cannotPrint: string[];
 }
 
 export interface StubUpload {
@@ -110,7 +116,7 @@ export class EstimatesStub {
   ) {}
 
   of(orgId: string): EstimatesOrg {
-    if (!this.data[orgId]) this.data[orgId] = { estimates: [], clients: [], seq: 0, listTooLong: null, uploads: [], kept: {} };
+    if (!this.data[orgId]) this.data[orgId] = { estimates: [], clients: [], seq: 0, listTooLong: null, uploads: [], kept: {}, terms: { taxes: '', extra_work: '', acceptance: '', confirmed_at: null }, cannotPrint: [] };
     return this.data[orgId];
   }
 
@@ -224,9 +230,11 @@ export class EstimatesStub {
     const answer = { ...JSON.parse(JSON.stringify(recipe)), estimate_id: e.id, number: e.number, version_no: no, status: 'current', source, change_note: note };
     const v: StubVersion = {
       version_no: no, status: 'current', source, change_note: note, estimate_date: answer.estimate_date,
-      created_at: `${this.cs.today}T19:0${no % 10}:00.000000+00:00`, answer,
+      created_at: `${this.cs.today}T19:0${no % 10}:00.000000+00:00`, answer, pages: [],
     };
     e.versions.push(v);
+    const orgId = Object.keys(this.data).find((k) => this.data[k].estimates.includes(e));
+    if (orgId) v.pages.push({ words_confirmed: !!this.of(orgId).terms.confirmed_at, document: this.pageOf(orgId, e, v) });
     return v;
   }
 
@@ -274,6 +282,21 @@ export class EstimatesStub {
       return { status: 200, data: { total: all.length, ...counts, win_rate: decided ? (counts.won / decided).toFixed(4) : null } };
     }
 
+    if (path === '/settings/client-terms/' || path === '/settings/client-terms/confirm/') return this.clientTerms(method, path, b);
+    if ((m = path.match(/^\/estimates\/([^/]+)\/versions\/(\d+)\/client(\/|\.pdf)$/)) && method === 'GET') {
+      // CLIENT_READERS: owner and accountant.
+      const g = this.gate(['owner', 'accountant']);
+      if ('status' in g) return g;
+      const e = this.find(g.id, m[1]);
+      const v = e?.versions.find((x) => x.version_no === Number(m![2]));
+      if (!e || !v) return notFound();
+      const row = v.pages.at(-1);
+      if (!row) return refusal(409, 'client_page_missing', 'This version has no client page.');
+      if (m[3] === '/') return { status: 200, data: { ...row.document, cannot_print: this.of(g.id).cannotPrint } };
+      if (!this.of(g.id).terms.confirmed_at || !row.words_confirmed) return refusal(409, 'client_terms_not_confirmed', 'These words go on your estimates. Change them or confirm.');
+      const name = `${row.document.number} V${row.document.version_no}.pdf`;
+      return { status: 200, data: new Blob(['%PDF-1.4 client page'], { type: 'application/pdf' }), headers: { 'content-disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` } } as Answer;
+    }
     if (path === '/estimates/upload/' && method === 'POST') return this.upload(body);
     if ((m = path.match(/^\/estimates\/uploads\/([^/]+)\/$/)) && method === 'GET') {
       const g = this.gate();
@@ -356,6 +379,79 @@ export class EstimatesStub {
     }
 
     return { status: 404, data: { detail: 'Not found.' } };
+  }
+
+  // ── The client's page and the company's words (client_page.py, client_terms.py) ──
+  static TAXES_DEFAULT = 'Taxes: PST on materials is inside the prices. GST is shown on its own line.';
+  static DEFAULTS = {
+    taxes: EstimatesStub.TAXES_DEFAULT,
+    extra_work: 'Extra work: starts only after a written change order with its own price.',
+    acceptance: 'We accept the work, prices and terms on this page. Please sign, or give your purchase order, and return this page to us.',
+  };
+  wordsOf(orgId: string) {
+    const t = this.of(orgId).terms;
+    const d = EstimatesStub.DEFAULTS;
+    return { taxes: t.taxes || d.taxes, extra_work: t.extra_work || d.extra_work, acceptance: t.acceptance || d.acceptance };
+  }
+  termsAnswer(orgId: string) {
+    const t = this.of(orgId).terms;
+    const d = EstimatesStub.DEFAULTS;
+    const changed = (k: 'taxes' | 'extra_work' | 'acceptance') => !!t[k] && t[k] !== d[k];
+    return {
+      ...this.wordsOf(orgId), defaults: { ...d },
+      changed: { taxes: changed('taxes'), extra_work: changed('extra_work'), acceptance: changed('acceptance') },
+      confirmed: !!t.confirmed_at, confirmed_at: t.confirmed_at, max_length: 300,
+    };
+  }
+  // client_page.build: what the client may see, key by key (Maple's company block from con3).
+  pageOf(orgId: string, e: StubEstimate, v: StubVersion) {
+    const a = v.answer;
+    const person = e.estimator_id ? this.cs.orgs[orgId]?.persons.find((p) => p.id === e.estimator_id) : undefined;
+    return {
+      company: { ...MAPLE.client_page_v1_200.company }, number: e.number, version_no: v.version_no,
+      estimate_date: a.estimate_date, price_valid_until: a.price_valid_until, planned_start: a.planned_start ?? null,
+      client: { name: this.clientLabel(e), contact: e.client_contact }, job_name: e.job_name, site_address: e.site_address,
+      estimator: { name: person?.full_name ?? '', phone: person?.phone ?? '', email: person?.email ?? '' },
+      items: (a.items as Record<string, any>[]).map((i) => ({ description: i.description, quantity: i.quantity, unit: i.unit, unit_price: i.unit_price, item_total: i.item_total })),
+      contract_amount: money(a.contract_amount), tax_label: a.tax_label, tax_amount: a.tax_amount, total_with_tax: a.total_with_tax,
+      terms: { valid_days: a.valid_days, payment_days: a.payment_days, holdback_percent: a.holdback_percent, included_text: a.included_text, not_included_text: a.not_included_text, ...this.wordsOf(orgId) },
+    };
+  }
+  clientTerms(method: string, path: string, b: Body): Answer {
+    const g = this.gate();
+    if ('status' in g) return g;
+    const d = this.of(g.id);
+    if (path.endsWith('/confirm/')) {
+      if (method !== 'POST') return { status: 405, data: { detail: `Method "${method}" not allowed.` } };
+      const words = this.wordsOf(g.id);
+      Object.assign(d.terms, words, { confirmed_at: `${this.cs.today}T22:01:43.511905+00:00` });
+      // renew_unconfirmed: every version in force whose newest page was not confirmed.
+      const renewed: { number: string; version_no: number }[] = [];
+      for (const e of d.estimates)
+        for (const v of e.versions)
+          if ((v.status === 'current' || v.status === 'accepted') && v.pages.length && !v.pages.at(-1)!.words_confirmed) {
+            const doc = JSON.parse(JSON.stringify(v.pages.at(-1)!.document));
+            doc.terms = { ...doc.terms, ...words };
+            v.pages.push({ words_confirmed: true, document: doc });
+            renewed.push({ number: e.number, version_no: v.version_no });
+          }
+      return { status: 200, data: { ...this.termsAnswer(g.id), pages_renewed: renewed } };
+    }
+    if (method === 'GET') return { status: 200, data: this.termsAnswer(g.id) };
+    if (method === 'PATCH') {
+      const fields = ['taxes', 'extra_work', 'acceptance'] as const;
+      const unknown = Object.keys(b).filter((k) => !(fields as readonly string[]).includes(k));
+      if (unknown.length) return { status: 400, data: Object.fromEntries(unknown.sort().map((k) => [k, ['Not a field of the client terms.']])) };
+      const problems: Record<string, string[]> = {};
+      for (const k of fields) if (k in b && clean(b[k]).length > 300) problems[k] = ['Ensure this field has no more than 300 characters.'];
+      if (Object.keys(problems).length) return { status: 400, data: problems };
+      if (!fields.some((k) => k in b)) return { status: 400, data: { non_field_errors: ['Send at least one of: taxes, extra_work, acceptance.'] } };
+      const before = JSON.stringify([d.terms.taxes, d.terms.extra_work, d.terms.acceptance]);
+      for (const k of fields) if (k in b) d.terms[k] = clean(b[k]);
+      if (JSON.stringify([d.terms.taxes, d.terms.extra_work, d.terms.acceptance]) !== before) d.terms.confirmed_at = null;
+      return { status: 200, data: this.termsAnswer(g.id) };
+    }
+    return { status: 405, data: { detail: `Method "${method}" not allowed.` } };
   }
 
   // ── The file comes back (upload_views.py, upload_service.py, upload_serializers.py) ──

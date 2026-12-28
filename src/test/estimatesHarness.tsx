@@ -14,6 +14,7 @@ import { ConstructionStatusProvider } from '@/hooks/useConstructionStatus';
 import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
 import { EstimatesListPage } from '@/views/accounting/estimates/EstimatesListPage';
 import { EstimatePage } from '@/views/accounting/estimates/EstimatePage';
+import { ClientPage } from '@/views/accounting/estimates/ClientPage';
 import { UploadQuestionsPage } from '@/views/accounting/estimates/UploadQuestionsPage';
 import { Location, makeTestStore, projectsValue, DROPPED, CANCELLED, LOST } from './constructionHarness';
 import { ConstructionStub, emptyOrg, type Answer, type StubOrg } from './constructionStub';
@@ -141,6 +142,7 @@ export const renderEstimates = (
             <Routes>
               <Route path="/accounting/estimates" element={<EstimatesGate><EstimatesListPage /></EstimatesGate>} />
               <Route path="/accounting/estimates/:estimateId" element={<EstimatesGate><EstimatePage /></EstimatesGate>} />
+              <Route path="/accounting/estimates/:estimateId/client/:versionNo" element={<EstimatesGate><ClientPage /></EstimatesGate>} />
               <Route path="/accounting/estimates/uploads/:uploadId" element={<EstimatesGate><UploadQuestionsPage /></EstimatesGate>} />
               {(opts.routes ?? []).map((r) => (
                 <Route key={r.path} path={r.path} element={<EstimatesGate>{r.element}</EstimatesGate>} />

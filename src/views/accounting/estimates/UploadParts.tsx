@@ -245,13 +245,15 @@ const Refused: FC<{ view: Extract<UploadView, { kind: 'refused' }>; estimateId: 
   const [busy, setBusy] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const orgRef = useOrgNow();
   const again = async () => {
     if (!estimateId || inFlight.current) return;
+    const org = orgRef.current;
     inFlight.current = true;
     setBusy(true);
     setFileError(null);
     try {
-      const file = await downloadTemplate(estimateId);
+      const file = await downloadTemplate(estimateId, () => !!org && orgRef.current === org);
       if (file && !file.ok) setFileError(file.detail ?? T.T_FILE_FAILED);
     } finally {
       inFlight.current = false;

@@ -213,3 +213,21 @@ describe('no "Yes, this one" while that row\'s cost is not known', () => {
     expect(within(son).getByRole('button', { name: /^Try again/ })).toBeInTheDocument();
   });
 });
+
+describe('"Remove this person\'s details": one more sentence (CON-3U commit 4, AM-471)', () => {
+  it('says that uploaded Excel files and estimates given to a client keep what was typed in them', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    await user.click(screen.getByRole('button', { name: 'Edit Sam Lee' }));
+    await user.click(within(form('Edit Sam Lee')).getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('button', { name: "Remove this person's details" }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove the details of Sam Lee?' });
+    const said = within(dialog).getAllByText(/./, { selector: 'p' }).map((p) => p.textContent);
+    expect(said).toEqual([
+      'Their name, phone number and e-mail address are removed. This cannot be undone.',
+      'Their past hourly costs stay in your records, without their name.',
+      'Excel files you uploaded and estimates you gave to a client keep what was typed in them.',
+    ]);
+  });
+});

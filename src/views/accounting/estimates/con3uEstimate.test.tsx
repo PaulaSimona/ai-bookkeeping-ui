@@ -490,6 +490,23 @@ describe('another business chosen in the middle', () => {
   });
 });
 
+describe('a file asked for before another business was chosen (commit 4, downloadFile keep)', () => {
+  it('"Download to revise" answers after the change: no file is saved', async () => {
+    const e = seedMaple(w.es, 'org-1');
+    w.cs.orgs['org-2'] = constructionOrg();
+    const view = open(e);
+    await waitFor(() => expect(itemsTable()).toBeInTheDocument());
+    const release = w.holdNext('GET', (u) => u.endsWith('template.xlsx'));
+    reviseButton().click();
+    await waitFor(() => expect(w.sent().some((s) => s.endsWith('template.xlsx'))).toBe(true));
+    h.org.activeOrgId = 'org-2';
+    view.rerenderSame();
+    release();
+    await settle();
+    expect(saved).toEqual([]);
+  });
+});
+
 describe('privacy', () => {
   it('no amount, name or job in the address, the console or a store; the version number only', async () => {
     const log = vi.spyOn(console, 'log');

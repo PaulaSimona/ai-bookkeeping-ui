@@ -34,10 +34,12 @@ import { Banner, button2Cls, buttonCls, linkCls, money, readSetupRefusal, useOne
 import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
 import { NewEstimateBox } from './EstimateBox';
 import { UploadControl } from './UploadParts';
+import { TermsBox, useTerms } from './TermsBox';
 import * as T from './texts';
 
 export const ESTIMATES_PATH = '/accounting/estimates';
 export const estimatePath = (id: string) => `${ESTIMATES_PATH}/${encodeURIComponent(id)}`;
+export const clientPath = (id: string, no: number) => `${estimatePath(id)}/client/${no}`;
 
 interface Loaded<V> {
   orgId: string;
@@ -92,6 +94,7 @@ interface Page {
 }
 
 export const EstimatesListPage: FC = () => {
+  const pageOrg = useOrgNow();
   const [params, setParams] = useSearchParams();
   const filter = filterOf(params.get('result'));
   const page = pageOf(params.get('page'));
@@ -125,7 +128,8 @@ export const EstimatesListPage: FC = () => {
     setBoxOpen(false);
     list.refetch();
     summary.refetch();
-    const file = await downloadTemplate(estimate.id);
+    const org = pageOrg.current;
+    const file = await downloadTemplate(estimate.id, () => !!org && pageOrg.current === org);
     if (file === null) return;
     setNotice(file.ok ? { ok: true, words: T.made(estimate.number) } : { ok: false, words: T.madeNoFile(estimate.number) });
     newRef.current?.focus();
@@ -161,6 +165,7 @@ export const EstimatesListPage: FC = () => {
         <div className="mt-4">
           <UploadControl estimateId={null} label={T.T_UPLOAD_FILE} />
         </div>
+        <WordsOnEstimates />
 
         {boxOpen && (
           <div className="mt-4">
@@ -362,13 +367,15 @@ const NoFile: FC<{ row: EstimateRow }> = ({ row }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const orgRef = useOrgNow();
   const download = async () => {
     if (inFlight.current) return;
+    const org = orgRef.current;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const file = await downloadTemplate(row.id);
+      const file = await downloadTemplate(row.id, () => !!org && orgRef.current === org);
       if (file && !file.ok) setError(file.detail ?? T.T_FILE_FAILED);
     } finally {
       inFlight.current = false;
@@ -457,6 +464,60 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
         <p id={errorId} className="mt-1 text-xs text-red-600">
           {error}
         </p>
+      )}
+    </div>
+  );
+};
+
+// "Words on your estimates": the company's three sentences (the words box),
+// here because Settings is outside CON-3U's files (report §1). Read when opened.
+const WordsOnEstimates: FC = () => {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(false);
+  const terms = useTerms(open);
+  const opener = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="mt-3">
+      <button
+        ref={opener}
+        type="button"
+        className={linkCls}
+        aria-expanded={open}
+        onClick={() => {
+          setDone(false);
+          setOpen((o) => !o);
+        }}
+      >
+        {T.T_WORDS_LINK}
+      </button>
+      {done && <SuccessMessage className="mt-3">{T.T_WORDS_SAVED}</SuccessMessage>}
+      {open && (
+        <div className="mt-3">
+          {terms.terms ? (
+            <TermsBox
+              terms={terms.terms}
+              onConfirmed={(t) => {
+                terms.set(t);
+                setOpen(false);
+                setDone(true);
+                opener.current?.focus();
+              }}
+              onCancel={() => {
+                setOpen(false);
+                opener.current?.focus();
+              }}
+            />
+          ) : terms.error ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Banner text={terms.error} className="" />
+              <button type="button" className={button2Cls} onClick={terms.reload}>
+                {T.T_TRY_AGAIN}
+              </button>
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500">Loading…</p>
+          )}
+        </div>
       )}
     </div>
   );

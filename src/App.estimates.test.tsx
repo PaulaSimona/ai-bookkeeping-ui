@@ -183,6 +183,27 @@ describe('DENY on the address of an upload\'s questions', () => {
   });
 });
 
+describe('DENY on the address of a client page', () => {
+  const PAGE = '/accounting/estimates/e5700000-0000-4000-8000-0000000000aa/client/1';
+  for (const role of ['accountant', 'reviewer']) {
+    it(`the ${role}: /dashboard, no construction call (the server lets an accountant read it; the screen is the owner's)`, async () => {
+      w.cs.orgs[ORG].role = role;
+      renderAt(PAGE, { role });
+      await waitFor(() => expect(location()).toBe('/dashboard'));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(constructionCalls()).toEqual([]);
+    });
+  }
+  it('the owner, construction switched off: the one settings read, then /dashboard; no words, no page', async () => {
+    w.cs.orgs[ORG].settings = { available: true, enabled: false };
+    w.cs.orgs[ORG].sendsAvailable = true;
+    renderAt(PAGE);
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(constructionCalls()).toEqual(['GET /settings/']);
+  });
+});
+
 describe('the owner with construction on', () => {
   beforeEach(() => {
     w.cs.orgs[ORG].sendsAvailable = true;

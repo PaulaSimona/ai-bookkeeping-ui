@@ -226,9 +226,11 @@ export const saveBlob = (data: BlobPart, type: string, name: string) => {
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
 };
 
-export const downloadFile = async (url: string, fallbackName: string, type: string): Promise<Download | null> => {
+// `keep` is asked when the answer comes, before anything is saved: false (another
+// business was chosen, the page is gone) means silence, no file.
+export const downloadFile = async (url: string, fallbackName: string, type: string, keep: () => boolean = () => true): Promise<Download | null> => {
   const res: Res = await api.get(url, { responseType: 'blob' } as any);
-  if (res === null) return null;
+  if (res === null || !keep()) return null;
   if (res?.status === 200) {
     const header = res.headers?.['content-disposition'];
     saveBlob(res.data, type, filenameFromDisposition(typeof header === 'string' ? header : null, fallbackName));
@@ -245,8 +247,8 @@ export const downloadFile = async (url: string, fallbackName: string, type: stri
 };
 
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-export const downloadTemplate = (estimateId: string) => downloadFile(templateUrl(estimateId), 'Estimate.xlsx', XLSX);
-export const downloadRevision = (estimateId: string, no: number) => downloadFile(revisionUrl(estimateId, no), 'Estimate.xlsx', XLSX);
+export const downloadTemplate = (estimateId: string, keep?: () => boolean) => downloadFile(templateUrl(estimateId), 'Estimate.xlsx', XLSX, keep);
+export const downloadRevision = (estimateId: string, no: number, keep?: () => boolean) => downloadFile(revisionUrl(estimateId, no), 'Estimate.xlsx', XLSX, keep);
 
 // ── The file comes back (CON-3U commit 3) ────────────────────────────────────
 // upload_views.py: POST estimates/upload/ (multipart: file, optional
@@ -351,3 +353,58 @@ export const onHanded = (fn: () => void) => {
     listeners.delete(fn);
   };
 };
+
+// ── The client's page, its PDF and the company's words (CON-3U commit 4) ─────
+// estimate_views.VersionClientView (client/), client_views.py (client.pdf,
+// settings/client-terms/, settings/client-terms/confirm/).
+export const clientUrl = (estimateId: string, no: number) => `${versionUrl(estimateId, no)}client/`;
+export const clientPdfUrl = (estimateId: string, no: number) => `${versionUrl(estimateId, no)}client.pdf`;
+export const TERMS_URL = `${BASE}/settings/client-terms/`;
+export const TERMS_CONFIRM_URL = `${TERMS_URL}confirm/`;
+export const TERM_FIELDS = ['taxes', 'extra_work', 'acceptance'] as const;
+export type TermField = (typeof TERM_FIELDS)[number];
+
+export interface ClientPage {
+  company: { name: string; street_address: string; city: string; province_state: string; postal_code: string; phone: string };
+  number: string;
+  version_no: number;
+  estimate_date: string;
+  price_valid_until: string | null;
+  planned_start: string | null;
+  client: { name: string; contact: string };
+  job_name: string;
+  site_address: string;
+  estimator: { name: string; phone: string; email: string };
+  items: { description: string; quantity: string; unit: string; unit_price: string; item_total: string }[];
+  contract_amount: string;
+  tax_label: string;
+  tax_amount: string;
+  total_with_tax: string;
+  terms: {
+    valid_days: number | null;
+    payment_days: number | null;
+    holdback_percent: string | null;
+    included_text: string;
+    not_included_text: string;
+    taxes?: string;
+    extra_work?: string;
+    acceptance?: string;
+  };
+  cannot_print: string[];
+}
+export interface Terms {
+  taxes: string;
+  extra_work: string;
+  acceptance: string;
+  defaults: Record<TermField, string>;
+  changed: Record<TermField, boolean>;
+  confirmed: boolean;
+  confirmed_at: string | null;
+  max_length: number;
+}
+
+export const readClientPage = (estimateId: string, no: number) => api.get(clientUrl(estimateId, no));
+export const readTerms = () => api.get(TERMS_URL);
+export const patchTerms = (body: Partial<Record<TermField, string>>) => api.patch(TERMS_URL, body);
+export const confirmTerms = () => api.post(TERMS_CONFIRM_URL, {});
+export const downloadClientPdf = (estimateId: string, no: number, keep?: () => boolean) => downloadFile(clientPdfUrl(estimateId, no), 'Estimate.pdf', 'application/pdf', keep);
