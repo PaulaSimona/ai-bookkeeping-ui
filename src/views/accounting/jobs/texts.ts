@@ -86,3 +86,102 @@ export const openJob = (number: string) => `Open job ${number}`;
 
 // ── After it: the project's page ─────────────────────────────────────────────
 export const jobOpened = (number: string) => `Job ${number} is open.`;
+
+// ── Commit 2: the job on its project's page ─────────────────────────────────
+export const jobTitle = (number: string) => `Job ${number}`;
+export const STATE_WORDS: Record<string, string> = { open: 'Open', closed: 'Closed', undone: 'Undone' };
+export const T_JOB_LOADING = 'Loading the job…';
+export const T_JOB_FAILED = 'Could not load the job of this project.';
+export const T_TRY_AGAIN = 'Try again';
+export const T_SITE = 'Site address';
+export const T_ESTIMATE = 'Estimate';
+export const estimateVersion = (number: string, no: number) => `${number} V${no}`;
+export const T_CONTRACT = 'Contract amount';
+export const T_ACCEPTED_AMOUNT = 'Accepted';
+export const T_ITEMS_SUM = 'Sum of the items';
+export const T_HOLDBACK = 'Holdback';
+export const percentWords = (value: string | null | undefined) => `${plain(value ?? '0') || '0'}%`;
+export const T_DAYS_TO_PAY = 'Days to pay';
+export const T_NONE = '—';
+export const T_PEOPLE = 'People and dates';
+export const T_CHANGE = 'Change';
+export const T_CHANGE_TITLE = 'Change the people and the dates';
+export const T_SAVE = 'Save the changes';
+export const T_SAVING = 'Saving…';
+export const T_CHANGE_FAILED = 'Could not save the changes.';
+export const T_CHANGED = 'The changes are saved.';
+export const T_ACTION_LOST = 'We did not hear back from the server. The job below is as the server holds it now.';
+export const T_ACTION_CHECK_FAILED = 'We did not hear back from the server, and the job could not be read again.';
+export const sendTo = (name: string) => `Send the job to ${name}`;
+export const T_EMAIL = 'The e-mail';
+export const T_SEND_EMAIL = 'Send the job by e-mail';
+export const T_SENDING = 'Sending…';
+export const T_EMAIL_FAILED = 'Could not send the e-mail.';
+export const T_EMAIL_LOST = 'We did not hear back from the server. The e-mail may be on its way.';
+export const T_OPEN = 'Open';
+export const T_OPENING_PAPER = 'Opening…';
+export const T_REPLACE = 'Replace';
+export const T_ADD = 'Add';
+export const T_NO_PAPER = 'No paper yet.';
+export const olderKept = (n: number) => (n === 1 ? '1 older file is kept.' : `${n} older files are kept.`);
+export const T_OPEN_FAILED = 'Could not open the paper.';
+export const T_ITEMS = 'Items';
+export const T_ITEM = 'Item';
+export const T_QUANTITY = 'Quantity';
+export const T_UNIT_PRICE = 'Unit price';
+export const T_TOTAL = 'Total';
+export const T_CREW_HOURS = 'Crew hours';
+export const T_PLANNED_COST = 'Planned cost';
+export const COST_WORDS = { crew_cost: 'Crew', equipment_cost: 'Equipment', material_cost: 'Materials', subcontractor_cost: 'Subcontractor', item_cost: 'All' } as const;
+export const T_COSTS_PRIVATE = 'Your costs stay with you. The foreman and the client never see them.';
+export const T_CLOSE_JOB = 'Close the job';
+export const REASON_WORDS: Record<string, string> = { finished: 'Finished', cancelled: 'Client cancelled' };
+export const T_WHY = 'Why';
+export const T_CLOSE_DAY = 'Day';
+export const T_CLOSE_NOTE = 'Note';
+export const noteCount = (n: number) => `${n} of 300`;
+export const T_CLOSING = 'Closing…';
+export const T_CLOSE_ANYWAY = 'Close anyway';
+export const T_CLOSE_FAILED = 'Could not close the job.';
+export const openItemWords = (item: { code: string; amount: string; count: number }) => {
+  const n = item.count;
+  switch (item.code) {
+    case 'invoices_not_paid':
+      return `${n} ${n === 1 ? 'invoice' : 'invoices'} not paid, ${money(item.amount)}`;
+    case 'drafts_not_sent':
+      return `${n} ${n === 1 ? 'draft' : 'drafts'} not sent`;
+    case 'holdback_not_billed':
+      return `Holdback not billed, ${money(item.amount)}`;
+    case 'reported_not_billed':
+      return 'Reported, not billed';
+    default:
+      return `${item.code}, ${money(item.amount)}`;
+  }
+};
+export const closedWords = (reason: string | null, day: string) => `Closed on ${day}${reason ? `: ${REASON_WORDS[reason] ?? reason}` : ''}.`;
+export const T_REOPEN = 'Reopen';
+export const T_REOPEN_FAILED = 'Could not reopen the job.';
+export const T_UNDO = 'Undo the acceptance';
+export const T_UNDO_TITLE = 'Undo the acceptance?';
+export const undoKeeps = (number: string) => `The job keeps its number ${number} and is marked undone.`;
+export const T_UNDO_PROJECT = 'Its project is archived.';
+export const T_UNDO_ESTIMATE = 'The estimate is Pending again.';
+export const undoNobodyTold = (name: string | null) =>
+  name ? `No e-mail goes out: ${name} is not told. Tell them yourself.` : 'No e-mail goes out: nobody is told.';
+export const T_UNDO_FAILED = 'Could not undo the acceptance.';
+export const T_UNDO_SAVED_LOST = 'We did not hear back from the server, but the acceptance is undone.';
+export const FOUND_WORDS: Record<string, string> = {
+  journal_lines: 'entries in the books',
+  sales_invoices: 'invoices',
+  documents: 'documents',
+  bank_lines: 'bank lines',
+  daily_reports: 'daily reports',
+};
+export const foundWords = (codes: string[]) => `Found: ${codes.map((c) => FOUND_WORDS[c] ?? c).join(', ')}.`;
+export const T_CLOSE_INSTEAD = 'Close it instead';
+export const T_UNDONE = 'This acceptance was undone. The job keeps only its number.';
+export const T_OPEN_ESTIMATE = 'Open the estimate';
+export const heldBy = (number: string) => `Set by job ${number}.`;
+export const T_OPEN_PROJECT = 'Open the project';
+export const T_PHONE = 'Phone';
+export const T_EMAIL_ADDRESS = 'E-mail';

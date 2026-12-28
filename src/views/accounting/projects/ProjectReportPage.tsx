@@ -21,6 +21,11 @@
 // page says "Job 27-001 is open.", the server's note about an expired price
 // and the e-mail's answer (the acceptance's answer, handed over in memory for
 // this business and this project, taken once).
+// CON-4U commit 2: for the owner of a business with construction on (the
+// shared settings read of CON-3U), the job's part above the report (found by
+// the project's reference; the report waits for nothing of it) and, at the
+// end, "Undo the acceptance"; the Edit of a project held by a job keeps its
+// reference and customer as the job set them. Everybody else: no call more.
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
@@ -30,8 +35,10 @@ import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { type ProjectRow, type ProjectStatus } from '@/hooks/useProjects';
 import { useProjectReport, type ProjectReport, type ReassignedRow } from '@/hooks/useProjectReports';
 import { formatIsoDate } from '@/utils/dates';
-import { takeJobHanded, type Handed } from '@/hooks/useJobs';
+import { takeJobHanded, type Handed, type Job } from '@/hooks/useJobs';
+import { useConstructionSettings } from '@/hooks/useConstructionSetup';
 import { JobOpened } from '@/views/accounting/jobs/JobOpened';
+import { JobPart, JobUndo, heldNumber, useProjectJob } from '@/views/accounting/jobs/JobPart';
 import { lineCategoryLabel } from './AssignControls';
 import { formatMoney } from './money';
 import { ProjectForm, statusLabel, STATUS_VARIANT } from './ProjectsPage';
@@ -317,11 +324,12 @@ const Detail: FC<{ term: string; children: ReactNode }> = ({ term, children }) =
   </div>
 );
 
-const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; trackingFrom: string | null }> = ({
-  projectId,
-  openedFor,
-  trackingFrom,
-}) => {
+const ProjectReportBody: FC<{
+  projectId: string;
+  openedFor: string | null;
+  trackingFrom: string | null;
+  jobs?: { on: boolean; today: string | null; handed: Job | null };
+}> = ({ projectId, openedFor, trackingFrom, jobs }) => {
   const { activeOrgId, activeRole } = useOrgContext();
   const sameBusiness = activeOrgId === openedFor;
   const [from, setFrom] = useState(() => defaultFrom(trackingFrom));
@@ -338,6 +346,9 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
   const lastProject = useRef<ProjectRow | null>(null);
   if (data) lastProject.current = data.project;
   const badWindow = code === INVALID_WINDOW;
+  // CON-4U: the job of this project (owner, construction on).
+  const jobsOn = !!jobs?.on && sameBusiness;
+  const pj = useProjectJob(jobsOn, data?.project ?? lastProject.current, jobs?.handed ?? null);
 
   if (!sameBusiness) {
     return (
@@ -415,6 +426,7 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
             <div className="no-print">
               <ProjectForm
                 project={project}
+                heldBy={jobsOn ? heldNumber(pj) : null}
                 onAttempt={() => setNotice(null)}
                 onRefused={(refusal) => setNotice(noticeOf(refusal))}
                 onSaved={() => {
@@ -427,6 +439,8 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
           )}
         </>
       )}
+
+      {jobsOn && <JobPart pj={pj} today={jobs?.today ?? null} onProject={refetch} />}
 
       <div className="mt-6">
         <DateRange from={from} to={to} shownTo={shownTo} onFrom={setFrom} onTo={setTo} />
@@ -454,14 +468,18 @@ const ProjectReportBody: FC<{ projectId: string; openedFor: string | null; track
           <Disclosures items={data.disclosures} />
         </>
       )}
+      {jobsOn && <JobUndo pj={pj} onProject={refetch} />}
     </>
   );
 };
 
 export const ProjectReportPage: FC = () => {
   const { projectId = '' } = useParams();
-  const { activeOrgId } = useOrgContext();
+  const { activeOrgId, activeRole } = useOrgContext();
   const { settings, projectsOn, isLoading, error } = useProjectSettings();
+  // CON-4U: construction on, through the shared status (owners only).
+  const construction = useConstructionSettings(activeRole === 'owner' && projectsOn);
+  const jobsOn = activeRole === 'owner' && projectsOn && !!construction.settings?.available && !!construction.settings?.enabled;
   // The business this page was opened for (the first one known); a switch is
   // never followed.
   const opened = useRef(activeOrgId);
@@ -489,6 +507,7 @@ export const ProjectReportPage: FC = () => {
         projectId={projectId}
         openedFor={openedFor}
         trackingFrom={settings?.projects_tracking_from ?? null}
+        jobs={{ on: jobsOn, today: construction.settings?.today ?? null, handed: handedNow?.job ?? null }}
       />
     );
   } else if (settings !== null) {
