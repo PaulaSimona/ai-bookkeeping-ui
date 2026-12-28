@@ -8,6 +8,7 @@
 // Two presses in one moment make one call (useOneWrite).
 import { useId, useRef, useState, type FC, type FormEvent } from 'react';
 import { useOrgContext } from '@/context/OrgContext';
+import { useOrgNow } from '@/hooks/useOrgNow';
 import { PERSONS_URL, useConstructionList, type Person } from '@/hooks/useConstructionSetup';
 import {
   CLIENTS_URL,
@@ -140,8 +141,7 @@ export const NewEstimateBox: FC<{
   const [candidates, setCandidates] = useState<EstimateRow[] | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const sentJob = useRef<string | null>(null);
-  const orgRef = useRef(activeOrgId);
-  orgRef.current = activeOrgId;
+  const orgRef = useOrgNow();
   const { busy, run } = useOneWrite();
   const formRef = useFocusFirstError(fields);
   const titleId = useId();
@@ -293,8 +293,7 @@ export const DetailsBox: FC<{
   const v = useHeaderValues(estimate);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
-  const orgRef = useRef(activeOrgId);
-  orgRef.current = activeOrgId;
+  const orgRef = useOrgNow();
   const { busy, run } = useOneWrite();
   const formRef = useFocusFirstError(fields);
   const titleId = useId();

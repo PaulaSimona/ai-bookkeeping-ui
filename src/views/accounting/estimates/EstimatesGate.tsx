@@ -10,7 +10,7 @@
 //
 // The screens under it are drawn again from nothing at a change of business
 // (key): what one business read never shows under another.
-import { Fragment, type FC, type ReactNode } from 'react';
+import { Fragment, useEffect, type FC, type ReactNode } from 'react';
 import { useSelector } from 'react-redux';
 import { Navigate } from 'react-router-dom';
 import { PageLoader } from '@/components/Loader';
@@ -18,6 +18,7 @@ import { type RootState } from '@/store/store';
 import { useOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { useConstructionSettings } from '@/hooks/useConstructionSetup';
+import { dropHandedOf } from '@/hooks/useEstimates';
 import { ConstructionSettingsFailed } from '@/views/settings/ConstructionSettingsCard';
 import { DENIED_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
 
@@ -28,6 +29,8 @@ export const EstimatesGate: FC<{ children: ReactNode }> = ({ children }) => {
   const projects = useProjectSettings();
   const isOwner = hasTier2 === true && activeRole === 'owner' && activeOrgId !== null;
   const construction = useConstructionSettings(isOwner && projects.projectsOn);
+  // An upload answer handed over in memory belongs to one business only.
+  useEffect(() => dropHandedOf(activeOrgId), [activeOrgId]);
 
   if (!isOwner) return <Navigate to={DENIED_PATH} replace />;
   if (projects.isLoading) return <PageLoader />;

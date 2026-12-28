@@ -247,3 +247,107 @@ export const downloadFile = async (url: string, fallbackName: string, type: stri
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export const downloadTemplate = (estimateId: string) => downloadFile(templateUrl(estimateId), 'Estimate.xlsx', XLSX);
 export const downloadRevision = (estimateId: string, no: number) => downloadFile(revisionUrl(estimateId, no), 'Estimate.xlsx', XLSX);
+
+// ── The file comes back (CON-3U commit 3) ────────────────────────────────────
+// upload_views.py: POST estimates/upload/ (multipart: file, optional
+// estimate), GET estimates/uploads/<id>/, POST estimates/uploads/<id>/answers/.
+export const UPLOAD_URL = `${ESTIMATES_URL}upload/`;
+export const uploadUrl = (uploadId: string) => `${ESTIMATES_URL}uploads/${id(uploadId)}/`;
+export const answersUrl = (uploadId: string) => `${uploadUrl(uploadId)}answers/`;
+
+// xlsx_guard.MAX_UPLOAD_BYTES and the server's words for the two checks the
+// browser makes before sending (the ending .xlsx and the size).
+export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+
+export interface UploadChoice {
+  id: string;
+  label: string;
+  kind?: string;
+}
+export interface UploadQuestion {
+  id: string;
+  kind: string;
+  text: string;
+  places: string[];
+  choices: UploadChoice[];
+  remember?: boolean;
+}
+export interface PlacedWords {
+  place?: string;
+  code?: string;
+  detail?: string;
+}
+export interface RateToday {
+  name: string;
+  kind: string;
+  id: string;
+  detail: string;
+}
+export interface FileDifference {
+  compared: boolean;
+  differs?: boolean;
+  detail?: string;
+  items?: { item: number; description: string; file_unit_price: string; platform_unit_price: string }[];
+}
+export interface UploadAnswer {
+  id: string;
+  state: 'waiting' | 'done' | 'refused' | 'expired';
+  file_name: string;
+  estimate_id: string | null;
+  estimate_number: string | null;
+  version_no: number | null;
+  contract_amount: string | null;
+  questions: UploadQuestion[];
+  notes: PlacedWords[];
+  warnings: PlacedWords[];
+  rates_today: RateToday[];
+  file_difference: FileDifference | null;
+  created_at: string;
+}
+export interface Answer {
+  question: string;
+  choice: string;
+  remember?: boolean;
+}
+
+// axios 1.16 turns a FormData into JSON when the content type is JSON (the
+// client's default): the multipart type is named, and the browser adds the
+// boundary itself.
+export const sendFile = (file: File, estimateId: string | null) => {
+  const form = new FormData();
+  form.append('file', file);
+  if (estimateId) form.append('estimate', estimateId);
+  return api.post(UPLOAD_URL, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+export const readUpload = (uploadId: string) => api.get(uploadUrl(uploadId));
+export const sendAnswers = (uploadId: string, answers: Answer[]) => api.post(answersUrl(uploadId), { answers });
+
+// One upload answer handed from the page that sent the file to the page that
+// shows it, in memory only (never the address, history or a store), for the
+// business it belongs to. Taken once; another business drops it.
+let handed: { orgId: string; answer: UploadAnswer } | null = null;
+const listeners = new Set<() => void>();
+export const handOver = (orgId: string, answer: UploadAnswer) => {
+  handed = { orgId, answer };
+  listeners.forEach((l) => l());
+};
+export const takeHanded = (orgId: string | null, match: (a: UploadAnswer) => boolean): UploadAnswer | null => {
+  if (!handed || !orgId) return null;
+  if (handed.orgId !== orgId) {
+    handed = null;
+    return null;
+  }
+  if (!match(handed.answer)) return null;
+  const { answer } = handed;
+  handed = null;
+  return answer;
+};
+export const dropHandedOf = (activeOrgId: string | null) => {
+  if (handed && handed.orgId !== activeOrgId) handed = null;
+};
+export const onHanded = (fn: () => void) => {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+};

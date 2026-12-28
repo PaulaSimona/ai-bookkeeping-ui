@@ -119,3 +119,42 @@ export const totalWithTax = (label: string) => `Total contract with ${label || '
 export const T_CLIENT_SEES = 'The client sees only quantities, unit prices and totals. Hours, costs, markup and indirect costs stay with you.';
 export const T_DOWNLOAD_REVISE = 'Download to revise';
 export const T_TO_CHANGE = 'To change a number, download the file, change it in Excel and upload it.';
+
+// ── The file comes back (commit 3) ───────────────────────────────────────────
+export const T_UPLOAD = 'Upload';
+export const T_UPLOAD_FILE = 'Upload a file';
+export const T_UPLOAD_NEW = 'Upload a new version';
+export const T_DROP = 'or drop the Excel file here';
+export const T_READING = 'Reading your file…';
+export const T_UPLOAD_FAILED = 'The file could not be uploaded.';
+export const T_UPLOAD_LOST = 'We could not hear back from the server. Upload the file again: if it was saved, we will say so.';
+export const T_IT_IS_SAVED = 'It is saved.';
+export const T_TEMPLATE_AGAIN = 'Download the template again';
+export const T_PROBLEMS_CELL = 'Cell';
+export const T_PROBLEMS_SHEET = 'Sheet';
+export const T_PROBLEMS_WHAT = 'What is wrong';
+export const showAll = (n: number) => `Show all ${n}`;
+export const problemsListed = (listed: number, count: number) => `The file has ${count} problems; the first ${listed} are listed.`;
+export const openVersion = (no: number) => `Open V${no}`;
+export const savedAs = (no: number, amount: string, taxLabel: string) => `Saved as V${no}. Total contract ${amount} before ${taxLabel || 'tax'}.`;
+export const T_RATES_TITLE = 'Rates that are not today\'s';
+export const T_RATES_HOW = 'To use today\'s rates, press "Download to revise", save the file and upload it.';
+export const T_DIFFERENCE_TITLE = 'Your file and the platform';
+export const itemDiffers = (item: number, description: string, file: string, platform: string) =>
+  `Item ${item}, ${description}: your file ${file}, the platform ${platform}.`;
+export const T_NOTES_TITLE = 'Notes';
+export const T_WARNINGS_TITLE = 'Warnings';
+export const weNeed = (n: number) => (n === 1 ? 'We need 1 answer.' : `We need ${n} answers.`);
+export const T_REMEMBER = 'Remember this for next time';
+export const T_SEARCH = 'Search';
+export const T_NO_MATCH = 'Nothing matches.';
+export const T_SAVE_ESTIMATE = 'Save the estimate';
+export const saveAsV = (no: number) => `Save as V${no}`;
+export const answersLeft = (n: number) => (n === 1 ? 'Answer 1 more question to save.' : `Answer ${n} more questions to save.`);
+export const T_LEAVE = 'Leave it';
+export const T_LEAVE_NOTE = 'Your file waits. Open this page again to answer later.';
+export const T_ANSWERS_LOST = 'Your answers may not be saved. Press the button again: the same answers make the same version.';
+export const answeredAs = (no: number) => `These answers are saved as V${no}.`;
+export const T_NOT_WAITING = 'This file is no longer waiting for answers. Upload the file again.';
+export const T_UPLOAD_READ_FAILED = 'Could not load this upload.';
+export const T_YOUR_FILE = 'Your file';

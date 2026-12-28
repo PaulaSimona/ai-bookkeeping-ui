@@ -15,16 +15,20 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import api from '@/utils/api';
 import { Card } from '@/components/t2/Card';
 import { useOrgContext } from '@/context/OrgContext';
+import { useOrgNow } from '@/hooks/useOrgNow';
 import { companyToday, useConstructionSettings } from '@/hooks/useConstructionSetup';
 import {
   downloadRevision,
   downloadTemplate,
   readEstimate,
+  onHanded,
   readVersion,
+  takeHanded,
   type Estimate,
   type MaterialLine,
   type ResourceLine,
   type Res,
+  type UploadAnswer,
   type Version,
   type VersionItem,
   type VersionRow,
@@ -32,6 +36,7 @@ import {
 import { SuccessMessage } from '@/views/accounting/projects/shared';
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { DetailsBox } from './EstimateBox';
+import { DoneReport, UploadControl } from './UploadParts';
 import { ESTIMATES_PATH } from './EstimatesListPage';
 import { before, longDay, percent, plain, shortDay } from './format';
 import * as T from './texts';
@@ -51,8 +56,7 @@ export const EstimatePage: FC = () => {
   const { activeOrgId } = useOrgContext();
   const { settings } = useConstructionSettings(true);
   const today = companyToday(settings);
-  const orgRef = useRef(activeOrgId);
-  orgRef.current = activeOrgId;
+  const orgRef = useOrgNow();
 
   const [est, setEst] = useState<Loaded<Estimate> | null>(null);
   const [revision, setRevision] = useState(0);
@@ -61,6 +65,25 @@ export const EstimatePage: FC = () => {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string[] | null>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  // A done upload of this estimate, handed over in memory by the page that
+  // sent the file (this one or the list, or the questions page).
+  const [done, setDone] = useState<UploadAnswer | null>(null);
+  useEffect(() => {
+    const take = (fresh: boolean) => {
+      const answer = takeHanded(orgRef.current, (a) => a.state === 'done' && a.estimate_id === estimateId);
+      if (!answer) return;
+      setDone(answer);
+      setNotice(null);
+      if (fresh) reread();
+    };
+    take(false);
+    return onHanded(() => take(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estimateId]);
+  const reread = () => {
+    setVersions({});
+    setRevision((r) => r + 1);
+  };
 
   useEffect(() => {
     if (!activeOrgId) return;
@@ -214,14 +237,24 @@ export const EstimatePage: FC = () => {
       {notice && <SuccessMessage className="mt-4">{notice.join(' ')}</SuccessMessage>}
 
       {estimate.versions.length === 0 ? (
-        <NoVersion estimateId={estimate.id} />
+        <NoVersion estimateId={estimate.id} onSaved={reread} />
       ) : (
         <>
           <Versions ordered={ordered} shownNo={shownNo} onShow={show} />
           {inForce && shownNo !== null && shownNo !== inForce.version_no && (
             <p className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{T.lookingAt(shownNo, inForce.version_no)}</p>
           )}
+          {done && <DoneReport answer={done} taxLabel={done.version_no !== null ? versions[done.version_no]?.value?.tax_label ?? null : null} />}
           {shownNo !== null && <Actions estimateId={estimate.id} versionNo={shownNo} />}
+          <div className="mt-3">
+            <UploadControl
+              estimateId={estimate.id}
+              label={T.T_UPLOAD_NEW}
+              knownVersions={estimate.versions.length}
+              onSaved={reread}
+              current={inForce ? { no: inForce.version_no, onShow: () => show(inForce.version_no) } : null}
+            />
+          </div>
           {shown?.orgId === activeOrgId && shown?.error && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Banner text={shown.error} className="" />
@@ -326,7 +359,7 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode }> 
   );
 };
 
-const NoVersion: FC<{ estimateId: string }> = ({ estimateId }) => {
+const NoVersion: FC<{ estimateId: string; onSaved: () => void }> = ({ estimateId, onSaved }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
@@ -352,6 +385,9 @@ const NoVersion: FC<{ estimateId: string }> = ({ estimateId }) => {
         </button>
       </div>
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+      <div className="mt-3">
+        <UploadControl estimateId={estimateId} label={T.T_UPLOAD} primary knownVersions={0} onSaved={onSaved} />
+      </div>
     </Card>
   );
 };

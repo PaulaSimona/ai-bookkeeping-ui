@@ -14,6 +14,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FC } from 'react'
 import { Link, useSearchParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOrgContext } from '@/context/OrgContext';
+import { useOrgNow } from '@/hooks/useOrgNow';
 import {
   LIST_PAGE_SIZE,
   RESULTS,
@@ -32,6 +33,7 @@ import { Pager, SuccessMessage } from '@/views/accounting/projects/shared';
 import { Banner, button2Cls, buttonCls, linkCls, money, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
 import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
 import { NewEstimateBox } from './EstimateBox';
+import { UploadControl } from './UploadParts';
 import * as T from './texts';
 
 export const ESTIMATES_PATH = '/accounting/estimates';
@@ -154,6 +156,10 @@ export const EstimatesListPage: FC = () => {
               {T.T_NEW}
             </button>
           </div>
+        </div>
+
+        <div className="mt-4">
+          <UploadControl estimateId={null} label={T.T_UPLOAD_FILE} />
         </div>
 
         {boxOpen && (
@@ -378,6 +384,7 @@ const NoFile: FC<{ row: EstimateRow }> = ({ row }) => {
         </button>
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
+      <UploadControl compact estimateId={row.id} label={T.T_UPLOAD} knownVersions={0} />
     </div>
   );
 };
@@ -389,8 +396,7 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
   onCounts,
 }) => {
   const { activeOrgId } = useOrgContext();
-  const orgRef = useRef(activeOrgId);
-  orgRef.current = activeOrgId;
+  const orgRef = useOrgNow();
   const { busy, run } = useOneWrite();
   const [error, setError] = useState<string | null>(null);
   const labelId = useId();

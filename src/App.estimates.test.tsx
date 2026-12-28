@@ -162,6 +162,27 @@ describe('DENY on the address of one estimate', () => {
   });
 });
 
+describe('DENY on the address of an upload\'s questions', () => {
+  const ASK = '/accounting/estimates/uploads/u9100000-0000-4000-8000-0000000000aa';
+  for (const role of ['accountant', 'reviewer']) {
+    it(`the ${role}: /dashboard, no construction call`, async () => {
+      w.cs.orgs[ORG].role = role;
+      renderAt(ASK, { role });
+      await waitFor(() => expect(location()).toBe('/dashboard'));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(constructionCalls()).toEqual([]);
+    });
+  }
+  it('the owner, construction switched off: the one settings read, then /dashboard; the upload is never read', async () => {
+    w.cs.orgs[ORG].settings = { available: true, enabled: false };
+    w.cs.orgs[ORG].sendsAvailable = true;
+    renderAt(ASK);
+    await waitFor(() => expect(location()).toBe('/dashboard'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(constructionCalls()).toEqual(['GET /settings/']);
+  });
+});
+
 describe('the owner with construction on', () => {
   beforeEach(() => {
     w.cs.orgs[ORG].sendsAvailable = true;

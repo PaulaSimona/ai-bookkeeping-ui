@@ -427,6 +427,31 @@ describe('another business chosen in the middle', () => {
   });
 });
 
+describe('another business chosen while "New estimate" waits (commit 3, useOrgNow)', () => {
+  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('button', { name: 'New estimate' }));
+    return screen.findByRole('form', { name: 'New estimate' });
+  };
+  const create = (form: HTMLElement) => within(form).getByRole('button', { name: 'Create and download the template' });
+  it('the estimate is made in the first business, the answer comes after the change: no template is asked for, no words', async () => {
+    w.cs.orgs['org-2'] = constructionOrg();
+    const user = userEvent.setup();
+    const view = renderEstimates();
+    const form = await open(user);
+    await user.type(within(form).getByLabelText('Job name'), 'Kingsway parkade repair');
+    const release = w.holdNext('POST', (u) => u.endsWith('/estimates/'));
+    await user.click(create(form));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    h.org.activeOrgId = 'org-2';
+    view.rerenderSame();
+    release();
+    await settle();
+    expect(w.sent().filter((s) => s.endsWith('template.xlsx'))).toEqual([]);
+    expect(screen.queryByText(/is made/)).toBeNull();
+    expect(saved).toEqual([]);
+  });
+});
+
 describe('privacy', () => {
   it('no amount, name or job in the address or the console; the list holds no money in a store', async () => {
     const log = vi.spyOn(console, 'log');

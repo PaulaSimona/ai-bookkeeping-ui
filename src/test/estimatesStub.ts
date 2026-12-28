@@ -56,6 +56,23 @@ export interface EstimatesOrg {
   seq: number;
   // template_writer: 409 list_too_long for the next template of this business.
   listTooLong: string | null;
+  // upload_service: the uploads of this business, and the files kept as a version
+  // (the real server keys them by the bytes' sha256; the stand-in by name and size).
+  uploads: StubUpload[];
+  kept: Record<string, number>;
+}
+
+export interface StubUpload {
+  id: string;
+  state: 'waiting' | 'done' | 'refused' | 'expired';
+  file_name: string;
+  key: string;
+  estimate: StubEstimate | null;
+  version: StubVersion | null;
+  questions: Record<string, any>[];
+  recipe: Record<string, any>;
+  extras: Record<string, any>;
+  created_at: string;
 }
 
 export const MAPLE = maple as Record<string, any>;
@@ -93,7 +110,7 @@ export class EstimatesStub {
   ) {}
 
   of(orgId: string): EstimatesOrg {
-    if (!this.data[orgId]) this.data[orgId] = { estimates: [], clients: [], seq: 0, listTooLong: null };
+    if (!this.data[orgId]) this.data[orgId] = { estimates: [], clients: [], seq: 0, listTooLong: null, uploads: [], kept: {} };
     return this.data[orgId];
   }
 
@@ -257,6 +274,15 @@ export class EstimatesStub {
       return { status: 200, data: { total: all.length, ...counts, win_rate: decided ? (counts.won / decided).toFixed(4) : null } };
     }
 
+    if (path === '/estimates/upload/' && method === 'POST') return this.upload(body);
+    if ((m = path.match(/^\/estimates\/uploads\/([^/]+)\/$/)) && method === 'GET') {
+      const g = this.gate();
+      if ('status' in g) return g;
+      const u = this.of(g.id).uploads.find((x) => x.id === m![1]);
+      return u ? { status: 200, data: this.uploadAnswer(u) } : notFound();
+    }
+    if ((m = path.match(/^\/estimates\/uploads\/([^/]+)\/answers\/$/)) && method === 'POST') return this.answers(m[1], b);
+
     if ((m = path.match(/^\/estimates\/([^/]+)\/$/)) && m[1] !== 'summary' && m[1] !== 'upload') {
       const g = this.gate();
       if ('status' in g) return g;
@@ -332,6 +358,96 @@ export class EstimatesStub {
     return { status: 404, data: { detail: 'Not found.' } };
   }
 
+  // ── The file comes back (upload_views.py, upload_service.py, upload_serializers.py) ──
+  // What the next file of a given name does (stub only: the real server reads
+  // the bytes; the name never decides anything there).
+  scenarios: Record<string, (u: StubUpload, d: EstimatesOrg, orgId: string) => Answer | null> = {};
+  // Added to the next done answer (rates_today, file_difference, notes, warnings).
+  nextExtras: Record<string, any> | null = null;
+
+  uploadAnswer(u: StubUpload) {
+    const v = u.version;
+    const e = u.estimate;
+    return {
+      id: u.id, state: u.state, file_name: u.file_name,
+      estimate_id: e ? e.id : null, estimate_number: e ? e.number : null,
+      version_no: v ? v.version_no : null, contract_amount: v ? money(v.answer.contract_amount) : null,
+      questions: u.state === 'waiting' ? u.questions : [],
+      notes: u.extras.notes ?? [], warnings: u.extras.warnings ?? [], rates_today: v ? u.extras.rates_today ?? [] : [],
+      file_difference: v ? u.extras.file_difference ?? { compared: true, differs: false } : null,
+      created_at: u.created_at,
+    };
+  }
+
+  private finish(u: StubUpload, d: EstimatesOrg, orgId: string) {
+    if (!u.estimate) {
+      u.estimate = this.createEstimate(orgId, { job_name: 'Maple St warehouse floor', client_name: 'Harbourview Property Group', client_contact: 'M. Chen', site_address: '1480 Maple St, Burnaby' });
+    }
+    u.version = this.storeVersion(u.estimate, u.recipe, 'upload');
+    u.state = 'done';
+    d.kept[u.key] = u.version.version_no;
+  }
+
+  upload(body: unknown): Answer {
+    const g = this.gate();
+    if ('status' in g) return g;
+    const d = this.of(g.id);
+    const form = body instanceof FormData ? body : null;
+    const file = form?.get('file');
+    if (!(file instanceof File)) return { status: 400, data: { file: ['No file was submitted.'] } };
+    if (file.size > 2 * 1024 * 1024) return refusal(400, 'file_too_large', 'The file is larger than 2 MB. Our template is far smaller: remove pictures and upload it again.');
+    const estimateId = form!.get('estimate');
+    let estimate: StubEstimate | null = null;
+    if (typeof estimateId === 'string' && estimateId) {
+      estimate = this.find(g.id, estimateId);
+      if (!estimate) return notFound();
+    }
+    const key = `${file.name}|${file.size}`;
+    const u: StubUpload = {
+      id: estId('u91'), state: 'waiting', file_name: file.name, key, estimate, version: null, questions: [],
+      recipe: MAPLE.v2_201, extras: this.nextExtras ?? { notes: MAPLE.upload_done_201.notes, file_difference: MAPLE.upload_done_201.file_difference },
+      created_at: `${this.cs.today}T22:01:43.492261+00:00`,
+    };
+    this.nextExtras = null;
+    const scenario = this.scenarios[file.name];
+    const early = scenario ? scenario(u, d, g.id) : null;
+    if (early) return early;
+    if (key in d.kept) return refusal(409, 'already_uploaded', `This file is already V${d.kept[key]}.`);
+    d.uploads.push(u);
+    if (u.questions.length) return { status: 202, data: this.uploadAnswer(u) };
+    if (estimate) {
+      const current = this.visible(estimate);
+      if (current && current.status === 'current' && JSON.stringify(current.answer.items) === JSON.stringify(u.recipe.items) && current.answer.contract_amount === u.recipe.contract_amount) {
+        d.uploads.pop();
+        return refusal(409, 'nothing_changed', `Nothing changed since V${current.version_no}.`);
+      }
+    }
+    this.finish(u, d, g.id);
+    return { status: 201, data: this.uploadAnswer(u) };
+  }
+
+  answers(id: string, b: Body): Answer {
+    const g = this.gate();
+    if ('status' in g) return g;
+    const d = this.of(g.id);
+    const u = d.uploads.find((x) => x.id === id);
+    if (!u) return notFound();
+    const list = b.answers;
+    if (!Array.isArray(list) || list.length === 0) return { status: 400, data: { answers: list === undefined ? ['This field is required.'] : ['This list may not be empty.'] } };
+    if (u.state === 'done') return { status: 200, data: this.uploadAnswer(u) };
+    if (u.state !== 'waiting') return refusal(409, 'upload_expired', 'This upload has expired. Upload the file again.');
+    const offered = Object.fromEntries(u.questions.map((q) => [q.id, q]));
+    const chosen: Record<string, string> = {};
+    for (const a of list as Record<string, any>[]) {
+      const q = offered[a.question];
+      if (!q || !q.choices.some((c: { id: string }) => c.id === a.choice)) return refusal(400, 'answer_not_offered', 'An answer is not one of the choices offered.');
+      chosen[q.id] = a.choice;
+    }
+    if (u.questions.some((q) => !(q.id in chosen))) return refusal(400, 'answers_missing', 'Answer every question.');
+    this.finish(u, d, g.id);
+    return { status: 200, data: this.uploadAnswer(u) };
+  }
+
   // GET /api/accounting/counterparties/<id>/ (CounterpartyDetailView): the name only is read.
   counterparty(id: string): Answer {
     const org = this.activeOrg() ?? Object.keys(this.cs.orgs)[0];
@@ -358,3 +474,59 @@ export const seedMaple = (s: EstimatesStub, orgId: string, versions: 0 | 1 | 2 =
   if (versions >= 2) s.storeVersion(e, MAPLE.v2_201, 'upload', 'Slab at 15 %');
   return e;
 };
+
+// ── Upload scenarios (stub only; see the report: what the real answers lack) ──
+// Maple St's questions as con3 stored them; its choice list says "…5 more of
+// the company's crews and machines": the stand-in fills those five with
+// made-up machines (Pump 1 … Pump 5). Answered, the stand-in stores V1's
+// recipe (80,452.00): the report's answer after the questions (78,487.00)
+// comes without its items.
+export const mapleQuestions = (): Record<string, any>[] =>
+  (MAPLE.upload_waiting_202.questions as Record<string, any>[]).map((q) => ({
+    ...q,
+    choices: (q.choices as Record<string, any>[]).flatMap((c) =>
+      c.id ? [c] : Array.from({ length: 5 }, (_, i) => ({ id: `e7000000-0000-4000-8000-00000000000${i + 1}`, label: `Pump ${i + 1}`, kind: 'machine' })),
+    ),
+  }));
+
+export const asks = (questions: () => Record<string, any>[], recipe: Record<string, any> = MAPLE.v1_201) =>
+  (u: StubUpload) => {
+    u.questions = questions();
+    u.recipe = recipe;
+    return null;
+  };
+
+// n questions; every third one has 12 choices (a list with search), the others 3.
+export const manyQuestions = (n: number) => () =>
+  Array.from({ length: n }, (_, i) => {
+    const many = i % 3 === 2;
+    return {
+      id: `q${i + 1}`, kind: 'line', text: `Your file says 'Machine ${i + 1}'. Which of yours is it?`,
+      places: [`Crew and equipment C${9 + i}`],
+      choices: [
+        ...Array.from({ length: many ? 11 : 2 }, (_, j) => ({ id: `e7100000-0000-4000-8000-${String(i * 100 + j).padStart(12, '0')}`, label: `Machine ${i + 1}-${j + 1}`, kind: 'machine' })),
+        { id: 'file', label: 'It is another machine: use the name and the rate in the file', kind: 'other' },
+      ],
+      ...(i % 2 === 0 ? { remember: true } : {}),
+    };
+  });
+
+export const refuses = (status: number, data: Record<string, unknown>) => () => ({ status, data }) as Answer;
+
+// upload_service.FileProblems: n problems as the reader words them.
+export const fileProblems = (n: number, count = n) =>
+  refuses(400, {
+    code: 'file_problems', detail: 'The file has problems. Fix them in Excel and upload again.', problem_count: count,
+    problems: Array.from({ length: n }, (_, i) => ({ sheet: 'Crew and equipment', cell: `E${7 + i}`, code: 'not_a_number', detail: `Hours must be a number; the cell holds "x${i + 1}".` })),
+  });
+
+export const OLDER_TEMPLATE = 'This file is an older template. Download the template again and copy your numbers into it.';
+export const LAYOUT_CHANGED = 'The layout of the sheet "Items" was changed. Download the template again and copy your numbers into it.';
+export const STORE_DOWN = 'Your file could not be saved just now, so nothing was changed. Try again in a few minutes.';
+
+// rates_today as upload_service.rates_today words them (n lines, "then … today").
+export const ratesToday = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    name: `Crew ${i + 1}`, kind: 'crew', id: `c7000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    then: '232.00', today: '240.00', then_day: '2026-12-20', detail: `Crew ${i + 1} was $232.00 on 20 December and is $240.00 today.`,
+  }));
