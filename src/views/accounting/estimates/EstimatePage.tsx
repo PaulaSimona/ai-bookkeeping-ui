@@ -10,6 +10,11 @@
 // details": the clients and the people when it opens, then one PATCH.
 //
 // The version shown stands in the address (?v=1): a number, never an amount.
+//
+// F-5 (AM-511 B 9): when the tab becomes visible again the estimate is read
+// again (one GET), so a version stored meanwhile in another tab is shown in
+// force; at most once in 30 seconds, never while a call of the page is out
+// (a read, a download, an upload) or a box is open.
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import api from '@/utils/api';
@@ -42,6 +47,7 @@ import { before, longDay, percent, plain, shortDay } from './format';
 import * as T from './texts';
 
 type Loaded<V> = { orgId: string; value: V | null; error: string | null; notFound: boolean };
+export const REREAD_GAP_MS = 30_000;
 
 const errorOf = (res: Res, fallback: string) =>
   res?.status === 404 || res?.status === 403 ? (typeof res?.data?.detail === 'string' ? res.data.detail : fallback) : fallback;
@@ -65,6 +71,21 @@ export const EstimatePage: FC = () => {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string[] | null>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
+  // F-5: the calls of this page that are out, the box, the last estimate read.
+  const out = useRef(0);
+  const busy = useCallback((on: boolean) => {
+    out.current = Math.max(0, out.current + (on ? 1 : -1));
+  }, []);
+  const tracked = useCallback(
+    <V,>(call: Promise<V>): Promise<V> => {
+      busy(true);
+      return call.finally(() => busy(false));
+    },
+    [busy],
+  );
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const lastRead = useRef(0);
   // A done upload of this estimate, handed over in memory by the page that
   // sent the file (this one or the list, or the questions page).
   const [done, setDone] = useState<UploadAnswer | null>(null);
@@ -89,7 +110,8 @@ export const EstimatePage: FC = () => {
     if (!activeOrgId) return;
     let cancelled = false;
     const orgId = activeOrgId;
-    void readEstimate(estimateId).then((res: Res) => {
+    lastRead.current = Date.now();
+    void tracked(readEstimate(estimateId)).then((res: Res) => {
       if (cancelled || res === null) return;
       if (res?.status === 200 && res.data?.id) setEst({ orgId, value: res.data as Estimate, error: null, notFound: false });
       else setEst((prev) => ({ orgId, value: prev?.orgId === orgId ? prev.value : null, error: errorOf(res, T.T_ESTIMATE_FAILED), notFound: res?.status === 404 }));
@@ -97,7 +119,18 @@ export const EstimatePage: FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [activeOrgId, estimateId, revision]);
+  }, [activeOrgId, estimateId, revision, tracked]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (out.current > 0 || editingRef.current) return;
+      if (Date.now() - lastRead.current < REREAD_GAP_MS) return;
+      setRevision((r) => r + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   const estimate = est && est.orgId === activeOrgId ? est.value : null;
 
@@ -106,7 +139,7 @@ export const EstimatePage: FC = () => {
   useEffect(() => {
     if (!linkedId) return;
     let cancelled = false;
-    void api.get(`/api/accounting/counterparties/${encodeURIComponent(linkedId)}/`).then((res: Res) => {
+    void tracked(api.get(`/api/accounting/counterparties/${encodeURIComponent(linkedId)}/`)).then((res: Res) => {
       if (!cancelled && res?.status === 200 && typeof res.data?.name === 'string') setLinked({ id: linkedId, name: res.data.name });
     });
     return () => {
@@ -126,7 +159,7 @@ export const EstimatePage: FC = () => {
     (no: number) => {
       const orgId = orgRef.current;
       if (!orgId) return;
-      void readVersion(estimateId, no).then((res: Res) => {
+      void tracked(readVersion(estimateId, no)).then((res: Res) => {
         if (res === null || orgRef.current !== orgId) return;
         setVersions((all) => ({
           ...all,
@@ -134,7 +167,7 @@ export const EstimatePage: FC = () => {
         }));
       });
     },
-    [estimateId],
+    [estimateId, tracked],
   );
   useEffect(() => {
     if (shownNo !== null && !versions[shownNo]) loadVersion(shownNo);
@@ -237,7 +270,7 @@ export const EstimatePage: FC = () => {
       {notice && <SuccessMessage className="mt-4">{notice.join(' ')}</SuccessMessage>}
 
       {estimate.versions.length === 0 ? (
-        <NoVersion estimateId={estimate.id} onSaved={reread} />
+        <NoVersion estimateId={estimate.id} onSaved={reread} onBusy={busy} />
       ) : (
         <>
           <Versions ordered={ordered} shownNo={shownNo} onShow={show} />
@@ -249,6 +282,7 @@ export const EstimatePage: FC = () => {
             <Actions
               estimateId={estimate.id}
               versionNo={shownNo}
+              onBusy={busy}
               extra={
                 <Link to={clientPath(estimate.id, shownNo)} className={`inline-flex items-center ${button2Cls}`}>
                   {T.T_CLIENT_PDF}
@@ -262,6 +296,7 @@ export const EstimatePage: FC = () => {
               label={T.T_UPLOAD_NEW}
               knownVersions={estimate.versions.length}
               onSaved={reread}
+              onBusy={busy}
               current={inForce ? { no: inForce.version_no, onShow: () => show(inForce.version_no) } : null}
             />
           </div>
@@ -327,7 +362,7 @@ const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no:
 // "Download to revise": a version that does not fit the Excel file is refused
 // (409 version_too_long): the server's sentence under the button, no file and
 // no "try again" (the button stays off for that version).
-const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode }> = ({ estimateId, versionNo, extra }) => {
+const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; onBusy: (on: boolean) => void }> = ({ estimateId, versionNo, extra, onBusy }) => {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ no: number; words: string; final: boolean } | null>(null);
   const inFlight = useRef(false);
@@ -339,6 +374,7 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode }> 
     const org = orgRef.current;
     inFlight.current = true;
     setBusy(true);
+    onBusy(true);
     setRefused(null);
     try {
       const file = await downloadRevision(estimateId, versionNo, () => !!org && orgRef.current === org);
@@ -346,6 +382,7 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode }> 
     } finally {
       inFlight.current = false;
       setBusy(false);
+      onBusy(false);
     }
   };
   return (
@@ -371,7 +408,7 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode }> 
   );
 };
 
-const NoVersion: FC<{ estimateId: string; onSaved: () => void }> = ({ estimateId, onSaved }) => {
+const NoVersion: FC<{ estimateId: string; onSaved: () => void; onBusy: (on: boolean) => void }> = ({ estimateId, onSaved, onBusy }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
@@ -381,6 +418,7 @@ const NoVersion: FC<{ estimateId: string; onSaved: () => void }> = ({ estimateId
     const org = orgRef.current;
     inFlight.current = true;
     setBusy(true);
+    onBusy(true);
     setError(null);
     try {
       const file = await downloadTemplate(estimateId, () => !!org && orgRef.current === org);
@@ -388,6 +426,7 @@ const NoVersion: FC<{ estimateId: string; onSaved: () => void }> = ({ estimateId
     } finally {
       inFlight.current = false;
       setBusy(false);
+      onBusy(false);
     }
   };
   return (
@@ -400,7 +439,7 @@ const NoVersion: FC<{ estimateId: string; onSaved: () => void }> = ({ estimateId
       </div>
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
       <div className="mt-3">
-        <UploadControl estimateId={estimateId} label={T.T_UPLOAD} primary knownVersions={0} onSaved={onSaved} />
+        <UploadControl estimateId={estimateId} label={T.T_UPLOAD} primary knownVersions={0} onSaved={onSaved} onBusy={onBusy} />
       </div>
     </Card>
   );

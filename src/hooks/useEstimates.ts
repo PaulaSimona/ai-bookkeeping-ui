@@ -382,13 +382,14 @@ export interface ClientPage {
   total_with_tax: string;
   terms: {
     valid_days: number | null;
-    payment_days: number | null;
+    payment_days: number; // NOT NULL, 0 to 365 (models.py, con_version_payment_days_bounds)
     holdback_percent: string | null;
     included_text: string;
     not_included_text: string;
-    taxes?: string;
-    extra_work?: string;
-    acceptance?: string;
+    // client_page.build asserts every key of TERMS_KEYS: the three sentences are always sent.
+    taxes: string;
+    extra_work: string;
+    acceptance: string;
   };
   cannot_print: string[];
 }

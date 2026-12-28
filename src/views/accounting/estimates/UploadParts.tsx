@@ -11,7 +11,7 @@
 //   a lost answer → the estimate is read (from its page): a new version means
 //                  it is saved; else "Upload the file again"; when the same
 //                  file then comes back already_uploaded: "It is saved."
-// The browser checks only the ending .xlsx and the 2 MB, in the server's words.
+// The browser checks only the file's ending and the 2 MB, in the server's words.
 import { useCallback, useEffect, useId, useRef, useState, type FC } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useOrgContext } from '@/context/OrgContext';
@@ -32,9 +32,21 @@ import {
 import { button2Cls, buttonCls, money as moneyOf } from '@/views/accounting/construction/parts';
 import * as T from './texts';
 
-// xlsx_guard.WORDS, the server's own sentences for the two checks made here first.
+// xlsx_guard.WORDS (backend 111c87f), the server's own sentences for the
+// checks made here first: an older Excel file (.xls) and a workbook with
+// macros (.xlsm) get the sentence the server gives them (F-6), any other
+// ending the "not a workbook" one, and the 2 MB.
 export const NOT_AN_EXCEL_FILE = 'This is not an Excel workbook (.xlsx).';
+export const OLD_OR_PROTECTED_EXCEL =
+  'This is an older Excel file (.xls) or a file with a password. Save it as an Excel workbook (.xlsx) without a password and upload it again.';
+export const MACROS = 'The file contains macros. Save it as an Excel workbook (.xlsx) without macros and upload it again.';
 export const FILE_TOO_LARGE = 'The file is larger than 2 MB. Our template is far smaller: remove pictures and upload it again.';
+const notAWorkbook = (name: string): UploadView | null => {
+  if (/\.xlsx$/iu.test(name)) return null;
+  if (/\.xls$/iu.test(name)) return { kind: 'refused', code: 'old_or_protected_excel', words: OLD_OR_PROTECTED_EXCEL, problems: [], count: 0 };
+  if (/\.xlsm$/iu.test(name)) return { kind: 'refused', code: 'macros', words: MACROS, problems: [], count: 0 };
+  return { kind: 'refused', code: 'not_an_excel_file', words: NOT_AN_EXCEL_FILE, problems: [], count: 0 };
+};
 const TEMPLATE_AGAIN = new Set(['older_template', 'layout_changed', 'not_our_template']);
 const CALM = new Set(['already_uploaded', 'nothing_changed']);
 
@@ -69,7 +81,7 @@ const refusalOf = (res: Res): UploadView => {
   return { kind: 'refused', code: null, words: T.T_UPLOAD_FAILED, problems: [], count: 0 };
 };
 
-export const useUpload = (opts: { estimateId: string | null; knownVersions?: number; onSaved?: () => void }) => {
+export const useUpload = (opts: { estimateId: string | null; knownVersions?: number; onSaved?: () => void; onBusy?: (on: boolean) => void }) => {
   const { activeOrgId } = useOrgContext();
   const navigate = useNavigate();
   const [view, setView] = useState<UploadView>({ kind: 'idle' });
@@ -77,12 +89,16 @@ export const useUpload = (opts: { estimateId: string | null; knownVersions?: num
   const lostFiles = useRef(new Set<string>());
   const orgRef = useOrgNow();
   const { estimateId, knownVersions, onSaved } = opts;
+  // The page is told while the file is out (F-5: no read again meanwhile).
+  const onBusy = useRef(opts.onBusy);
+  onBusy.current = opts.onBusy;
 
   const start = useCallback(
     async (file: File) => {
       if (inFlight.current) return;
-      if (!/\.xlsx$/iu.test(file.name)) {
-        setView({ kind: 'refused', code: 'not_an_excel_file', words: NOT_AN_EXCEL_FILE, problems: [], count: 0 });
+      const wrongKind = notAWorkbook(file.name);
+      if (wrongKind) {
+        setView(wrongKind);
         return;
       }
       if (file.size > MAX_UPLOAD_BYTES) {
@@ -92,6 +108,7 @@ export const useUpload = (opts: { estimateId: string | null; knownVersions?: num
       const org = orgRef.current;
       if (!org) return;
       inFlight.current = true;
+      onBusy.current?.(true);
       setView({ kind: 'running', name: file.name });
       try {
         const res: Res = await sendFile(file, estimateId);
@@ -135,6 +152,7 @@ export const useUpload = (opts: { estimateId: string | null; knownVersions?: num
         setView(refusalOf(res));
       } finally {
         inFlight.current = false;
+        onBusy.current?.(false);
       }
     },
     [estimateId, knownVersions, navigate, onSaved],
@@ -155,10 +173,11 @@ export const UploadControl: FC<{
   compact?: boolean;
   knownVersions?: number;
   onSaved?: () => void;
+  onBusy?: (on: boolean) => void;
   // nothing_changed on an estimate's page: a button to its version in force.
   current?: { no: number; onShow: () => void } | null;
-}> = ({ estimateId, label, primary = false, compact = false, knownVersions, onSaved, current }) => {
-  const { view, start } = useUpload({ estimateId, knownVersions, onSaved });
+}> = ({ estimateId, label, primary = false, compact = false, knownVersions, onSaved, onBusy, current }) => {
+  const { view, start } = useUpload({ estimateId, knownVersions, onSaved, onBusy });
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const inputId = useId();
@@ -203,43 +222,42 @@ export const UploadControl: FC<{
   );
 };
 
-export const UploadStatus: FC<{ view: UploadView; estimateId: string | null; current: { no: number; onShow: () => void } | null }> = ({ view, estimateId, current }) => {
-  if (view.kind === 'idle') return <div role="status" aria-live="polite" className="sr-only" />;
-  if (view.kind === 'running') {
-    return (
-      <p role="status" aria-live="polite" className="mt-3 text-sm text-gray-800">
-        <span className="font-medium">{view.name}</span> · {T.T_READING}
-      </p>
-    );
-  }
-  if (view.kind === 'saved') {
-    return (
-      <p role="status" className="mt-3 text-sm font-medium text-green-800">
-        {T.T_IT_IS_SAVED}
-      </p>
-    );
-  }
-  if (view.kind === 'lost') {
-    return (
-      <p role="alert" className="mt-3 text-sm text-red-700">
-        {T.T_UPLOAD_LOST}
-      </p>
-    );
-  }
-  if (view.kind === 'calm') {
-    return (
-      <div role="status" className="mt-3 flex flex-wrap items-center gap-3">
-        <p className="text-sm text-gray-800">{view.words}</p>
-        {view.code === 'nothing_changed' && current && (
-          <button type="button" className={button2Cls} onClick={current.onShow}>
-            {T.openVersion(current.no)}
-          </button>
-        )}
-      </div>
-    );
-  }
-  return <Refused view={view} estimateId={estimateId} />;
+// F-10: one line for the screen reader that stays in the page: the sentence
+// of what happened is always this same element, only its text changes (a
+// region born with its text, or replaced, may never be read). The table of
+// problems and the buttons stand after it, outside the line.
+const LINE_CLS: Record<UploadView['kind'], string> = {
+  idle: 'sr-only',
+  running: 'mt-3 text-sm text-gray-800',
+  saved: 'mt-3 text-sm font-medium text-green-800',
+  lost: 'mt-3 text-sm text-red-700',
+  calm: 'mt-3 text-sm text-gray-800',
+  refused: 'mt-3 text-lg font-semibold text-red-800',
 };
+
+export const UploadStatus: FC<{ view: UploadView; estimateId: string | null; current: { no: number; onShow: () => void } | null }> = ({ view, estimateId, current }) => (
+  <>
+    <p role="status" aria-live="polite" className={LINE_CLS[view.kind]}>
+      {view.kind === 'running' ? (
+        <>
+          <span className="font-medium">{view.name}</span> · {T.T_READING}
+        </>
+      ) : view.kind === 'saved' ? (
+        T.T_IT_IS_SAVED
+      ) : view.kind === 'lost' ? (
+        T.T_UPLOAD_LOST
+      ) : view.kind === 'calm' || view.kind === 'refused' ? (
+        view.words
+      ) : null}
+    </p>
+    {view.kind === 'calm' && view.code === 'nothing_changed' && current && (
+      <button type="button" className={`mt-2 ${button2Cls}`} onClick={current.onShow}>
+        {T.openVersion(current.no)}
+      </button>
+    )}
+    {view.kind === 'refused' && <Refused view={view} estimateId={estimateId} />}
+  </>
+);
 
 const Refused: FC<{ view: Extract<UploadView, { kind: 'refused' }>; estimateId: string | null }> = ({ view, estimateId }) => {
   const [busy, setBusy] = useState(false);
@@ -261,8 +279,7 @@ const Refused: FC<{ view: Extract<UploadView, { kind: 'refused' }>; estimateId: 
     }
   };
   return (
-    <div role="alert" className="mt-3">
-      <p className="text-lg font-semibold text-red-800">{view.words}</p>
+    <div>
       {view.problems.length > 0 && <ProblemsTable problems={view.problems} count={view.count} />}
       {view.code && TEMPLATE_AGAIN.has(view.code) && estimateId && (
         <div className="mt-2">
@@ -277,6 +294,8 @@ const Refused: FC<{ view: Extract<UploadView, { kind: 'refused' }>; estimateId: 
 };
 
 const FIRST = 20;
+// F-8: one column, the server's sentence; it already names the sheet and the
+// cell (estimate_reader.problem: "<sheet> <cell>: …"), so no place is said twice.
 export const ProblemsTable: FC<{ problems: Problem[]; count: number }> = ({ problems, count }) => {
   const [all, setAll] = useState(false);
   const shown = all ? problems : problems.slice(0, FIRST);
@@ -287,12 +306,6 @@ export const ProblemsTable: FC<{ problems: Problem[]; count: number }> = ({ prob
           <thead className="bg-gray-50 text-left text-xs font-medium text-gray-600">
             <tr>
               <th scope="col" className="px-3 py-2">
-                {T.T_PROBLEMS_SHEET}
-              </th>
-              <th scope="col" className="px-3 py-2">
-                {T.T_PROBLEMS_CELL}
-              </th>
-              <th scope="col" className="px-3 py-2">
                 {T.T_PROBLEMS_WHAT}
               </th>
             </tr>
@@ -300,8 +313,6 @@ export const ProblemsTable: FC<{ problems: Problem[]; count: number }> = ({ prob
           <tbody className="divide-y divide-gray-100 align-top">
             {shown.map((p, i) => (
               <tr key={`${p.sheet}-${p.cell}-${i}`}>
-                <td className="px-3 py-2 text-gray-800">{p.sheet ?? ''}</td>
-                <td className="px-3 py-2 font-mono text-gray-800">{p.cell ?? ''}</td>
                 <td className="px-3 py-2 text-gray-900">{p.detail}</td>
               </tr>
             ))}
@@ -322,15 +333,50 @@ export const ProblemsTable: FC<{ problems: Problem[]; count: number }> = ({ prob
 const RATES_FIRST = 10;
 const placed = (w: PlacedWords) => [w.place, w.detail].filter(Boolean).join(': ');
 
+// The server's notes and warnings, in its words (a done upload, and above the
+// questions of a waiting one: F-7).
+export const NotesAndWarnings: FC<{ answer: Pick<UploadAnswer, 'notes' | 'warnings'> }> = ({ answer }) => (
+  <>
+    {(
+      [
+        [T.T_NOTES_TITLE, answer.notes ?? []],
+        [T.T_WARNINGS_TITLE, answer.warnings ?? []],
+      ] as const
+    )
+      .filter(([, list]) => list.length > 0)
+      .map(([title, list]) => (
+        <div key={title}>
+          <h2 className="font-semibold text-gray-900">{title}</h2>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-800">
+            {list.map((n, i) => (
+              <li key={i}>{placed(n)}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+  </>
+);
+
 export const DoneReport: FC<{ answer: UploadAnswer; taxLabel: string | null }> = ({ answer, taxLabel }) => {
   const [allRates, setAllRates] = useState(false);
   const rates: RateToday[] = answer.rates_today ?? [];
   const shownRates = allRates ? rates : rates.slice(0, RATES_FIRST);
   const diff: FileDifference | null = answer.file_difference;
+  // F-10: after the save the focus goes to "Saved as V<n> …" (once, when it shows).
+  const savedLine = useRef<HTMLParagraphElement>(null);
+  const focused = useRef(false);
+  const savedShown = answer.version_no !== null && answer.contract_amount !== null && taxLabel !== null;
+  useEffect(() => {
+    if (!savedShown || focused.current) return;
+    focused.current = true;
+    savedLine.current?.focus();
+  }, [savedShown]);
   return (
-    <div role="status" className="mt-4 space-y-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm">
-      {answer.version_no !== null && answer.contract_amount !== null && taxLabel !== null && (
-        <p className="text-base font-semibold text-green-900">{T.savedAs(answer.version_no, moneyOf(answer.contract_amount), taxLabel)}</p>
+    <div className="mt-4 space-y-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm">
+      {savedShown && (
+        <p ref={savedLine} tabIndex={-1} className="text-base font-semibold text-green-900 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]">
+          {T.savedAs(answer.version_no!, moneyOf(answer.contract_amount!), taxLabel!)}
+        </p>
       )}
       {rates.length > 0 && (
         <div>
@@ -361,26 +407,7 @@ export const DoneReport: FC<{ answer: UploadAnswer; taxLabel: string | null }> =
           )}
         </div>
       )}
-      {answer.notes?.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-gray-900">{T.T_NOTES_TITLE}</h2>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-800">
-            {answer.notes.map((n, i) => (
-              <li key={i}>{placed(n)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {answer.warnings?.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-gray-900">{T.T_WARNINGS_TITLE}</h2>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-800">
-            {answer.warnings.map((n, i) => (
-              <li key={i}>{placed(n)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <NotesAndWarnings answer={answer} />
     </div>
   );
 };

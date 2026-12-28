@@ -1,10 +1,11 @@
 // /accounting/estimates/uploads/<id> (CON-3U commit 3) — the server's
 // questions about a file it read: "We need N answers.", each question with
 // its cells, up to 7 choices as radios, more as a list with search, "Remember
-// this for next time" ticked where the server offers it. One button, closed
-// until every question is answered (it says how many are left). "Leave it"
-// goes back: the file waits (the server does not say until when, so neither
-// does the page). Reopened from the address (Back, reload, a bookmark), the
+// this for next time" ticked where the server offers it; the server's notes
+// and warnings stand above the questions (F-7). One button, closed until
+// every question is answered (it says how many are left). "Leave it" goes
+// back; to answer later the same file is uploaded again (nothing in the app
+// lists a waiting upload: F-1). Reopened from the address (Back, reload, a bookmark), the
 // page reads the upload again: still waiting, done (its version), or no
 // longer waiting.
 //
@@ -28,7 +29,7 @@ import {
 } from '@/hooks/useEstimates';
 import { Banner, button2Cls, buttonCls, fieldCls, useOneWrite } from '@/views/accounting/construction/parts';
 import { ESTIMATES_PATH, estimatePath } from './EstimatesListPage';
-import { UploadControl } from './UploadParts';
+import { NotesAndWarnings, UploadControl } from './UploadParts';
 import * as T from './texts';
 
 const RADIOS_UP_TO = 7;
@@ -196,6 +197,11 @@ const Questions: FC<{ answer: UploadAnswer }> = ({ answer }) => {
       <p className="mt-1 text-sm text-gray-600">
         {T.T_YOUR_FILE}: <span className="font-medium text-gray-800">{answer.file_name}</span>
       </p>
+      {(answer.notes?.length > 0 || answer.warnings?.length > 0) && (
+        <div className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+          <NotesAndWarnings answer={answer} />
+        </div>
+      )}
       <ol className="mt-4 space-y-4">
         {questions.map((q, i) => (
           <li key={q.id}>

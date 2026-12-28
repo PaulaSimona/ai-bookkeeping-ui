@@ -2,6 +2,7 @@
 // build report). The server's own words (refusals, notes, questions) are
 // never copied here: the screens show what the server sends.
 import type { Result } from '@/hooks/useEstimates';
+import { plain } from './format';
 
 // ── The list (commit 1) ──────────────────────────────────────────────────────
 export const T_TITLE = 'Estimates';
@@ -130,8 +131,6 @@ export const T_UPLOAD_FAILED = 'The file could not be uploaded.';
 export const T_UPLOAD_LOST = 'We could not hear back from the server. Upload the file again: if it was saved, we will say so.';
 export const T_IT_IS_SAVED = 'It is saved.';
 export const T_TEMPLATE_AGAIN = 'Download the template again';
-export const T_PROBLEMS_CELL = 'Cell';
-export const T_PROBLEMS_SHEET = 'Sheet';
 export const T_PROBLEMS_WHAT = 'What is wrong';
 export const showAll = (n: number) => `Show all ${n}`;
 export const problemsListed = (listed: number, count: number) => `The file has ${count} problems; the first ${listed} are listed.`;
@@ -152,7 +151,7 @@ export const T_SAVE_ESTIMATE = 'Save the estimate';
 export const saveAsV = (no: number) => `Save as V${no}`;
 export const answersLeft = (n: number) => (n === 1 ? 'Answer 1 more question to save.' : `Answer ${n} more questions to save.`);
 export const T_LEAVE = 'Leave it';
-export const T_LEAVE_NOTE = 'Your file waits. Open this page again to answer later.';
+export const T_LEAVE_NOTE = 'To answer later, upload the same file again. We will ask the same questions.';
 export const T_ANSWERS_LOST = 'Your answers may not be saved. Press the button again: the same answers make the same version.';
 export const answeredAs = (no: number) => `These answers are saved as V${no}.`;
 export const T_NOT_WAITING = 'This file is no longer waiting for answers. Upload the file again.';
@@ -188,17 +187,37 @@ const characters = (n: number) => (n === 1 ? '1 character' : `${n} characters`);
 export const charactersLeft = (n: number) => (n >= 0 ? `${characters(n)} left` : `${characters(-n)} too many`);
 export const T_TERM_EMPTY = 'Empty puts the default back.';
 export const T_IS_DEFAULT = 'This is the default.';
-// Client page labels.
-export const T_ESTIMATE_LABEL = 'Estimate';
-export const T_DATE_LABEL = 'Date';
-export const T_VALID_LABEL = 'Price valid until';
-export const T_START_LABEL = 'Planned start';
+// The client's page: the words of the PDF (construction/estimate_pdf.py
+// build_flowables at backend 111c87f), in the PDF's order (AM-510 A, AM-511 B 1).
+export const pdfHeading = (number: string, no: number) => `ESTIMATE \u2014 ${number} V${no}`;
+export const T_PDF_CLIENT = 'Client';
+export const T_PDF_CONTACT = 'Contact';
+export const T_PDF_JOB = 'Job';
+export const T_PDF_SITE = 'Site address';
+export const T_PDF_START = 'Planned start';
+export const T_PDF_ESTIMATOR = 'Estimator';
+export const T_PDF_PHONE = 'Phone';
+export const T_PDF_EMAIL = 'Email';
+export const T_PDF_DATE = 'Date';
+export const T_PDF_VALID = 'Valid until';
+export const T_PDF_ITEM = 'Item';
+export const T_DESCRIPTION = 'Description';
 export const T_QUANTITY = 'Quantity';
 export const T_UNIT = 'Unit';
-export const T_DESCRIPTION = 'Description';
 export const T_TOTAL = 'Total';
-export const T_INCLUDED = 'Included';
+export const T_INCLUDED = 'Included in the price';
 export const T_NOT_INCLUDED = 'Not included';
-export const paymentDays = (n: number) => `Payment: ${n} days.`;
-export const holdbackOf = (percent: string) => `Holdback: ${percent}.`;
-export const validDays = (n: number) => `This price is valid for ${n} days.`;
+export const T_PDF_TERMS = 'Terms';
+export const T_PDF_ACCEPTANCE = 'Client acceptance';
+export const T_SIGN_BY = 'Accept by signature';
+export const SIGN_LINES = ['Name', 'Title', 'Signature', 'Date'] as const;
+export const T_PO_BY = 'Or accept by purchase order';
+export const PO_LINES = ['PO number', 'PO date', 'PO amount', 'Approved by'] as const;
+// estimate_pdf.payment_sentence, word for word: "1 day", and the holdback
+// clause only above 0 (the percent as typed, without trailing zeros).
+export const paymentSentence = (days: number, holdbackPercent: string | null | undefined): string => {
+  const sentence = `Payment: ${days} ${days === 1 ? 'day' : 'days'} after each progress invoice`;
+  const holdback = plain(holdbackPercent ?? '');
+  if (holdback && Number(holdback) > 0) return `${sentence}, less a ${holdback}% holdback that is paid at the end of the job.`;
+  return `${sentence}.`;
+};

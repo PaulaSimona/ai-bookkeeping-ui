@@ -200,7 +200,7 @@ describe('the browser checks only the ending and the size, in the server\'s word
 });
 
 describe('refused: the server\'s words, large', () => {
-  it('file_problems: a table of sheet, cell and what is wrong; 20 first, "Show all 25"', async () => {
+  it('file_problems: a table of one column, the server\'s sentence (it names the sheet and the cell; no place said twice); 20 first, "Show all 25"', async () => {
     w.es.scenarios['Maple St.xlsx'] = fileProblems(25);
     const user = userEvent.setup();
     await openList();
@@ -208,9 +208,12 @@ describe('refused: the server\'s words, large', () => {
     const words = await screen.findByText('The file has problems. Fix them in Excel and upload again.');
     expect(words.className).toContain('text-lg');
     const table = screen.getByRole('table');
-    expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Sheet', 'Cell', 'What is wrong']);
+    expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['What is wrong']);
     expect(within(table).getAllByRole('row')).toHaveLength(21);
-    expect(within(table).getAllByRole('row')[1].textContent).toBe('Crew and equipmentE7Hours must be a number; the cell holds "x1".');
+    expect([...within(table).getAllByRole('row')[1].querySelectorAll('td')].map((c) => c.textContent)).toEqual([
+      'Crew and equipment E7: "x1" is not a number we can read. Type the number only, with a point for decimals.',
+    ]);
+    expect(table.textContent!.match(/Crew and equipment E7\b/g)).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Show all 25' }));
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(26);
   });
@@ -430,12 +433,13 @@ describe('questions (202): /accounting/estimates/uploads/<id>', () => {
     expect(posts('/answers/')).toHaveLength(1);
   });
 
-  it('"Leave it" goes back to the estimate; the file waits; the address opens the questions again (bookmark): one read of the upload', async () => {
+  it('"Leave it" goes back to the estimate; under it the true way to answer later (F-1); the address opens the questions again (bookmark): one read of the upload', async () => {
     const e = seedMaple(w.es, 'org-1', 2);
     w.es.scenarios['Maple St.xlsx'] = asks(mapleQuestions);
     const user = userEvent.setup();
     await toQuestions(e);
-    expect(screen.getByText('Your file waits. Open this page again to answer later.')).toBeInTheDocument();
+    expect(screen.getByText('To answer later, upload the same file again. We will ask the same questions.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('Open this page again');
     const id = w.es.data['org-1'].uploads[0].id;
     await user.click(screen.getByRole('button', { name: 'Leave it' }));
     expect(location()).toBe(estimatePage(e));

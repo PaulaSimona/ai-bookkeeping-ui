@@ -609,11 +609,18 @@ export const manyQuestions = (n: number) => () =>
 
 export const refuses = (status: number, data: Record<string, unknown>) => () => ({ status, data }) as Answer;
 
-// upload_service.FileProblems: n problems as the reader words them.
+// upload_service.FileProblems: n problems as the reader words them
+// (estimate_reader.number, not_a_number at 111c87f: the sentence names the
+// sheet and the cell itself).
 export const fileProblems = (n: number, count = n) =>
   refuses(400, {
     code: 'file_problems', detail: 'The file has problems. Fix them in Excel and upload again.', problem_count: count,
-    problems: Array.from({ length: n }, (_, i) => ({ sheet: 'Crew and equipment', cell: `E${7 + i}`, code: 'not_a_number', detail: `Hours must be a number; the cell holds "x${i + 1}".` })),
+    problems: Array.from({ length: n }, (_, i) => ({
+      sheet: 'Crew and equipment',
+      cell: `E${7 + i}`,
+      code: 'not_a_number',
+      detail: `Crew and equipment E${7 + i}: "x${i + 1}" is not a number we can read. Type the number only, with a point for decimals.`,
+    })),
   });
 
 export const OLDER_TEMPLATE = 'This file is an older template. Download the template again and copy your numbers into it.';
