@@ -12,12 +12,21 @@
 // button that opens the Projects tab. Nothing is shown as saved before the
 // server's answer; two presses send one call; a 409 settings_changed reads
 // again and keeps what was typed.
+//
+// CON-14c (AM-507 C 1): while construction is for sale, the OWNER whose
+// answer says available: false sees the tab too, locked: the Construction
+// card of the plans page ("Book a call", "Request setup"), no switch, no
+// setup, and no construction call beyond Settings' one read. The card's
+// buttons stand only from a ready status, for the owner, with no deletion
+// open (the shared status read).
 import { useId, useRef, useState, type FC, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOptionalOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { SETTINGS_FAILED, type ConstructionSettingsState } from '@/hooks/useConstructionSetup';
+import { useSubscriptionStatus } from '@/hooks/useSubscriptionStatus';
+import { ConstructionCard } from '@/pages/accounting/ConstructionCard';
 import { SETTINGS_PROJECTS_PATH } from '@/views/accounting/projects/shared';
 import { ConstructionSetup } from '@/views/accounting/construction/ConstructionSetup';
 import { Banner, button2Cls, buttonCls, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
@@ -34,6 +43,15 @@ export const ConstructionSettingsFailed: FC<{ retry: () => void }> = ({ retry })
     </button>
   </Card>
 );
+
+// CON-14c: the locked tab. Settings draws it only while the sale is on; the
+// card itself stays drawn by that state (forSale), never by its own default.
+export const ConstructionLockedTab: FC = () => {
+  const { phase, data } = useSubscriptionStatus();
+  const s = phase === 'ready' ? data : null;
+  const canRequest = s !== null && s.can_manage === true && s.deletion_scheduled_for == null;
+  return <ConstructionCard forSale canRequest={canRequest} />;
+};
 
 export const ConstructionSettingsTab: FC<{ construction: ConstructionSettingsState }> = ({ construction }) => {
   const activeOrgId = useOptionalOrgContext()?.activeOrgId ?? null;

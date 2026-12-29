@@ -37,17 +37,19 @@ const tableRoot = () => {
 };
 
 describe('G61b R-12: the invoice table scrolls sideways on a phone', () => {
-  it('under 768 px the table is at least 36rem wide inside a sideways scroller', () => {
+  // CON-14c (widths of the four lists, restated as listed before writing):
+  // the frame is TableShell's own phone frame, 42rem.
+  it('under 768 px the table is at least 42rem wide inside its own sideways frame', () => {
     const root = tableRoot();
-    const minW = root.parentElement as HTMLElement;
-    const scroller = minW.parentElement as HTMLElement;
-    expect(minW.className).toBe('not-print:max-md:min-w-[36rem]');
-    expect(scroller.className).toBe('not-print:max-md:overflow-x-auto');
+    const minW = root.firstElementChild as HTMLElement;
+    expect(minW.className).toBe('not-print:max-md:min-w-[var(--t2-phone-floor)]');
+    expect(minW.style.getPropertyValue('--t2-phone-floor')).toBe('42rem');
+    expect(root.className).toBe('overflow-hidden not-print:max-md:overflow-x-auto');
   });
 
   it('from 768 px up nothing changes: TableShell has no minWidth of its own', () => {
     const root = tableRoot();
-    expect(root.className).toBe('overflow-hidden');
+    expect(root.className).toBe('overflow-hidden not-print:max-md:overflow-x-auto');
     // No element of the table carries a min-width (G61b review R-9: true with
     // and without the inner wrapper that con1-setup's TableShell drops).
     expect(root.querySelector('[style*="min-width"]')).toBeNull();

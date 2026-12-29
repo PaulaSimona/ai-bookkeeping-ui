@@ -226,6 +226,8 @@ export const CounterpartyManager: FC<{ config: RoleConfig }> = ({ config }) => {
           ) : (
             <TableShell
               columns={columns}
+              // CON-14c: on a phone the list slides sideways inside its frame.
+              phoneMinWidth="56rem"
               isEmpty={!isLoading && items.length === 0}
               empty={archivedTab ? config.emptyArchived : config.emptyActive}
             >
