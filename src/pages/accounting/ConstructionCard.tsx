@@ -17,14 +17,16 @@
 // CON-14c (AM-507, AM-518 C): not for sale until the release. While
 // CONSTRUCTION_FOR_SALE is false the card is nothing at all: no word, no
 // node, no call, on the plans page and in Settings. The Manager turns the
-// sale on by setting it to true. Tests choose the state by the `forSale`
-// parameter, never by editing the constant.
+// sale on by setting it to true (CON-14d: in '@/constants/constructionSale').
+// Tests choose the state by the `forSale` parameter, never by editing the
+// constant.
 import { type FC, type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import api from '@/utils/api';
 import { useOptionalOrgContext } from '@/context/OrgContext';
 import { userKeyOf } from '@/utils/activeOrg';
 import { type RootState } from '@/store/store';
+import { CONSTRUCTION_FOR_SALE } from '@/constants/constructionSale';
 
 // AM-454 (3): "the foreman's daily report" leaves the sentence while the daily
 // report (CON-6) is not live (CON-14c: false; the Manager turns it on).
@@ -34,8 +36,10 @@ export const contractorsLine = (dailyReport: boolean): string =>
   `For contractors: from your Excel estimate to the job, ${dailyReport ? `${DAILY_REPORT_PHRASE}, ` : ''}and progress invoices with holdback.`;
 
 // CON-14c (AM-518 C): the one switch of the sale. false: the card and the
-// locked Construction tab exist for nobody.
-export const CONSTRUCTION_FOR_SALE = false;
+// locked Construction tab exist for nobody. CON-14d: it lives in a file that
+// imports nothing (the public pages read it too) and is passed on from here,
+// so every import of it stays.
+export { CONSTRUCTION_FOR_SALE };
 
 // CON-14c: "Book a call" opens Paula's booking page in a new window. The
 // address is this constant only: nothing about the account, the person or
@@ -44,10 +48,10 @@ export const BOOK_CALL_URL = 'https://cal.com/paula-ripanu-5zc5f3/construction-d
 
 export const CONSTRUCTION_TEXT = {
   title: 'Construction',
-  price: '$1,500 CAD/USD setup, then $1,000 CAD/USD per month',
+  price: '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus tax',
   contractors: contractorsLine(DAILY_REPORT_LIVE),
   includes:
-    'Includes the full Bookkeeping Service with 500 documents a month. Each extra 500 documents: $250 a month.',
+    'Includes the Bookkeeping Service with 500 documents a month. Your books also need a reviewer: your own person, or our staff for an extra fee. We go over it in the demo.',
   button: 'Request setup',
   bookCall: 'Book a call',
   newWindow: '(opens in a new window)',

@@ -32,6 +32,7 @@ import dashboardPreview from '@/assets/dashboard-illustrative.webp';
 import { LightboxImage } from '@/components/Lightbox';
 import { FOOTER_SERVICE_LINKS } from '@/constants/footerLinks';
 import { REGISTER_PATHS } from '@/utils/signupChoice';
+import { CONSTRUCTION_FOR_SALE, REVIEW_NOTE, REVIEW_SENTENCE } from '@/constants/constructionSale';
 
 // ─── Tokens (lifted from the prototype) ──────────────────────────────────────
 
@@ -215,6 +216,12 @@ const AUDIENCES = [
   { title: 'Already have an accountant', body: 'Keep them. We keep the books current so their work starts from finished records.' },
 ];
 
+// CON-14d (AM-527 B): while construction is for sale, these promises of review
+// carry a "*" with REVIEW_NOTE under their list or table, and the answer to
+// HUMAN_QUESTION ends with REVIEW_SENTENCE. Not for sale: nothing changes.
+const STARRED = new Set(['Human reviewer resolves anything the AI cannot settle', 'Trained reviewers on our staff']);
+const HUMAN_QUESTION = 'Is a human involved?';
+
 // DR-10: order is fixed by ruling; content unchanged from the ratified set.
 const FAQS: [string, string][] = [
   ['What is the difference between Receipt Automation and the Bookkeeping Service?',
@@ -304,9 +311,12 @@ const Tick: FC<{ color: string }> = ({ color }) => (
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export const LandingPage: FC = () => {
+// constructionForSale (CON-14d): the sale's state, CONSTRUCTION_FOR_SALE unless
+// a test gives it.
+export const LandingPage: FC<{ constructionForSale?: boolean }> = ({ constructionForSale = CONSTRUCTION_FOR_SALE }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState(0);
+  const star = (words: string) => (constructionForSale && STARRED.has(words) ? '*' : null);
 
   useEffect(() => {
     const previous = document.title;
@@ -564,9 +574,12 @@ export const LandingPage: FC = () => {
               {T2_POINTS.map((t) => (
                 <div key={t} className="flex items-start gap-2.5 text-[15px] leading-[1.5]" style={{ color: '#E5E7EB' }}>
                   <Tick color="#3B82F6" />
-                  <span>{t}</span>
+                  <span>{t}{star(t)}</span>
                 </div>
               ))}
+              {constructionForSale && (
+                <p className="text-[13px] leading-[1.6]" style={{ color: '#C7CBD8' }}>{REVIEW_NOTE}</p>
+              )}
             </div>
             <div className="mt-auto flex items-baseline gap-2 pt-4" style={{ borderTop: '1px solid rgba(255,255,255,0.1)' }}>
               <span className="text-[15px]" style={{ color: '#9CA3AF' }}>From</span>
@@ -1046,13 +1059,16 @@ export const LandingPage: FC = () => {
                     className="px-5 py-[18px] text-[14.5px] leading-[1.5]"
                     style={{ color: INK, borderLeft: '1px solid #F3F4F6', background: '#F8FBFF' }}
                   >
-                    {r.b}
+                    {r.b}{star(r.b)}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {constructionForSale && (
+          <p className="mt-3.5 text-[13px] leading-[1.6]" style={{ color: '#4B5563' }}>{REVIEW_NOTE}</p>
+        )}
       </section>
 
       {/* ── 12 · Who it's for (DR-10) ── */}
@@ -1110,7 +1126,7 @@ export const LandingPage: FC = () => {
                 </button>
                 {openFaq === i && (
                   <div className="max-w-[760px] px-[26px] pb-[22px] text-[15px] leading-[1.65]" style={{ color: '#4B5563' }}>
-                    {a}
+                    {constructionForSale && q === HUMAN_QUESTION ? `${a} ${REVIEW_SENTENCE}` : a}
                   </div>
                 )}
               </div>
