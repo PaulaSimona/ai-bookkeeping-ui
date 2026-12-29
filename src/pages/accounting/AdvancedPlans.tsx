@@ -41,6 +41,7 @@ import { getActiveOrgId, userKeyOf } from '@/utils/activeOrg';
 import { useOptionalOrgContext } from '@/context/OrgContext';
 import { setUser } from '@/store/features/authSlice';
 import { type RootState } from '@/store/store';
+import { REVIEW_NOTE } from '@/constants/constructionSale';
 import { CONSTRUCTION_FOR_SALE, ConstructionCard } from './ConstructionCard';
 
 interface PlanDef {
@@ -103,6 +104,9 @@ const COMPARISON: Array<[string, string, string]> = [
   ['Accountant access', 'Share exported files', 'Their own workspace, by invitation'],
   ['Tax-time reporting', 'Annual Excel workbook', 'Full report package, plus workspace access'],
 ];
+// CON-14d (AM-527 B): while construction is for sale this promise carries a
+// "*", with REVIEW_NOTE under the table. Not for sale: nothing changes.
+const STARRED = 'Trained reviewers on our staff';
 
 
 type Notice = { kind: 'info' | 'error'; text: string } | null;
@@ -879,12 +883,13 @@ export const AdvancedPlans: FC<{ constructionForSale?: boolean }> = ({ construct
                 <tr key={label} className="border-b border-gray-100 last:border-0">
                   <td className="px-5 py-3 text-gray-700">{label}</td>
                   <td className="px-5 py-3 text-gray-500">{a}</td>
-                  <td className="px-5 py-3 font-medium text-gray-900">{b}</td>
+                  <td className="px-5 py-3 font-medium text-gray-900">{b}{constructionForSale && b === STARRED ? '*' : null}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {constructionForSale && <p className="mt-3 text-xs text-gray-600">{REVIEW_NOTE}</p>}
 
         <p className="mt-6 text-center text-xs text-gray-400">
           Questions? <Link to="/support" className="font-medium text-[var(--color-primary)] hover:underline">Contact support</Link>

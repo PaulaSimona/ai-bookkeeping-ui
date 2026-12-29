@@ -5,6 +5,7 @@ import { type RootState } from '@/store/store';
 import logoSvg from '@/assets/logo.svg';
 import SiteFooter from '@/components/Layout/SiteFooter';
 import { DESTINATIONS, REGISTER_PATHS, type Size } from '@/utils/signupChoice';
+import { CONSTRUCTION_FOR_SALE, REVIEW_NOTE } from '@/constants/constructionSale';
 
 // ─── Plan data ────────────────────────────────────────────────────────────────
 
@@ -36,6 +37,10 @@ const BOOKKEEPING_SERVICE_FEATURES = [
   'Accounts Receivable balance',
   'Tax reports (CA & US)',
 ] as const;
+
+// CON-14d (AM-527 B): while construction is for sale this promise carries a
+// "*", with REVIEW_NOTE under its list. Not for sale: nothing changes.
+const STARRED = 'Human bookkeeper review included';
 
 const PLANS = [
   {
@@ -83,7 +88,9 @@ const BOOKKEEPING_SERVICE_PLANS = [
   { id: 'bs-pro', size: 'pro', name: 'Pro', price: 399, docs: '500 docs', highlight: false },
 ] as const;
 
-export const Pricing: FC = () => {
+// constructionForSale (CON-14d): the sale's state, CONSTRUCTION_FOR_SALE unless
+// a test gives it.
+export const Pricing: FC<{ constructionForSale?: boolean }> = ({ constructionForSale = CONSTRUCTION_FOR_SALE }) => {
   const navigate = useNavigate();
   const { user } = useSelector((s: RootState) => s.auth);
   // Logged-out → create an account first; logged-in → the in-app
@@ -250,10 +257,13 @@ export const Pricing: FC = () => {
               {BOOKKEEPING_SERVICE_FEATURES.map((f) => (
                 <li key={f} className="flex items-start gap-2.5 text-sm text-gray-600">
                   <CheckIcon />
-                  {f}
+                  {f}{constructionForSale && f === STARRED ? '*' : null}
                 </li>
               ))}
             </ul>
+            {constructionForSale && (
+              <p className="mt-3 max-w-3xl mx-auto text-xs text-gray-600">{REVIEW_NOTE}</p>
+            )}
           </div>
 
           {/* Footer note */}

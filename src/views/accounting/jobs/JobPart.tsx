@@ -343,8 +343,10 @@ type OnState = (job: Job | null, words: string) => void;
 
 // ── People and dates ─────────────────────────────────────────────────────────
 // F-14: a phone as the setup shows it (604-555-0177); the link dials the stored number.
-const PersonLine: FC<{ person: JobPerson | null }> = ({ person }) => {
-  if (!person) return <>{T.T_NONE}</>;
+// none: what stands for nobody (AM-527 E: "You" for the superintendent and the
+// project manager).
+const PersonLine: FC<{ person: JobPerson | null; none?: string }> = ({ person, none = T.T_NONE }) => {
+  if (!person) return <>{none}</>;
   return (
     <span className="flex flex-col">
       <span>{person.full_name}</span>
@@ -369,11 +371,10 @@ const valuesOf = (job: Job): PeopleValues & { po: string } => ({
   foremanId: job.foreman?.id ?? '',
   superId: job.superintendent?.id ?? '',
   pmId: job.project_manager?.id ?? '',
-  pmPrices: job.pm_sees_prices,
   po: job.client_po ?? '',
 });
 
-const PATCH_FIELDS = ['crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'pm_sees_prices', 'start_date', 'finish_date', 'client_po'];
+const PATCH_FIELDS = ['crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'start_date', 'finish_date', 'client_po'];
 
 const People: FC<{
   job: Job;
@@ -430,14 +431,13 @@ const People: FC<{
             <PersonLine person={job.foreman} />
           </Detail>
           <Detail term={T.T_SUPERINTENDENT}>
-            <PersonLine person={job.superintendent} />
+            <PersonLine person={job.superintendent} none={T.T_YOU} />
           </Detail>
           <Detail term={T.T_PROJECT_MANAGER}>
-            <PersonLine person={job.project_manager} />
+            <PersonLine person={job.project_manager} none={T.T_YOU} />
           </Detail>
           <Detail term={T.T_START}>{longDay(job.start_date)}</Detail>
           <Detail term={T.T_FINISH}>{job.finish_date ? longDay(job.finish_date) : T.T_NONE}</Detail>
-          {job.project_manager && <Detail term={T.T_PM_PRICES}>{job.pm_sees_prices ? 'Yes' : 'No'}</Detail>}
         </dl>
       )}
     </Card>
@@ -466,8 +466,6 @@ const ChangeForm: FC<{
     if (v.foremanId !== before.foremanId) body.foreman_id = idOrNull(v.foremanId);
     if (v.superId !== before.superId) body.superintendent_id = idOrNull(v.superId);
     if (v.pmId !== before.pmId) body.project_manager_id = idOrNull(v.pmId);
-    const prices = v.pmId ? v.pmPrices : false;
-    if (prices !== before.pmPrices) body.pm_sees_prices = prices;
     if (v.start !== before.start) body.start_date = idOrNull(v.start);
     if (v.finish !== before.finish) body.finish_date = idOrNull(v.finish);
     if (v.po.trim() !== before.po) body.client_po = v.po.trim();

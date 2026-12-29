@@ -123,7 +123,8 @@ describe('the button on the estimate page', () => {
     await openForm();
     expect((screen.getByRole('radio', { name: 'Signed estimate' }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText('Start') as HTMLInputElement).value).toBe('');
-    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('80452.00');
+    // CON-14d (AM-534 A): the amount shows as money.
+    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('$80,452.00');
   });
 });
 
@@ -131,7 +132,8 @@ describe('the form before the press', () => {
   it('fills what the server gave: the amount before tax, the holdback and the days to pay, the company day', async () => {
     await openForm();
     expect(screen.getByRole('heading', { name: 'The client accepted V1' })).toBe(document.activeElement);
-    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('80452.00');
+    // CON-14d (AM-534 A): the amount shows as money.
+    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('$80,452.00');
     expect(screen.getByText('Holdback 10% · Days to pay: 30')).toBeTruthy();
     const day = screen.getByLabelText('Day of the acceptance') as HTMLInputElement;
     expect(day.value).toBe('2026-12-27');
@@ -188,12 +190,13 @@ describe('the form before the press', () => {
     expect(screen.getByText('Dave Miller has no e-mail address.')).toBeTruthy();
   });
 
-  it('the project manager may see prices only once one is chosen; role and province wait under More', async () => {
+  // CON-14d (AM-527 E 1): "The project manager may see prices" is gone, in every state.
+  it('the project manager\'s price tick is gone, with or without a project manager; role and province wait under More', async () => {
     await openForm();
     expect(screen.queryByRole('checkbox', { name: 'The project manager may see prices' })).toBeNull();
     choose('Project manager', 'Pat Manager');
-    expect(screen.getByRole('checkbox', { name: 'The project manager may see prices' })).toBeTruthy();
-    choose('Project manager', 'Nobody');
+    expect(screen.queryByRole('checkbox', { name: 'The project manager may see prices' })).toBeNull();
+    choose('Project manager', 'You');
     expect(screen.queryByRole('checkbox', { name: 'The project manager may see prices' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Province' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
@@ -201,13 +204,16 @@ describe('the form before the press', () => {
     expect((screen.getByRole('combobox', { name: 'Province' }) as HTMLSelectElement).selectedOptions[0].textContent).toBe("Your company's province");
   });
 
-  it('no crew and no people: "Nobody has this role yet" with the way to People; no Area without areas', async () => {
+  // CON-14d (AM-527 E 2): nobody has either role: neither field, one line, one link.
+  it('no crew and no people: "You are the superintendent and the project manager." with "Add somebody"; no Area without areas', async () => {
     w = wireJobs(api as unknown as ApiMock, () => h.org.activeOrgId);
     maple = seedMapleJob(w, 'org-1', { people: false });
     await openForm(maple.e);
     expect(within(screen.getByRole('combobox', { name: 'Crew' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['No crew']);
-    expect(screen.getAllByText('Nobody has this role yet.')).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: 'Settings → Construction → People' })).toHaveLength(2);
+    expect(screen.queryByRole('combobox', { name: 'Superintendent' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Project manager' })).toBeNull();
+    expect(screen.getAllByText('You are the superintendent and the project manager.')).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Add somebody' }).map((a) => a.getAttribute('href'))).toEqual(['/settings?tab=construction']);
     expect(screen.queryByRole('combobox', { name: 'Area' })).toBeNull();
   });
 
@@ -328,13 +334,20 @@ describe('the amount', () => {
     expect(w.js.of('org-1').jobs[0].contract_amount).toBe('78000.00');
   });
 
-  it('an amount the server cannot read: its words at the field', async () => {
+  // CON-14d (AM-533 A 2): letters do not go in; a wrong amount is said at the
+  // field before the press, in the server's words.
+  it('letters leave the field as it was; more than two decimals: its words at the field, before the press', async () => {
     await openForm();
     await fillMaple();
-    fireEvent.change(screen.getByRole('textbox', { name: 'The client accepted' }), { target: { value: 'eighty' } });
+    const amount = screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: 'eighty' } });
+    expect(amount.value).toBe('$80,452.00');
+    fireEvent.change(amount, { target: { value: '12.345' } });
     fireEvent.click(openButton());
-    await screen.findByText('A valid number is required.');
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'The client accepted' }));
+    await screen.findByText('Ensure that there are no more than 2 decimal places.');
+    expect(document.activeElement).toBe(amount);
+    await settle();
+    expect(acceptCalls()).toHaveLength(0);
   });
 });
 
@@ -672,7 +685,6 @@ describe('the company day and privacy', () => {
     choose('Province', 'AB');
     choose('Superintendent', 'Sue Super');
     choose('Project manager', 'Pat Manager');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'The project manager may see prices' }));
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Gate code 4411' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Purchase order' }));
     fireEvent.change(screen.getByLabelText('PO number'), { target: { value: ' PO-7781 ' } });
@@ -680,7 +692,7 @@ describe('the company day and privacy', () => {
     await screen.findByText('Job 26-001 is open.');
     expect(lastAccept()).toMatchObject({
       acceptance_kind: 'po', client_po: 'PO-7781', contract_role: 'subcontractor', province: 'AB',
-      superintendent_id: maple.sue!.id, project_manager_id: maple.pat!.id, pm_sees_prices: true, note: 'Gate code 4411',
+      superintendent_id: maple.sue!.id, project_manager_id: maple.pat!.id, note: 'Gate code 4411',
     });
   });
 });

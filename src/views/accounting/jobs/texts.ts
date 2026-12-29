@@ -27,6 +27,12 @@ export const T_PAPER_LOST = 'We could not hear back from the server. Choose the 
 export const T_PAPER_WAIT = 'The paper is still uploading.';
 export const T_AMOUNT = 'The client accepted';
 export const T_AMOUNT_HINT = 'Before tax.';
+// AM-533 A 2: a wrong amount is said at the field before the press, in the
+// server's own words (DRF's DecimalField: max 2 places, at least 0.01).
+export const T_AMOUNT_NEEDED = 'This field is required.';
+export const T_AMOUNT_INVALID = 'A valid number is required.';
+export const T_AMOUNT_PLACES = 'Ensure that there are no more than 2 decimal places.';
+export const T_AMOUNT_MIN = 'Ensure this value is greater than or equal to 0.01.';
 export const holdbackWords = (percent: string | null | undefined) => `Holdback ${plain(percent ?? '0') || '0'}%`;
 export const daysToPay = (days: number) => `Days to pay: ${days}`;
 export const T_THE_ESTIMATE = 'The estimate';
@@ -59,10 +65,12 @@ export const T_FOREMAN = 'Foreman';
 export const T_NO_FOREMAN = 'No foreman';
 export const T_SUPERINTENDENT = 'Superintendent';
 export const T_PROJECT_MANAGER = 'Project manager';
-export const T_NOBODY = 'Nobody';
-export const T_NOBODY_ROLE = 'Nobody has this role yet.';
-export const T_PEOPLE_LINK = 'Settings → Construction → People';
-export const T_PM_PRICES = 'The project manager may see prices';
+// AM-527 E: an owner without a superintendent or a project manager is both.
+export const T_YOU = 'You';
+export const T_YOU_ARE_BOTH = 'You are the superintendent and the project manager.';
+export const T_YOU_ARE_SUPER = 'You are the superintendent.';
+export const T_YOU_ARE_PM = 'You are the project manager.';
+export const T_ADD_SOMEBODY = 'Add somebody';
 export const T_MORE = 'More';
 export const T_ROLE = 'Our role on the contract';
 export const ROLE_WORDS: Record<ContractRole, string> = { head_contractor: 'Head contractor', subcontractor: 'Subcontractor', not_said: 'Not said' };

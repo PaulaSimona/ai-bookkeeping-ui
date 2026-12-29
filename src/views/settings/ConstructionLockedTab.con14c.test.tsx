@@ -25,7 +25,8 @@ const TIER2_TABS = ['Business profile', 'Tax profile', 'Bank & integrations', 'C
 const OWNER_TABS = ['Business profile', 'Tax profile', 'Bank & integrations', 'Chart of accounts', 'Projects', 'Construction', 'Subscription', 'Security', 'Team & access'];
 const TIER1_TABS = ['Business profile', 'Bank & integrations', 'Subscription', 'Security'];
 const BOOK = 'Book a call (opens in a new window)';
-const PRICE = '$1,500 CAD/USD setup, then $1,000 CAD/USD per month';
+// CON-14d (AM-527 D): the card's new price.
+const PRICE = '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus tax';
 
 let w: Wired;
 let org: StubOrg;

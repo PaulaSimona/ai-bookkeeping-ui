@@ -45,15 +45,16 @@ const get = api.get as unknown as Mock;
 const post = api.post as unknown as Mock;
 
 // The approved words (AM-454), typed here again on purpose: a change in the
-// component's constants must fail this file.
+// component's constants must fail this file. CON-14d (AM-527 D, approved by
+// Paula AM-530 1): the price and what it includes.
 const W = {
   title: 'Construction',
-  price: '$1,500 CAD/USD setup, then $1,000 CAD/USD per month',
+  price: '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus tax',
   contractors:
     "For contractors: from your Excel estimate to the job, the foreman's daily report, and progress invoices with holdback.",
   contractorsWithout: 'For contractors: from your Excel estimate to the job, and progress invoices with holdback.',
   includes:
-    'Includes the full Bookkeeping Service with 500 documents a month. Each extra 500 documents: $250 a month.',
+    'Includes the Bookkeeping Service with 500 documents a month. Your books also need a reviewer: your own person, or our staff for an extra fee. We go over it in the demo.',
   button: 'Request setup',
   after: 'We contact you, show you a demo, and set up your crews, equipment and rates with you.',
   phone: 'Phone (optional)',

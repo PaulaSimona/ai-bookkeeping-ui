@@ -63,7 +63,7 @@ import * as T from './texts';
 // The fields the form has; a problem of another field goes to the banner.
 const FORM_FIELDS = [
   'acceptance_kind', 'client_po', 'acceptance_date', 'acceptance_file_id', 'contract_amount', 'client_id', 'area_id',
-  'start_date', 'finish_date', 'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'pm_sees_prices',
+  'start_date', 'finish_date', 'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id',
   'contract_role', 'province', 'note',
 ];
 const MORE_FIELDS = ['contract_role', 'province'];
@@ -74,6 +74,26 @@ type WayCode = (typeof WAY_CODES)[number];
 // "80,452.00", "$80452", " 80452.5 " → "80452.00"-like text the server reads;
 // anything else goes as typed and the server answers in its words.
 export const amountOf = (typed: string): string => typed.replace(/[\s,$]/gu, '');
+
+// CON-14d (AM-533 A, AM-534 A): "The client accepted" is a money field. It
+// shows the amount as every amount on the page ($54,510.00), also while it has
+// the focus; typed text stands as typed, and on leaving the field a right
+// amount is shown as money again. Only digits, one decimal point, and the
+// comma, dollar sign and spaces of a pasted amount go in (a minus too, so that
+// it is said); any other character leaves the field as it was. What is sent is
+// still the plain decimal text (amountOf).
+export const AMOUNT_CHARS = /^[\d.,$\s-]*$/u;
+export const amountProblem = (typed: string): string | null => {
+  const raw = amountOf(typed);
+  if (!raw) return T.T_AMOUNT_NEEDED;
+  if (raw.includes('-')) return /^-\d*\.?\d*$/.test(raw) && /\d/.test(raw) ? T.T_AMOUNT_MIN : T.T_AMOUNT_INVALID;
+  if (!/^\d*\.?\d*$/.test(raw) || !/\d/.test(raw)) return T.T_AMOUNT_INVALID;
+  if (/\.\d{3,}$/.test(raw)) return T.T_AMOUNT_PLACES;
+  if (!/[1-9]/.test(raw)) return T.T_AMOUNT_MIN;
+  return null;
+};
+// A right amount as money; anything else as typed.
+const asMoney = (typed: string): string => (amountProblem(typed) ? typed : money(amountOf(typed).replace(/^\./, '0.')));
 const sameAmount = (a: string, b: string) => {
   const n = (x: string) => {
     const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(amountOf(x));
@@ -132,7 +152,7 @@ export const AcceptForm: FC<{
   const [day, setDay] = useState(today ?? '');
   const { paper, choose, takeOff } = usePaper(null);
   // 2. The amount
-  const [amount, setAmount] = useState(version.contract_amount);
+  const [amount, setAmount] = useState(() => asMoney(version.contract_amount));
   const [differs, setDiffers] = useState<{ version: string; accepted: string; words: string } | null>(null);
   // 3. The job
   const knownClient = estimate.client_id;
@@ -154,7 +174,7 @@ export const AcceptForm: FC<{
   }, [matched?.id]);
   const [areaId, setAreaId] = useState('');
   const [people, setPeople] = useState<PeopleValues>({
-    start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '', pmPrices: false,
+    start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '',
   });
   const [moreOpen, setMoreOpen] = useState(false);
   const [role, setRole] = useState<ContractRole>('not_said');
@@ -215,7 +235,7 @@ export const AcceptForm: FC<{
     if (kind === 'po' && po.trim()) body.client_po = po.trim();
     const kept = keptOf(paper);
     if (kept) body.acceptance_file_id = kept.id;
-    if (amount.trim()) body.contract_amount = amountOf(amount);
+    body.contract_amount = amountOf(amount);
     if (confirm) body.confirm_amount = true;
     if (chosenClient) body.client_id = chosenClient;
     if (hasAreas && areaId) body.area_id = areaId;
@@ -224,10 +244,7 @@ export const AcceptForm: FC<{
     if (people.crewId) body.crew_id = people.crewId;
     if (people.crewId && people.foremanId) body.foreman_id = people.foremanId;
     if (people.superId) body.superintendent_id = people.superId;
-    if (people.pmId) {
-      body.project_manager_id = people.pmId;
-      if (people.pmPrices) body.pm_sees_prices = true;
-    }
+    if (people.pmId) body.project_manager_id = people.pmId;
     if (role !== 'not_said') body.contract_role = role;
     if (province) body.province = province;
     if (note.trim()) body.note = note;
@@ -281,6 +298,19 @@ export const AcceptForm: FC<{
     }
     if (!kind) {
       setFields({ acceptance_kind: T.T_KIND_NEEDED });
+      setBanner(null);
+      return;
+    }
+    const wrongAmount = amountProblem(amount);
+    if (wrongAmount) {
+      setFields({ contract_amount: wrongAmount });
+      setBanner(null);
+      return;
+    }
+    // AM-527 E 3: an emptied Start is said at the field before anything is
+    // sent, with the words of the job's "Change".
+    if (!people.start) {
+      setFields({ start_date: T.T_START_NEEDED });
       setBanner(null);
       return;
     }
@@ -526,7 +556,22 @@ export const AcceptForm: FC<{
           <fieldset className="space-y-3">
             <legend className="text-base font-semibold text-gray-900">{T.T_PART_AMOUNT}</legend>
             <Field label={T.T_AMOUNT} error={fields.contract_amount} hint={T.T_AMOUNT_HINT}>
-              {(p) => <input {...p} type="text" inputMode="decimal" className={`${fieldCls} sm:max-w-xs`} value={amount} aria-disabled={busy} onChange={(e) => change(setAmount)(e.target.value)} />}
+              {(p) => (
+                <input
+                  {...p}
+                  type="text"
+                  inputMode="decimal"
+                  className={`${fieldCls} sm:max-w-xs`}
+                  value={amount}
+                  aria-disabled={busy}
+                  onChange={(e) => AMOUNT_CHARS.test(e.target.value) && (e.target.value.match(/\./g) ?? []).length <= 1 && change(setAmount)(e.target.value)}
+                  onBlur={() => {
+                    const wrong = amountProblem(amount);
+                    setFields(({ contract_amount: _drop, ...rest }) => (wrong ? { ...rest, contract_amount: wrong } : rest));
+                    if (!wrong) setAmount(asMoney(amount));
+                  }}
+                />
+              )}
             </Field>
             <p className="text-sm text-gray-700">
               {T.holdbackWords(version.holdback_percent)} · {T.daysToPay(version.payment_days ?? 0)}
@@ -578,7 +623,7 @@ export const AcceptForm: FC<{
               fields={fields}
               busy={busy}
               crewBrings="foreman"
-              startRequired={!version.planned_start}
+              startRequired
             />
             <div>
               <button type="button" className={`${linkCls} min-h-11`} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>

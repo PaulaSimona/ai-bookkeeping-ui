@@ -224,19 +224,29 @@ export const problemsOf = (res: Res): Problem[] => (Array.isArray(res?.data?.pro
 export const isJob = (data: unknown): data is Job =>
   !!data && typeof data === 'object' && typeof (data as Job).id === 'string' && typeof (data as Job).job_number === 'string';
 
-// ── The paper: the signed link, fetched at the press, opened as useInvoicePdf
-// opens its file (a new tab, noopener). The link is never kept: not in state,
-// not in a store, not in the console. `keep` is asked when the answer comes:
-// false (another business chosen, the page gone) opens nothing.
+// ── The paper: the signed link, fetched at the press. The link is never kept:
+// not in state, not in a store, not in the console. `keep` is asked when the
+// answer comes: false (another business chosen, the page gone) opens nothing.
+// CON-14d (AM-535): the new tab is opened AT the press, before the request
+// (about:blank, opener null), as DocumentsPage.tsx does, so that no browser
+// blocks it; it gets the address when the answer comes and is closed when
+// there is none. A browser that gave no tab: the link opens then (noopener).
 export type Opened = { ok: true } | { ok: false; detail: string | null; lost: boolean; status: number | null };
 export const openAcceptanceFile = async (jobId: string, keep: () => boolean): Promise<Opened | null> => {
+  const tab = window.open('about:blank', '_blank');
+  if (tab) tab.opener = null;
   const res: Res = await api.get(fileLinkUrl(jobId));
-  if (res === null || !keep()) return null;
+  if (res === null || !keep()) {
+    tab?.close();
+    return null;
+  }
   const url = res?.status === 200 && typeof res.data?.url === 'string' ? (res.data.url as string) : null;
   if (url) {
-    window.open(url, '_blank', 'noopener');
+    if (tab) tab.location.href = url;
+    else window.open(url, '_blank', 'noopener');
     return { ok: true };
   }
+  tab?.close();
   return { ok: false, detail: detailOf(res), lost: lostAnswer(res), status: res?.status ?? null };
 };
 
