@@ -7,8 +7,9 @@
 // person has that role, or the job holds somebody in it; its first choice is
 // "You". For a role without its field one line says the owner has it ("You are
 // the superintendent and the project manager." when neither field is there),
-// with "Add somebody" (Settings → Construction → People). Said only once the
-// lists are read. "The project manager may see prices" is gone: never sent.
+// with "Add somebody" (Settings → Construction → People), standing where the
+// missing field or fields would stand (AM-536 A 1). Said only once the lists
+// are read. "The project manager may see prices" is gone: never sent.
 //
 // In the acceptance a chosen crew brings its foreman; in the job's "Change"
 // a new crew empties the foreman until he is chosen again (`crewBrings`).
@@ -85,7 +86,18 @@ export const PeopleFields: FC<{
   const showSuper = supers.length > 0 || !!keep?.superintendent;
   const showPm = pms.length > 0 || !!keep?.projectManager;
   const known = !lists.isLoading && !lists.error;
-  const youAre = !known || (showSuper && showPm) ? null : !showSuper && !showPm ? T.T_YOU_ARE_BOTH : showSuper ? T.T_YOU_ARE_PM : T.T_YOU_ARE_SUPER;
+  // The line in the superintendent's place (for him, or for both), else in the
+  // project manager's place, after the superintendent's field.
+  const superLine = known && !showSuper ? (showPm ? T.T_YOU_ARE_SUPER : T.T_YOU_ARE_BOTH) : null;
+  const pmLine = known && showSuper && !showPm ? T.T_YOU_ARE_PM : null;
+  const youAre = (words: string, both: boolean) => (
+    <p className={`text-sm text-gray-800 sm:self-center${both ? ' sm:col-span-2' : ''}`}>
+      {words}{' '}
+      <Link to={CONSTRUCTION_TAB_PATH} className={linkCls}>
+        {T.T_ADD_SOMEBODY}
+      </Link>
+    </p>
+  );
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label={T.T_START} error={fields.start_date}>
@@ -130,14 +142,6 @@ export const PeopleFields: FC<{
           </select>
         )}
       </Field>
-      {youAre && (
-        <p className="text-sm text-gray-800 sm:col-span-2">
-          {youAre}{' '}
-          <Link to={CONSTRUCTION_TAB_PATH} className={linkCls}>
-            {T.T_ADD_SOMEBODY}
-          </Link>
-        </p>
-      )}
       {showSuper && (
       <Field label={T.T_SUPERINTENDENT} error={fields.superintendent_id}>
         {(p) => (
@@ -153,6 +157,7 @@ export const PeopleFields: FC<{
         )}
       </Field>
       )}
+      {superLine && youAre(superLine, !showPm)}
       {showPm && (
       <Field label={T.T_PROJECT_MANAGER} error={fields.project_manager_id}>
         {(p) => (
@@ -168,6 +173,7 @@ export const PeopleFields: FC<{
         )}
       </Field>
       )}
+      {pmLine && youAre(pmLine, false)}
     </div>
   );
 };

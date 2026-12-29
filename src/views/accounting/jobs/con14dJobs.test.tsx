@@ -68,6 +68,10 @@ const roleLines = (scope: HTMLElement = document.body) =>
   [BOTH, SUPER_ONLY, PM_ONLY].filter((t) => within(scope).queryAllByText(t).length > 0);
 const addLinks = (scope: HTMLElement = document.body) => within(scope).queryAllByRole('link', { name: ADD }).map((a) => a.getAttribute('href'));
 const field = (label: string, scope: HTMLElement = document.body) => within(scope).queryByRole('combobox', { name: label });
+// AM-536 A 1: the line stands where its missing field would stand. A field's
+// place is its wrapper in the grid.
+const placeOf = (label: string, scope: HTMLElement = document.body) => field(label, scope)!.closest('.min-w-0') as HTMLElement;
+const lineOf = (words: string, scope: HTMLElement = document.body) => within(scope).getByText(words);
 
 // A job accepted at the server (the client added as a customer first).
 const accept = (over: Record<string, unknown> = {}): StubJob => {
@@ -109,6 +113,9 @@ describe('the acceptance: who has the two roles', () => {
     expect(field('Project manager')).toBeNull();
     expect(roleLines()).toEqual([PM_ONLY]);
     expect(addLinks()).toEqual([PEOPLE]);
+    // In the project manager's place: right after the superintendent's field, last.
+    expect(placeOf('Superintendent').nextElementSibling).toBe(lineOf(PM_ONLY));
+    expect(lineOf(PM_ONLY).nextElementSibling).toBeNull();
   });
 
   it('only a project manager: his field; for the other role "You are the superintendent." with "Add somebody"', async () => {
@@ -118,6 +125,9 @@ describe('the acceptance: who has the two roles', () => {
     expect(optionsOf('Project manager')).toEqual(['You', 'Pat Manager']);
     expect(roleLines()).toEqual([SUPER_ONLY]);
     expect(addLinks()).toEqual([PEOPLE]);
+    // In the superintendent's place: after the foreman's field, before the project manager's.
+    expect(lineOf(SUPER_ONLY).previousElementSibling).toBe(placeOf('Foreman'));
+    expect(lineOf(SUPER_ONLY).nextElementSibling).toBe(placeOf('Project manager'));
   });
 
   it('people with the roles who are no longer active count for nothing: the one line', async () => {
@@ -128,6 +138,9 @@ describe('the acceptance: who has the two roles', () => {
     expect(field('Project manager')).toBeNull();
     expect(roleLines()).toEqual([BOTH]);
     expect(addLinks()).toEqual([PEOPLE]);
+    // In the place of both fields: after the foreman's field, last.
+    expect(lineOf(BOTH).previousElementSibling).toBe(placeOf('Foreman'));
+    expect(lineOf(BOTH).nextElementSibling).toBeNull();
   });
 
   it('nothing is said about the roles until the people are read', async () => {
@@ -225,6 +238,7 @@ describe("the job's page and its Change", () => {
     expect(field('Project manager', form)).toBeNull();
     expect(roleLines(form)).toEqual([PM_ONLY]);
     expect(addLinks(form)).toEqual([PEOPLE]);
+    expect(placeOf('Superintendent', form).nextElementSibling).toBe(lineOf(PM_ONLY, form));
     choose('Superintendent', 'You', form);
     fireEvent.click(within(form).getByRole('button', { name: 'Save the changes' }));
     await screen.findByText('The changes are saved.');

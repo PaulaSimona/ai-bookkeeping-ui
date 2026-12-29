@@ -28,9 +28,11 @@ beforeEach(() => {
 const section = () => screen.getByRole('heading', { name: 'Human Review' }).parentElement as HTMLElement;
 
 describe('the Terms: Human Review', () => {
-  it('three paragraphs, word for word, in order', () => {
+  it('three paragraphs, word for word, in order, each one visible', () => {
     const ps = Array.from(section().querySelectorAll('p'));
     expect(ps.map((p) => p.textContent)).toEqual(PARAGRAPHS.map(([a, b]) => a + b));
+    // AM-536 A 2: words that are there but hidden are not said.
+    for (const p of ps) expect(p).toBeVisible();
   });
 
   it("each product's name in bold, as elsewhere on the page", () => {
