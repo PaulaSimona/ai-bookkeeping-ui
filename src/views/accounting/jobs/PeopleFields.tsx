@@ -15,7 +15,7 @@
 // a new crew empties the foreman until he is chosen again (`crewBrings`).
 // Names stand on the screen only: a control is named by its visible label.
 import { Link } from 'react-router-dom';
-import { type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import {
   AREAS_URL,
   CREWS_URL,
@@ -49,6 +49,8 @@ export const useJobLists = (enabled: boolean) => {
     areas: areas.items.filter((a) => a.active),
     isLoading: crews.isLoading || persons.isLoading || areas.isLoading,
     error: crews.error ?? persons.error ?? areas.error,
+    // CON-14e (AM-539 B 6): the people and their roles, read again.
+    refetchPeople: persons.refetch,
     refetch: () => {
       crews.refetch();
       persons.refetch();
@@ -83,17 +85,51 @@ export const PeopleFields: FC<{
   const keepForeman = keep?.foreman && keep.foreman.id === v.foremanId && !members.some((m) => m.person_id === v.foremanId) ? keep.foreman : null;
   const keepSuper = keep?.superintendent && keep.superintendent.id === v.superId && !supers.some((p) => p.id === v.superId) ? keep.superintendent : null;
   const keepPm = keep?.projectManager && keep.projectManager.id === v.pmId && !pms.some((p) => p.id === v.pmId) ? keep.projectManager : null;
-  const showSuper = supers.length > 0 || !!keep?.superintendent;
-  const showPm = pms.length > 0 || !!keep?.projectManager;
+  const named = useRef(new Map<string, string>());
+  for (const p of lists.persons) named.current.set(p.id, p.full_name);
+  const heldOf = (id: string, offered: Person[]) =>
+    id && !offered.some((p) => p.id === id) && named.current.has(id) ? { id, full_name: named.current.get(id)! } : null;
+  const heldSuper = keepSuper ? null : heldOf(v.superId, supers);
+  const heldPm = keepPm ? null : heldOf(v.pmId, pms);
+  const showSuper = supers.length > 0 || !!keep?.superintendent || !!heldSuper;
+  const showPm = pms.length > 0 || !!keep?.projectManager || !!heldPm;
   const known = !lists.isLoading && !lists.error;
   // The line in the superintendent's place (for him, or for both), else in the
   // project manager's place, after the superintendent's field.
   const superLine = known && !showSuper ? (showPm ? T.T_YOU_ARE_SUPER : T.T_YOU_ARE_BOTH) : null;
   const pmLine = known && showSuper && !showPm ? T.T_YOU_ARE_PM : null;
+  // CON-14e (AM-539 B 6): "Add somebody" opens Settings → Construction in a
+  // new tab, so that this form stays. Back on this tab, the people and their
+  // roles are read again; the choices made stay, also one the new list no
+  // longer offers (kept on offer with the name it had; the server says so).
+  const [sentAway, setSentAway] = useState(false);
+  const refetchPeople = useRef(lists.refetchPeople);
+  refetchPeople.current = lists.refetchPeople;
+  useEffect(() => {
+    if (!sentAway) return undefined;
+    let away = true;
+    const left = () => {
+      away = true;
+    };
+    const back = () => {
+      if (!away || document.visibilityState !== 'visible') return;
+      away = false;
+      refetchPeople.current();
+    };
+    const seen = () => (document.visibilityState === 'hidden' ? left() : back());
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('blur', left);
+    window.addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('blur', left);
+      window.removeEventListener('focus', back);
+    };
+  }, [sentAway]);
   const youAre = (words: string, both: boolean) => (
     <p className={`text-sm text-gray-800 sm:self-center${both ? ' sm:col-span-2' : ''}`}>
       {words}{' '}
-      <Link to={CONSTRUCTION_TAB_PATH} className={linkCls}>
+      <Link to={CONSTRUCTION_TAB_PATH} target="_blank" rel="noopener" className={linkCls} onClick={() => setSentAway(true)}>
         {T.T_ADD_SOMEBODY}
       </Link>
     </p>
@@ -148,6 +184,7 @@ export const PeopleFields: FC<{
           <select {...p} className={fieldCls} value={v.superId} aria-disabled={busy} onChange={(e) => onChange({ superId: e.target.value })}>
             <option value="">{T.T_YOU}</option>
             {keepSuper && <option value={keepSuper.id}>{keepSuper.full_name}</option>}
+            {heldSuper && <option value={heldSuper.id}>{heldSuper.full_name}</option>}
             {supers.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.full_name}
@@ -164,6 +201,7 @@ export const PeopleFields: FC<{
           <select {...p} className={fieldCls} value={v.pmId} aria-disabled={busy} onChange={(e) => onChange({ pmId: e.target.value })}>
             <option value="">{T.T_YOU}</option>
             {keepPm && <option value={keepPm.id}>{keepPm.full_name}</option>}
+            {heldPm && <option value={heldPm.id}>{heldPm.full_name}</option>}
             {pms.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.full_name}

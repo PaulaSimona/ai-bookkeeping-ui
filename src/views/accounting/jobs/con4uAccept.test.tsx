@@ -317,7 +317,9 @@ describe('the amount', () => {
     fireEvent.change(amount, { target: { value: '78,000' } });
     fireEvent.click(openButton());
     await screen.findByText(WORDS.amount_differs);
-    expect(lastAccept().contract_amount).toBe('78000');
+    // CON-14e (AM-539 B 2): at the press the field shows what is sent.
+    expect((amount as HTMLInputElement).value).toBe('$78,000.00');
+    expect(lastAccept().contract_amount).toBe('78000.00');
     expect(lastAccept().confirm_amount).toBeUndefined();
     const asked = within(screen.getByText(WORDS.amount_differs).parentElement!);
     expect(asked.getByText('$80,452.00').className).toContain('text-2xl');
