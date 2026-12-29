@@ -150,7 +150,7 @@ describe('DENY 3: a paused, unpaid or incomplete business is never offered a tri
       expect(text()).not.toContain(SUB_TEXT.subscribe);
       expect(text()).not.toContain('You already have an active subscription');
       expect(screen.getByText(SUB_TEXT.w28)).toBeInTheDocument();
-      expect(screen.queryAllByRole('button')).toHaveLength(0);
+      expect(screen.queryAllByRole('button').filter((b) => !b.closest('[data-testid="plan-construction"]'))).toHaveLength(0);
       for (const w of [...PAYMENT_WORDS, SUB_TEXT.w21]) expect(text()).not.toContain(w);
     },
   );
@@ -195,13 +195,13 @@ describe('DENY 6 and has_access: OD-1 only for a paused business with access', (
     expect(within(state).getByRole('link', { name: 'contact support' })).toHaveAttribute('href', '/support');
     expect(text()).not.toContain(SUB_TEXT.od1);
     expect(text()).not.toContain('Add a card');
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('button').filter((b) => !b.closest('[data-testid="plan-construction"]'))).toHaveLength(0);
   });
 
   it.each(['paused', 'unpaid', 'incomplete'])('%s, has_access absent: no state card and no button', async (status) => {
     await renderPlans(ok(without(STATE[status], 'has_access')));
     expect(screen.queryByTestId('plan-state')).not.toBeInTheDocument();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('button').filter((b) => !b.closest('[data-testid="plan-construction"]'))).toHaveLength(0);
     for (const w of [...PAYMENT_WORDS, SUB_TEXT.w21]) expect(text()).not.toContain(w);
   });
 
@@ -216,7 +216,7 @@ describe('DENY 6 and has_access: OD-1 only for a paused business with access', (
   it.each(['unpaid', 'incomplete'])('%s, has_access false: W21', async (status) => {
     await renderPlans(ok({ ...STATE[status], has_access: false }));
     expect((await screen.findByTestId('plan-state')).textContent).toBe(SUB_TEXT.w21);
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('button').filter((b) => !b.closest('[data-testid="plan-construction"]'))).toHaveLength(0);
   });
 
   it.each(['none', 'trialing', 'active', 'past_due', 'ended'])('%s: no OD-1', async (status) => {
@@ -369,7 +369,7 @@ describe('the states (trace 3.1)', () => {
   it('complimentary: W22, no buttons', async () => {
     await renderPlans(ok({ ...STATE.none, complimentary: true }));
     expect(await screen.findByText('Your Bookkeeping Service access is provided by AI Bookkeeping. No plan is needed.')).toBeInTheDocument();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('button').filter((b) => !b.closest('[data-testid="plan-construction"]'))).toHaveLength(0);
   });
 
   it('an accountant reads W23 verbatim', async () => {
@@ -475,7 +475,7 @@ describe('a checkout 409 (trace 3.2)', () => {
   it('no code and a failed re-read: W28, no button', async () => {
     await press(STATE.none, { status: 500, data: {} }, { status: 409, data: { error: 'Organization already has an active subscription.' } });
     expect(await screen.findByText('Your plan could not be started right now. Reload the page to see your current plan.')).toBeInTheDocument();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('button').filter((b) => !b.closest('[data-testid="plan-construction"]'))).toHaveLength(0);
     expect(text()).not.toContain('You already have an active subscription');
     expect(text()).not.toContain(SUB_TEXT.w25);
   });

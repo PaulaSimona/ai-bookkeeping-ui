@@ -375,7 +375,8 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
     const read = [
       row.number,
       // J1c-3a (R-J1C-6): a project opens its own page, with its report.
-      <Link key="name" to={`/accounting/projects/${row.id}`} className="font-medium text-[var(--color-primary)] hover:underline">
+      // CON-14c: on a phone a long word breaks inside its column, never over the next one.
+      <Link key="name" to={`/accounting/projects/${row.id}`} className="font-medium text-[var(--color-primary)] hover:underline not-print:max-md:[overflow-wrap:anywhere]">
         {row.name}
       </Link>,
       row.reference || NONE,

@@ -4,11 +4,22 @@
 // large. When the server's crew rate is null: who has no cost yet, from the
 // people's costs (AM-489 B), each with a button that opens that person's box
 // at "Cost per hour"; never a partial sum, never 0.00. Take a person out of
-// the crew with their last day; rename; archive. A crew is made, and a
-// person put in it, in the person's box.
-import { useId, useState, type FC, type FormEvent } from 'react';
+// the crew with their last day; rename; archive. A person is put in a crew
+// in the person's box; a crew is made there or (CON-14c, AM-518 B) by
+// "New crew" here, with a name, since a crew with nobody in it has no
+// foreman to be called by.
+import { useId, useRef, useState, type FC, type FormEvent } from 'react';
 import { StatusBadge } from '@/components/t2/StatusBadge';
-import { updateCrew, updateCrewMember, type Crew, type CrewMember, type ListState, type RowCosts } from '@/hooks/useConstructionSetup';
+import {
+  createCrew,
+  CREWS_URL,
+  updateCrew,
+  updateCrewMember,
+  type Crew,
+  type CrewMember,
+  type ListState,
+  type RowCosts,
+} from '@/hooks/useConstructionSetup';
 import { formatIsoDate } from '@/utils/dates';
 import {
   addDays,
@@ -17,17 +28,39 @@ import {
   buttonCls,
   Field,
   fieldCls,
+  goToPart,
   Hidden,
+  linkCls,
   money,
   readSetupRefusal,
   SetupSection,
   TryAgainList,
   useOneWrite,
 } from './parts';
-import { ADDED_BY_MISTAKE, LAST_DAY_LABEL, LAST_DAY_TOO_LATE, memberRoleWords, NEW_CREW, NO_COST_YET } from './PeopleSection';
+import {
+  ADDED_BY_MISTAKE,
+  CHECK_FAILED,
+  LAST_DAY_LABEL,
+  LAST_DAY_TOO_LATE,
+  lostAnswer,
+  memberRoleWords,
+  nameKey,
+  NEW_CREW,
+  NO_COST_YET,
+  readAll,
+  type Res,
+} from './PeopleSection';
 
 export { ADDED_BY_MISTAKE, CREW_ROLES, LAST_DAY_LABEL, LAST_DAY_TOO_LATE, memberRoleWords } from './PeopleSection';
 export const COSTS_OF_CREW_FAILED = 'Could not load the cost of everybody in this crew.';
+// CON-14c (AM-518 B): "New crew" in the Crews card.
+export const NEW_CREW_BUTTON = 'New crew';
+export const CREW_NAME_LABEL = 'Crew name';
+export const CREW_NAME_NEEDED = 'A crew with nobody in it needs a name.';
+export const CREW_NOT_SAVED = 'The crew is not saved.';
+export const EMPTY_CREW = 'Nobody in this crew yet.';
+export const EMPTY_CREW_HOW = "To add people, choose this crew in a person's box.";
+export const GO_TO_PEOPLE = 'Go to People';
 
 const peopleWord = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 
@@ -43,7 +76,16 @@ const CrewCost: FC<{
   const tryId = useId();
   const wordsId = useId();
   const nameId = useId();
-  if (crew.members.length === 0) return <p className="text-sm text-gray-600">Nobody in this crew yet.</p>;
+  if (crew.members.length === 0) {
+    return (
+      <p className="text-sm text-gray-600">
+        <span>{EMPTY_CREW}</span> <span>{EMPTY_CREW_HOW}</span>{' '}
+        <button type="button" className={`${linkCls} min-h-11 text-left`} onClick={() => goToPart('people')}>
+          {GO_TO_PEOPLE}
+        </button>
+      </p>
+    );
+  }
   if (crew.rate !== null && crew.rate !== undefined) {
     return (
       <p className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-gray-700">
@@ -304,6 +346,127 @@ const CrewCard: FC<{
   );
 };
 
+// ── New crew (CON-14c, AM-518 B) ─────────────────────────────────────────────
+// One field, the name, required here. One write at a time; a lost answer is
+// checked by a read of the crews before anything is sent again, as the
+// person's box does: found by its name, the crew stands; not found, the next
+// press sends again; the read failed, the next press reads only.
+const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) => {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [fieldError, setFieldError] = useState<string | undefined>();
+  const [banner, setBanner] = useState<string | null>(null);
+  const { busy, run } = useOneWrite();
+  // The name as sent, and whether the next press only reads (a lost answer
+  // whose read failed).
+  const sent = useRef<string | null>(null);
+  const checkOnly = useRef(false);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const formWordsId = useId();
+
+  const close = () => {
+    setOpen(false);
+    setName('');
+    setFieldError(undefined);
+    setBanner(null);
+    sent.current = null;
+    checkOnly.current = false;
+    window.setTimeout(() => openRef.current?.focus(), 0);
+  };
+
+  // The crew of the name as sent, if the server has it.
+  const findSent = async (): Promise<Crew | null | 'failed'> => {
+    const rows = await readAll<Crew>(CREWS_URL);
+    if (rows === 'failed') return 'failed';
+    const key = nameKey(sent.current ?? '');
+    return rows.find((c) => !!c.name && nameKey(c.name) === key) ?? null;
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const typed = name.trim();
+    if (!checkOnly.current && !typed) {
+      setFieldError(CREW_NAME_NEEDED);
+      setBanner(null);
+      return;
+    }
+    const outcome = await run(async (): Promise<{ crew: Crew | null } | { field?: string; banner: string | null } | null> => {
+      if (!checkOnly.current) {
+        sent.current = typed;
+        const res: Res = await createCrew({ name: typed });
+        if (res === null) return null;
+        // Saved. The card stands from the answer; without a crew in it, from the next read.
+        if (res?.status === 201) return { crew: res.data && typeof res.data.id === 'string' ? (res.data as Crew) : null };
+        if (!lostAnswer(res)) {
+          const refusal = readSetupRefusal(res, 'Could not add the crew.', ['name']);
+          return { field: refusal.fields.name, banner: refusal.banner };
+        }
+      }
+      // A lost answer (or a press that only reads): what does the server have?
+      const found = await findSent();
+      if (found === 'failed') {
+        checkOnly.current = true;
+        return { banner: CHECK_FAILED };
+      }
+      checkOnly.current = false;
+      if (found) return { crew: found };
+      return { banner: CREW_NOT_SAVED };
+    });
+    if (outcome === 'busy' || outcome === null) return;
+    if ('crew' in outcome) {
+      onCreated(outcome.crew);
+      close();
+      return;
+    }
+    setFieldError(outcome.field);
+    setBanner(outcome.banner);
+  };
+
+  if (!open) {
+    return (
+      <button
+        ref={openRef}
+        type="button"
+        className={button2Cls}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        {NEW_CREW_BUTTON}
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-2" aria-labelledby={formWordsId}>
+      <Hidden id={formWordsId}>{NEW_CREW_BUTTON}</Hidden>
+      <Field label={CREW_NAME_LABEL} error={fieldError}>
+        {(p) => (
+          <input
+            {...p}
+            type="text"
+            className={fieldCls}
+            value={name}
+            readOnly={busy}
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            // A lost answer whose read failed: the next press still reads first,
+            // for the name as sent, whatever is typed meanwhile.
+            onChange={(e) => setName(e.target.value)}
+          />
+        )}
+      </Field>
+      <button type="submit" className={buttonCls} aria-disabled={busy}>
+        Save
+      </button>
+      <button type="button" className={button2Cls} onClick={() => !busy && close()}>
+        Cancel
+      </button>
+      <Banner text={banner} className="w-full" />
+    </form>
+  );
+};
+
 // ── The section ──────────────────────────────────────────────────────────────
 export const CrewsSection: FC<{
   crews: ListState<Crew>;
@@ -312,9 +475,21 @@ export const CrewsSection: FC<{
   onChanged: () => void;
   onAddCost: (personId: string) => void;
 }> = ({ crews, costs, today, onChanged, onAddCost }) => {
-  const shown = [...crews.items].sort((a, b) => Number(b.active) - Number(a.active));
+  // CON-14c: a crew made here stands at once, from the server's answer, until
+  // the next read of the list (which has it).
+  const [made, setMade] = useState<{ items: Crew[]; crews: Crew[] }>({ items: crews.items, crews: [] });
+  const madeNow = made.items === crews.items ? made.crews : [];
+  const listed = [...crews.items, ...madeNow.filter((m) => !crews.items.some((c) => c.id === m.id))];
+  const shown = listed.sort((a, b) => Number(b.active) - Number(a.active));
+  const onCreated = (crew: Crew | null) => {
+    if (crew) setMade((prev) => ({ items: crews.items, crews: [...(prev.items === crews.items ? prev.crews : []), crew] }));
+    onChanged();
+  };
   return (
     <SetupSection id="crews" title="Crews" intro="A crew is a foreman and the people who work with them on a job.">
+      <div className="mb-4">
+        <NewCrew onCreated={onCreated} />
+      </div>
       {crews.error ? (
         <div>
           <Banner text={crews.error} className="" />

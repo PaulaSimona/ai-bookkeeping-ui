@@ -132,6 +132,9 @@ export const afterAdded = (
 };
 export const countsFrom = (cost: { rate: string; effective_from: string }) => `${money(cost.rate)} counts from ${formatIsoDate(cost.effective_from)}.`;
 export const NO_CREW_NOW = 'In no crew now';
+// CON-14c (AM-518 B): a person is in one crew at a time; choosing another
+// crew says, before the save, which crew he leaves.
+export const leavesCrew = (who: string, crew: string) => `${who} leaves ${crew}.`;
 
 // ── The cost in a row ────────────────────────────────────────────────────────
 export const CostLine: FC<{ cost: RowCost; nameId: string; onRetry: () => void }> = ({ cost, nameId, onRetry }) => {
@@ -892,7 +895,11 @@ export const PersonBox: FC<{
           </div>
         </fieldset>
       )}
-      <Field label="Crew" error={fields.crew}>
+      <Field
+        label="Crew"
+        error={fields.crew}
+        hint={moving && place ? leavesCrew(spoken(base?.full_name ?? person?.full_name ?? name), place.crew.display_name) : undefined}
+      >
         {(p) => (
           <select {...p} className={fieldCls} value={crewChoice} onChange={(e) => !ro && setCrewChoice(e.target.value)}>
             <option value="">No crew</option>

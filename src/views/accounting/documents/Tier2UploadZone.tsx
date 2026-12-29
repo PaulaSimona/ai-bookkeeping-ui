@@ -102,6 +102,19 @@ const projectRefusalOf = (res: any): string | null => {
 // S98 G14: the kind of an extract/ 429, which picks its line (W50 or W51).
 type Held = 'w50' | 'w51';
 
+// CON-14c (AM-500 D): extract/ answers 409 duplicate_document for a file whose
+// bytes are already in the books (accounting/extraction_service.py
+// DUPLICATE_CODE). The line names the file as the server names it, when its
+// answer gives a name; the server's own sentence is never shown.
+const DUPLICATE_CODE = 'duplicate_document';
+export const alreadyUploaded = (name: string | null): string =>
+  name ? `Already uploaded as ${name}.` : 'Already uploaded.';
+const duplicateOf = (res: any): { name: string | null } | null => {
+  if (res?.status !== 409 || res?.data?.code !== DUPLICATE_CODE) return null;
+  const name = typeof res?.data?.name === 'string' ? res.data.name.trim() : '';
+  return { name: name || null };
+};
+
 // J1c-3a F-R3 (AM-446, 3): what a drop stopped by a switch of business left
 // behind, in one line under the new business. Counts only, never a file name.
 export const notSentText = (unread: number, unsent: number): string => {
@@ -233,7 +246,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     documentId: number,
     projectId: string | null = null,
     moved: () => boolean = () => false,
-  ): Promise<'ok' | Held | 'failed' | 'refused' | 'moved'> => {
+  ): Promise<'ok' | Held | 'failed' | 'refused' | 'moved' | { duplicate: string | null }> => {
     projectRefusal.current = null;
     if (heldRef.current) return heldRef.current;
     const url = `/api/accounting/documents/${documentId}/extract/`;
@@ -242,6 +255,9 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     let res = await post(url, body);
     if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
+    // AM-500 D: already in the books: said, and never asked again.
+    const copy = duplicateOf(res);
+    if (copy) return { duplicate: copy.name };
     if (projectId) {
       const refused = projectRefusalOf(res);
       if (refused) {
@@ -260,6 +276,8 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     if (res?.status === 429) { heldRef.current = heldKind(res); return heldRef.current; }
     if (res?.status >= 200 && res?.status < 300) return 'ok';
     if (res?.status === 403) return 'refused';
+    const copyAgain = duplicateOf(res);
+    if (copyAgain) return { duplicate: copyAgain.name };
     return 'failed';
   };
 
@@ -340,6 +358,7 @@ export const Tier2UploadZone: FC<Props> = ({ onUploaded, onOpenDocument }) => {
     if (verdict === 'ok' && project && refusedProject) {
       updateCard(id, `Uploaded with no project — ${refusedProject}`, 'warn');
     } else if (verdict === 'ok') updateCard(id, project ? `Uploaded — project ${project.label}` : MSG.uploaded, 'ok');
+    else if (typeof verdict === 'object') updateCard(id, unset(alreadyUploaded(verdict.duplicate)), 'duplicate');
     else if (verdict === 'w50' || verdict === 'w51') updateCard(id, unset(MSG[verdict]), 'warn');
     else if (verdict === 'refused' && (await stoppedNow())) updateCard(id, unset(SUB_TEXT.w33), 'warn');
     else updateCard(id, unset(MSG.delayed), 'warn'); // upload is never rolled back on extract failure
