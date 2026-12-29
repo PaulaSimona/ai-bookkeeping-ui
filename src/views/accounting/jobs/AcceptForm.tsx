@@ -25,7 +25,7 @@
 // when the client is a typed name (to find it among them, AM-520 A F-7) or
 // a customer is to be chosen. The press: one POST accept/ (F-8: tracked in
 // memory, so the estimate's page keeps its button off until the answer).
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FC, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FC, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOrgContext } from '@/context/OrgContext';
@@ -73,7 +73,16 @@ type WayCode = (typeof WAY_CODES)[number];
 
 // "80,452.00", "$80452", " 80452.5 " → "80452.00"-like text the server reads;
 // anything else goes as typed and the server answers in its words.
-export const amountOf = (typed: string): string => typed.replace(/[\s,$]/gu, '');
+// CON-14e (AM-539 B 2, B 3): spaces of every kind and "$" are taken off. One
+// comma, no dot, and one or two digits after it: the comma is the decimal
+// mark ("54 510,50" → 54510.50, "54510,5" → 54510.5). Any other comma is a
+// thousands mark, as before ("54,510" → 54510, "1,2,3" → 123). A dot at the
+// end is taken off ("54510." → 54510).
+export const amountOf = (typed: string): string => {
+  const plain = typed.replace(/[\s$]/gu, '');
+  const dotted = /^[^.,]*,\d{1,2}$/u.test(plain) ? plain.replace(',', '.') : plain.replace(/,/gu, '');
+  return dotted.replace(/\.$/u, '');
+};
 
 // CON-14d (AM-533 A, AM-534 A): "The client accepted" is a money field. It
 // shows the amount as every amount on the page ($54,510.00), also while it has
@@ -83,6 +92,10 @@ export const amountOf = (typed: string): string => typed.replace(/[\s,$]/gu, '')
 // it is said); any other character leaves the field as it was. What is sent is
 // still the plain decimal text (amountOf).
 export const AMOUNT_CHARS = /^[\d.,$\s-]*$/u;
+// What may stand in the field while typed: those characters, at most one dot,
+// and no comma after the dot ("1.234,56" does not go in).
+export const amountTakes = (typed: string): boolean =>
+  AMOUNT_CHARS.test(typed) && (typed.match(/\./g) ?? []).length <= 1 && !/\.[^.]*,/u.test(typed);
 export const amountProblem = (typed: string): string | null => {
   const raw = amountOf(typed);
   if (!raw) return T.T_AMOUNT_NEEDED;
@@ -184,7 +197,21 @@ export const AcceptForm: FC<{
   const [fields, setFields] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [sent, setSent] = useState<Sent>({ kind: 'none' });
-  const formRef = useFocusFirstError(fields);
+  // CON-14e (AM-539 B 1): the first field with an error takes the focus at
+  // the press only. Leaving a field changes `fields`, never `pressed`, so it
+  // never moves the focus.
+  const [pressed, setPressed] = useState<Record<string, string>>({});
+  const formRef = useFocusFirstError(pressed);
+  const refuse = (at: Record<string, string>) => {
+    setFields(at);
+    setPressed(at);
+  };
+  // CON-14e (AM-539 B 4): a refused character leaves the caret where it was.
+  const amountRef = useRef<HTMLInputElement>(null);
+  const [caret, setCaret] = useState<{ at: number; n: number } | null>(null);
+  useLayoutEffect(() => {
+    if (caret) amountRef.current?.setSelectionRange(caret.at, caret.at);
+  }, [caret]);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -230,12 +257,12 @@ export const AcceptForm: FC<{
     setAddWords(detailOf(res) ?? firstFieldWords(res) ?? T.T_ADD_FAILED);
   };
 
-  const bodyOf = (confirm: boolean): AcceptBody => {
+  const bodyOf = (confirm: boolean, shown: string): AcceptBody => {
     const body: AcceptBody = { version_no: version.version_no, acceptance_kind: kind || undefined, acceptance_date: day || undefined };
     if (kind === 'po' && po.trim()) body.client_po = po.trim();
     const kept = keptOf(paper);
     if (kept) body.acceptance_file_id = kept.id;
-    body.contract_amount = amountOf(amount);
+    body.contract_amount = amountOf(shown);
     if (confirm) body.confirm_amount = true;
     if (chosenClient) body.client_id = chosenClient;
     if (hasAreas && areaId) body.area_id = areaId;
@@ -296,21 +323,25 @@ export const AcceptForm: FC<{
       setBanner(T.T_PAPER_WAIT);
       return;
     }
+    // CON-14e (AM-539 B 2): at the press the amount takes the same step as on
+    // leaving the field; what stands in the field is what is sent.
+    const shown = asMoney(amount);
+    if (shown !== amount) setAmount(shown);
     if (!kind) {
-      setFields({ acceptance_kind: T.T_KIND_NEEDED });
+      refuse({ acceptance_kind: T.T_KIND_NEEDED });
       setBanner(null);
       return;
     }
-    const wrongAmount = amountProblem(amount);
+    const wrongAmount = amountProblem(shown);
     if (wrongAmount) {
-      setFields({ contract_amount: wrongAmount });
+      refuse({ contract_amount: wrongAmount });
       setBanner(null);
       return;
     }
     // AM-527 E 3: an emptied Start is said at the field before anything is
     // sent, with the words of the job's "Change".
     if (!people.start) {
-      setFields({ start_date: T.T_START_NEEDED });
+      refuse({ start_date: T.T_START_NEEDED });
       setBanner(null);
       return;
     }
@@ -320,7 +351,7 @@ export const AcceptForm: FC<{
     setBanner(null);
     setSent({ kind: 'none' });
     if (!confirm) setDiffers(null);
-    const body = bodyOf(confirm);
+    const body = bodyOf(confirm, shown);
     const res = (await run(() => acceptTracked(org, estimate.id, () => orgRef.current === org, () => acceptEstimate(estimate.id, body)))) as Res | 'busy';
     if (res === 'busy' || res === null || orgRef.current !== org) return;
     if (res?.status === 201 && isJob(res.data)) {
@@ -334,7 +365,11 @@ export const AcceptForm: FC<{
     }
     const code = codeOf(res);
     if (code === 'amount_differs') {
-      setDiffers({ version: String(res?.data?.version_amount ?? ''), accepted: String(res?.data?.accepted_amount ?? ''), words: detailOf(res) ?? '' });
+      const accepted = String(res?.data?.accepted_amount ?? '');
+      setDiffers({ version: String(res?.data?.version_amount ?? ''), accepted, words: detailOf(res) ?? '' });
+      // CON-14e (AM-539 B 3): never silent. When the panel cannot be shown
+      // (the server names another amount than the field's), the field says so.
+      if (!sameAmount(shown, accepted)) refuse({ contract_amount: T.T_AMOUNT_CHECK });
       return;
     }
     if (code && (WAY_CODES as readonly string[]).includes(code)) {
@@ -348,7 +383,7 @@ export const AcceptForm: FC<{
     }
     if (code === 'client_required') {
       setChoosing(true);
-      setFields({ client_id: detailOf(res) ?? T.T_ACCEPT_FAILED });
+      refuse({ client_id: detailOf(res) ?? T.T_ACCEPT_FAILED });
       return;
     }
     // invalid_job / invalid: each problem at its field, the rest in one banner.
@@ -363,7 +398,7 @@ export const AcceptForm: FC<{
       }
       if (MORE_FIELDS.some((f) => at[f])) setMoreOpen(true);
       if (at.client_id) setChoosing(true);
-      setFields(at);
+      refuse(at);
       setBanner(rest.length || !Object.keys(at).length ? [detailOf(res), ...rest].filter(Boolean).join(' ') : detailOf(res));
       return;
     }
@@ -559,12 +594,23 @@ export const AcceptForm: FC<{
               {(p) => (
                 <input
                   {...p}
+                  ref={amountRef}
                   type="text"
                   inputMode="decimal"
                   className={`${fieldCls} sm:max-w-xs`}
                   value={amount}
                   aria-disabled={busy}
-                  onChange={(e) => AMOUNT_CHARS.test(e.target.value) && (e.target.value.match(/\./g) ?? []).length <= 1 && change(setAmount)(e.target.value)}
+                  onChange={(e) => {
+                    const el = e.target;
+                    if (amountTakes(el.value) && !busy) {
+                      setAmount(el.value);
+                      return;
+                    }
+                    // Refused: the text stays as it was, and the caret where it
+                    // was before the character (after a selection: its end).
+                    const at = Math.max(0, Math.min(amount.length, (el.selectionStart ?? amount.length) - (el.value.length - amount.length)));
+                    setCaret((c) => ({ at, n: (c?.n ?? 0) + 1 }));
+                  }}
                   onBlur={() => {
                     const wrong = amountProblem(amount);
                     setFields(({ contract_amount: _drop, ...rest }) => (wrong ? { ...rest, contract_amount: wrong } : rest));

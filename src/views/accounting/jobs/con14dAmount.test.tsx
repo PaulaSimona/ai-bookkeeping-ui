@@ -126,7 +126,7 @@ describe('a wrong amount is said at the field before the press, in the server\'s
     ['', REQUIRED],
     ['0', MIN],
     ['0.00', MIN],
-    ['.', INVALID],
+    ['.', REQUIRED], // CON-14e (AM-539 B 3): a dot at the end is taken off: nothing is left
     ['$', REQUIRED], // a pasted dollar sign is taken off: nothing is left
   ];
   for (const [typed, words] of cases) {

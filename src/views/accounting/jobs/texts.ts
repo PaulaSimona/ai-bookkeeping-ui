@@ -33,6 +33,8 @@ export const T_AMOUNT_NEEDED = 'This field is required.';
 export const T_AMOUNT_INVALID = 'A valid number is required.';
 export const T_AMOUNT_PLACES = 'Ensure that there are no more than 2 decimal places.';
 export const T_AMOUNT_MIN = 'Ensure this value is greater than or equal to 0.01.';
+// CON-14e (AM-539 B 3): an amount_differs answer whose panel cannot be shown.
+export const T_AMOUNT_CHECK = 'Check this amount.';
 export const holdbackWords = (percent: string | null | undefined) => `Holdback ${plain(percent ?? '0') || '0'}%`;
 export const daysToPay = (days: number) => `Days to pay: ${days}`;
 export const T_THE_ESTIMATE = 'The estimate';

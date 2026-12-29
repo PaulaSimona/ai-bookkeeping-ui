@@ -231,11 +231,19 @@ export const isJob = (data: unknown): data is Job =>
 // (about:blank, opener null), as DocumentsPage.tsx does, so that no browser
 // blocks it; it gets the address when the answer comes and is closed when
 // there is none. A browser that gave no tab: the link opens then (noopener).
+// CON-14e (AM-539 B 5): a request that fails outright (an expired session,
+// whose refresh is refused) closes the tab too, as DocumentsPage.tsx does.
 export type Opened = { ok: true } | { ok: false; detail: string | null; lost: boolean; status: number | null };
 export const openAcceptanceFile = async (jobId: string, keep: () => boolean): Promise<Opened | null> => {
   const tab = window.open('about:blank', '_blank');
   if (tab) tab.opener = null;
-  const res: Res = await api.get(fileLinkUrl(jobId));
+  let res: Res;
+  try {
+    res = await api.get(fileLinkUrl(jobId));
+  } catch {
+    tab?.close();
+    return keep() ? { ok: false, detail: null, lost: false, status: null } : null;
+  }
   if (res === null || !keep()) {
     tab?.close();
     return null;
