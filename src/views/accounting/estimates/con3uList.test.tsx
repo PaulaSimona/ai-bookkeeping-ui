@@ -181,9 +181,10 @@ describe('the result, changed in its row', () => {
   // CON-4U (restated, report §2 R1): CON-4 refuses every "won" from the list
   // (estimate_service.set_result, origin/con/con4-jobs 860ebf8); the CON-3
   // stand-in does not know it, so the test gives CON-4's answer.
+  // AM-520 A R14 (F-10): the way to the acceptance only when a version is in force: V1 here.
   it('Won: the server\'s won_by_acceptance words in that row and the way to the acceptance; it stays Pending', async () => {
     const user = userEvent.setup();
-    seed(1);
+    seedMaple(w.es, 'org-1');
     renderEstimates();
     await waitFor(() => expect(tableRows()).toHaveLength(1));
     w.answerNext('POST', (u) => u.endsWith('/result/'), {

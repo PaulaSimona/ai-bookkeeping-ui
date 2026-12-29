@@ -17,7 +17,7 @@
 // resolves a cancelled request to null and a dropped connection to
 // undefined, so every caller status-checks.
 import api from '@/utils/api';
-import type { EstimateRow, Res, Summary, Version } from '@/hooks/useEstimates';
+import { CLIENTS_URL, type EstimateRow, type Res, type Summary, type Version } from '@/hooks/useEstimates';
 
 const BASE = '/api/accounting/construction';
 const id = (value: string) => encodeURIComponent(value);
@@ -214,6 +214,10 @@ export const sendAcceptanceFile = (file: File, jobId: string | null) => {
 export const lostAnswer = (res: Res): boolean =>
   res === undefined || (typeof res?.status === 'number' && [500, 502, 503, 504].includes(res.status) && !res?.data?.code);
 
+// AM-520 A F-3: the refusals that say the job is not in the state the
+// screen shows (another tab, another person): the job is read again.
+export const STATE_CODES = ['job_not_open', 'job_not_closed', 'job_undone'];
+
 export const codeOf = (res: Res): string | null => (typeof res?.data?.code === 'string' ? res.data.code : null);
 export const detailOf = (res: Res): string | null => (typeof res?.data?.detail === 'string' && res.data.detail ? res.data.detail : null);
 export const problemsOf = (res: Res): Problem[] => (Array.isArray(res?.data?.problems) ? (res!.data.problems as Problem[]) : []);
@@ -277,6 +281,53 @@ export const findEstimateJob = async (estimateId: string, jobName: string, keep:
     if (!res.data.next) break;
   }
   return { none: true };
+};
+
+// ── The client's name (AM-520 A F-1) ─────────────────────────────────────────
+// The estimate's answer has the customer's id only, and the books have no
+// GET of one counterparty (CounterpartyDetailView answers 405): the
+// customers' list the pickers read (counterparties/?role=client, archived
+// left out) is followed page by page until the id is in it. Not in it: the
+// customer is archived or no longer a customer.
+export type ClientName = { name: string } | { missing: true } | { failed: true } | null;
+export const CLIENT_PAGES_MAX = 50;
+export const findClientName = async (clientId: string, keep: () => boolean): Promise<ClientName> => {
+  for (let page = 1; page <= CLIENT_PAGES_MAX; page += 1) {
+    const res: Res = await api.get(CLIENTS_URL, { params: { page, page_size: JOB_PAGE_SIZE } });
+    if (res === null || !keep()) return null;
+    if (res?.status !== 200 || !Array.isArray(res.data?.results)) return { failed: true };
+    const row = (res.data.results as { id?: unknown; name?: unknown }[]).find((r) => r.id === clientId);
+    if (row) return { name: typeof row.name === 'string' ? row.name : '' };
+    if (!res.data.next) break;
+  }
+  return { missing: true };
+};
+
+// ── An acceptance on its way (AM-520 A F-8) ──────────────────────────────────
+// In memory, for the business and the estimate: the estimate's page keeps
+// its button off ("Opening the job…") while the press is out, and when the
+// answer has come and the form that pressed is gone (Back), it reads the
+// estimate again. Never a second press.
+let accepting: { orgId: string; estimateId: string } | null = null;
+const acceptWatchers = new Set<(settled: { orgId: string; estimateId: string; presserHere: boolean } | null) => void>();
+export const acceptPending = (orgId: string | null, estimateId: string): boolean =>
+  !!accepting && !!orgId && accepting.orgId === orgId && accepting.estimateId === estimateId;
+export const watchAccept = (watch: (settled: { orgId: string; estimateId: string; presserHere: boolean } | null) => void) => {
+  acceptWatchers.add(watch);
+  return () => {
+    acceptWatchers.delete(watch);
+  };
+};
+export const acceptTracked = async <V,>(orgId: string, estimateId: string, presserHere: () => boolean, call: () => Promise<V>): Promise<V> => {
+  accepting = { orgId, estimateId };
+  acceptWatchers.forEach((w) => w(null));
+  try {
+    return await call();
+  } finally {
+    accepting = null;
+    const settled = { orgId, estimateId, presserHere: presserHere() };
+    acceptWatchers.forEach((w) => w(settled));
+  }
 };
 
 // ── The acceptance's answer, handed to the project's page ────────────────────

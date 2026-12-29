@@ -173,7 +173,8 @@ describe('Maple St: the estimate as the server holds it', () => {
     expect(within(itemsTable()).getAllByRole('row')[1].lastElementChild?.textContent).toBe('$1.11');
   });
 
-  it('a customer of the books: its name is read from counterparties/<id>/ (one read)', async () => {
+  // AM-520 A R6: the books have no GET of one counterparty (405); the name is found in the customers' list.
+  it('a customer of the books: its name is found in the customers\' list (one read of one page)', async () => {
     const e = seedMaple(w.es, 'org-1');
     const id = estId('c11');
     w.es.of('org-1').clients.push({ id, name: 'Harbourview Holdings Ltd', is_client: true, archived: false });
@@ -181,7 +182,7 @@ describe('Maple St: the estimate as the server holds it', () => {
     e.client_name = '';
     open(e);
     expect(await screen.findByText('Harbourview Holdings Ltd')).toBeInTheDocument();
-    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual([`GET /counterparties/${id}/`]);
+    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual(['GET /counterparties/?role=client&page=1&page_size=200']);
   });
 
   it('a pending estimate whose price date is past: yellow "The price was valid until Jan 25"; won: no such line', async () => {

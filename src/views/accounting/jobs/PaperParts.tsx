@@ -18,12 +18,18 @@ import * as T from './texts';
 
 export const PAPER_ACCEPT = '.pdf,.jpg,.jpeg,.png,.heic,.heif,application/pdf,image/jpeg,image/png,image/heic,image/heif';
 
+// AM-520 A F-15: in the acceptance (no job yet), a file refused or lost after
+// one was kept keeps that one (`kept`): it is still named in the acceptance.
+type KeptFile = JobFile & { job_id?: string | null };
 export type Paper =
   | { state: 'none' }
-  | { state: 'sending'; name: string }
-  | { state: 'kept'; file: JobFile & { job_id?: string | null } }
-  | { state: 'refused'; words: string; code: string | null }
-  | { state: 'lost' };
+  | { state: 'sending'; name: string; kept?: KeptFile | null }
+  | { state: 'kept'; file: KeptFile }
+  | { state: 'refused'; words: string; code: string | null; kept?: KeptFile | null }
+  | { state: 'lost'; kept?: KeptFile | null };
+
+// The file the acceptance names: the kept one, also beside a refusal.
+export const keptOf = (paper: Paper): KeptFile | null => (paper.state === 'kept' ? paper.file : paper.state === 'none' ? null : paper.kept ?? null);
 
 // The server's words for a refused file: its detail, else the first message
 // of a field (AcceptanceFileInput's own errors, {"file": ["…"]}).
@@ -43,12 +49,15 @@ export const usePaper = (jobId: string | null, onKept?: (file: JobFile) => void)
   const [paper, setPaper] = useState<Paper>({ state: 'none' });
   const orgRef = useOrgNow();
   const round = useRef(0);
+  // The acceptance's kept file (F-15); a job's paper is the job's own.
+  const keptRef = useRef<KeptFile | null>(null);
   const choose = async (file: File) => {
     const org = orgRef.current;
     if (!org) return;
     round.current += 1;
     const mine = round.current;
-    setPaper({ state: 'sending', name: file.name });
+    const kept = jobId ? null : keptRef.current;
+    setPaper({ state: 'sending', name: file.name, kept });
     let res: Res;
     try {
       res = await sendAcceptanceFile(file, jobId);
@@ -58,19 +67,21 @@ export const usePaper = (jobId: string | null, onKept?: (file: JobFile) => void)
     // A newer file, another business or a page gone: this answer is silence.
     if (res === null || mine !== round.current || orgRef.current !== org) return;
     if (res?.status === 201 && typeof res.data?.id === 'string') {
+      keptRef.current = jobId ? null : (res.data as KeptFile);
       setPaper({ state: 'kept', file: res.data });
       onKept?.(res.data as JobFile);
       return;
     }
     if (lostAnswer(res)) {
-      setPaper({ state: 'lost' });
+      setPaper({ state: 'lost', kept });
       return;
     }
-    setPaper({ state: 'refused', words: refusalWords(res), code: codeOf(res) });
+    setPaper({ state: 'refused', words: refusalWords(res), code: codeOf(res), kept });
   };
   // Taking it off before the press only forgets its id.
   const takeOff = () => {
     round.current += 1;
+    keptRef.current = null;
     setPaper({ state: 'none' });
   };
   return { paper, choose, takeOff };
@@ -88,6 +99,7 @@ export const PaperPicker: FC<{
   const [over, setOver] = useState(false);
   const lineId = useId();
   const sending = paper.state === 'sending';
+  const kept = keptOf(paper);
   return (
     <div
       className={`rounded-xl border-2 border-dashed p-3 transition-colors ${over ? 'border-[var(--color-primary)] bg-blue-50' : 'border-gray-200'}`}
@@ -130,19 +142,27 @@ export const PaperPicker: FC<{
       </div>
       {hint && <p className="mt-2 text-xs text-gray-600">{hint}</p>}
       <div id={lineId} aria-live="polite" className="mt-2 text-sm">
-        {paper.state === 'sending' && <p className="text-gray-800">{T.T_UPLOADING}</p>}
-        {paper.state === 'kept' && (
+        {kept && (
           <p className="flex flex-wrap items-center gap-2 text-gray-900">
-            <span className="min-w-0 break-all font-medium">{paper.file.shown_name}</span>
-            {onTakeOff && (
+            <span className="min-w-0 break-all font-medium">{kept.shown_name}</span>
+            {onTakeOff && !sending && (
               <button type="button" className={`${linkCls} min-h-11`} onClick={onTakeOff}>
                 {T.T_TAKE_OFF}
               </button>
             )}
           </p>
         )}
-        {paper.state === 'refused' && <p className="font-semibold text-red-800">{paper.words}</p>}
-        {paper.state === 'lost' && <p className="text-red-700">{T.T_PAPER_LOST}</p>}
+        {paper.state === 'sending' && <p className="text-gray-800">{T.T_UPLOADING}</p>}
+        {paper.state === 'refused' && (
+          <p role="alert" className="font-semibold text-red-800">
+            {paper.words}
+          </p>
+        )}
+        {paper.state === 'lost' && (
+          <p role="alert" className="text-red-700">
+            {T.T_PAPER_LOST}
+          </p>
+        )}
         {error && <p className="text-red-600">{error}</p>}
       </div>
     </div>

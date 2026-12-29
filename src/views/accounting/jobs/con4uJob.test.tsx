@@ -173,7 +173,8 @@ describe('the head, the people, the items', () => {
   it('people with their phone and e-mail as links; the dates', async () => {
     const job = accept();
     await openProject(job);
-    expect(screen.getByRole('link', { name: '+16045550177' }).getAttribute('href')).toBe('tel:+16045550177');
+    // AM-520 A R10 (F-14): the phone as the setup shows it; the link dials the stored number.
+    expect(screen.getByRole('link', { name: '604-555-0177' }).getAttribute('href')).toBe('tel:+16045550177');
     expect(screen.getByRole('link', { name: 'foreman.canary@maple.example' }).getAttribute('href')).toBe('mailto:foreman.canary@maple.example');
     expect(screen.getByRole('link', { name: 'sue@maple.example' })).toBeTruthy();
     expect(screen.getByText('Pat Manager')).toBeTruthy();
@@ -337,7 +338,8 @@ describe('the paper', () => {
     await screen.findByText('signed.pdf');
     expect((sentOf('POST', /\/acceptance-files\/$/)[0].body as FormData).get('job')).toBe(job.id);
     expect(sentOf('GET', /\/acceptance-file\/url\/$/)).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    // AM-520 A R11/R12 (F-13, review §9 #79, #108): the paper's button.
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
     await waitFor(() => expect(opened).toHaveLength(1));
     expect(opened[0][1]).toBe('_blank');
     expect(opened[0][2]).toBe('noopener');
@@ -404,14 +406,16 @@ describe('close and reopen', () => {
     expect(job.status).toBe('open');
   });
 
+  // AM-520 A R13 (F-4): a start after today has no close form; a day before the start is still the server's out_of_range.
   it('a day out of range: the server\'s words at Day; no reason: its words at Why', async () => {
-    const job = accept({ start_date: '2027-01-04' });
+    const job = accept({ start_date: '2026-12-01' });
     await openProject(job);
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     await screen.findByRole('radio', { name: 'Finished' });
     fireEvent.click(screen.getAllByRole('button', { name: 'Close the job' }).at(-1)!);
     await screen.findByText('This field is required.');
     fireEvent.click(screen.getByRole('radio', { name: 'Client cancelled' }));
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-11-30' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Close the job' }).at(-1)!);
     await screen.findByText('The day is from the start of the job to today.');
     expect(document.activeElement).toBe(screen.getByLabelText('Day'));
@@ -598,7 +602,8 @@ describe('privacy', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['%PDF'], 'signed.pdf', { type: 'application/pdf' }));
     await screen.findByText('signed.pdf');
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    // AM-520 A R11/R12 (F-13, review §9 #79, #108): the paper's button.
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
     await settle();
     const seen = [screen.getByTestId('location').textContent, document.title, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }),
       ...said.flatMap((s) => s.mock.calls.map((c) => c.map(String).join(' '))), ...w.sent()].join('\n');

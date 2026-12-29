@@ -22,10 +22,13 @@
 // a second press by itself. Two presses in one moment make one call.
 //
 // Calls when it opens: crews, people, areas (every page); the customers
-// only when a customer is to be chosen. The press: one POST accept/.
-import { useEffect, useId, useMemo, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
+// when the client is a typed name (to find it among them, AM-520 A F-7) or
+// a customer is to be chosen. The press: one POST accept/ (F-8: tracked in
+// memory, so the estimate's page keeps its button off until the answer).
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FC, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
+import { useOrgContext } from '@/context/OrgContext';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { useConstructionList } from '@/hooks/useConstructionSetup';
 import { createCounterparty } from '@/hooks/useCounterparties';
@@ -34,6 +37,9 @@ import {
   PROVINCES,
   PROJECTS_PATH,
   acceptEstimate,
+  acceptPending,
+  acceptTracked,
+  watchAccept,
   codeOf,
   detailOf,
   findEstimateJob,
@@ -51,7 +57,7 @@ import {
 } from '@/hooks/useJobs';
 import { Banner, Field, button2Cls, buttonCls, fieldCls, labelCls, linkCls, money, useFocusFirstError, useOneWrite } from '@/views/accounting/construction/parts';
 import { PeopleFields, emailWords, useJobLists, type PeopleValues } from './PeopleFields';
-import { PaperPicker, usePaper } from './PaperParts';
+import { PaperPicker, keptOf, usePaper } from './PaperParts';
 import * as T from './texts';
 
 // The fields the form has; a problem of another field goes to the banner.
@@ -83,22 +89,42 @@ type Sent =
   | { kind: 'checkFailed' }
   | { kind: 'way'; code: WayCode; words: string; job?: Job | null };
 
+// The estimate's customer, as the page found it in the customers' list
+// (AM-520 A F-1): its name, still loading, not there any more, or not read.
+export type ClientShown = { state: 'loading' } | { state: 'name'; name: string } | { state: 'missing' } | { state: 'failed' };
+
+// A typed name and a customer's name are one name when capitals and spaces
+// do not count (AM-520 A F-7; the books refuse a second one, iexact).
+const sameName = (a: string, b: string) => a.replace(/\s+/gu, ' ').trim().toLowerCase() === b.replace(/\s+/gu, ' ').trim().toLowerCase();
+
+// F-8: an acceptance of this estimate on its way (from this form or one that
+// is gone): the page and the form keep the button off until the answer.
+export const useAcceptPending = (orgId: string | null, estimateId: string): boolean =>
+  useSyncExternalStore(
+    (changed) => watchAccept(() => changed()),
+    () => acceptPending(orgId, estimateId),
+  );
+
 export const AcceptForm: FC<{
   estimate: Estimate;
   version: VersionTerms;
-  clientLabel: string;
+  client: ClientShown;
+  onClientRetry: () => void;
   today: string | null;
   onCancel: () => void;
   // The estimate changed under the form (accepted elsewhere, a new version):
   // the page reads it again and shows what is in force.
   onReread: () => void;
-}> = ({ estimate, version, clientLabel, today, onCancel, onReread }) => {
+}> = ({ estimate, version, client, onClientRetry, today, onCancel, onReread }) => {
   const navigate = useNavigate();
   const orgRef = useOrgNow();
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const lists = useJobLists(true);
   const { busy, run } = useOneWrite();
+  const { activeOrgId } = useOrgContext();
+  // Another press of this estimate is still out (a form left with Back): never a second one.
+  const pendingElsewhere = useAcceptPending(activeOrgId, estimate.id) && !busy;
 
   // 1. What the client gave
   const [kind, setKind] = useState<AcceptanceKind | ''>('');
@@ -110,12 +136,22 @@ export const AcceptForm: FC<{
   const [differs, setDiffers] = useState<{ version: string; accepted: string; words: string } | null>(null);
   // 3. The job
   const knownClient = estimate.client_id;
+  const typedClient = !knownClient && !!estimate.client_name;
   const [clientId, setClientId] = useState('');
   const [choosing, setChoosing] = useState(!knownClient && !estimate.client_name);
   const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
   const [addWords, setAddWords] = useState<string | null>(null);
+  const addedRef = useRef<HTMLParagraphElement>(null);
   const adder = useOneWrite();
-  const customers = useConstructionList<Counterparty>(CLIENTS_URL, choosing);
+  // A typed client: the customers are read at once, to find the same name (F-7).
+  const customers = useConstructionList<Counterparty>(CLIENTS_URL, choosing || typedClient);
+  const listed = typedClient && !customers.isLoading && !customers.error ? customers.items.filter((c) => sameName(c.name, estimate.client_name)) : null;
+  const matched = listed && listed.length === 1 ? listed[0] : null;
+  useEffect(() => {
+    if (matched && !clientId && !added) setClientId(matched.id);
+    // Chosen once, when the list shows the one customer of that name.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matched?.id]);
   const [areaId, setAreaId] = useState('');
   const [people, setPeople] = useState<PeopleValues>({
     start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '', pmPrices: false,
@@ -135,7 +171,14 @@ export const AcceptForm: FC<{
   }, []);
 
   const crew = lists.crews.find((c) => c.id === people.crewId);
-  const email = useMemo(() => emailWords(people.foremanId, lists.persons, crew?.members ?? []), [people.foremanId, lists.persons, crew]);
+  const email = useMemo(
+    () =>
+      emailWords(people.foremanId, lists.persons, crew?.members ?? [], [
+        lists.persons.find((p) => p.id === people.superId),
+        lists.persons.find((p) => p.id === people.pmId),
+      ]),
+    [people.foremanId, people.superId, people.pmId, lists.persons, crew],
+  );
   const hasAreas = lists.areas.length > 0;
   const chosenClient = added?.id ?? clientId;
 
@@ -154,6 +197,8 @@ export const AcceptForm: FC<{
     if (res?.status === 201 && typeof res.data?.id === 'string') {
       setAdded({ id: res.data.id, name: typeof res.data.name === 'string' ? res.data.name : name });
       setFields(({ client_id: _drop, ...rest }) => rest);
+      // F-12: the focus goes to the sentence that says what happened.
+      window.setTimeout(() => addedRef.current?.focus(), 0);
       return;
     }
     if (lostAnswer(res)) {
@@ -168,7 +213,8 @@ export const AcceptForm: FC<{
   const bodyOf = (confirm: boolean): AcceptBody => {
     const body: AcceptBody = { version_no: version.version_no, acceptance_kind: kind || undefined, acceptance_date: day || undefined };
     if (kind === 'po' && po.trim()) body.client_po = po.trim();
-    if (paper.state === 'kept') body.acceptance_file_id = paper.file.id;
+    const kept = keptOf(paper);
+    if (kept) body.acceptance_file_id = kept.id;
     if (amount.trim()) body.contract_amount = amountOf(amount);
     if (confirm) body.confirm_amount = true;
     if (chosenClient) body.client_id = chosenClient;
@@ -228,7 +274,7 @@ export const AcceptForm: FC<{
 
   const submit = async (event: FormEvent, confirm = false) => {
     event.preventDefault();
-    if (busy || sent.kind === 'checking') return;
+    if (busy || sent.kind === 'checking' || pendingElsewhere) return;
     if (paper.state === 'sending') {
       setBanner(T.T_PAPER_WAIT);
       return;
@@ -239,11 +285,13 @@ export const AcceptForm: FC<{
       return;
     }
     const org = orgRef.current;
+    if (!org) return;
     setFields({});
     setBanner(null);
     setSent({ kind: 'none' });
     if (!confirm) setDiffers(null);
-    const res = (await run(() => acceptEstimate(estimate.id, bodyOf(confirm)))) as Res | 'busy';
+    const body = bodyOf(confirm);
+    const res = (await run(() => acceptTracked(org, estimate.id, () => orgRef.current === org, () => acceptEstimate(estimate.id, body)))) as Res | 'busy';
     if (res === 'busy' || res === null || orgRef.current !== org) return;
     if (res?.status === 201 && isJob(res.data)) {
       const { job, notes, email: mail } = handedOf(res.data as never);
@@ -294,48 +342,101 @@ export const AcceptForm: FC<{
 
   const differsNow = differs && sameAmount(amount, differs.accepted) ? differs : null;
 
-  const clientPart: ReactNode = knownClient ? (
-    <div>
+  const picker = (
+    <Field label={T.T_CUSTOMER} error={fields.client_id ?? (customers.error ? T.T_CUSTOMERS_FAILED : undefined)}>
+      {(p) => (
+        <select {...p} className={fieldCls} value={clientId} aria-disabled={busy} onChange={(e) => change(setClientId)(e.target.value)}>
+          <option value="">{T.T_CHOOSE}</option>
+          {customers.items.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+  const chooseButton = !choosing && (
+    <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && setChoosing(true)}>
+      {T.T_CHOOSE_CUSTOMER}
+    </button>
+  );
+
+  // A customer of the books (F-1): its name from the customers' list; not
+  // there any more: say so and let one be chosen (client_id in the body).
+  const knownPart: ReactNode = (
+    <div className="space-y-2">
       <p className={labelCls}>{T.T_CLIENT}</p>
-      <p className="mt-1 text-sm text-gray-900">{clientLabel}</p>
+      {client.state === 'loading' && <p className="text-sm text-gray-500">{T.T_LOADING}</p>}
+      {client.state === 'name' && <p className="text-sm text-gray-900">{client.name}</p>}
+      {client.state === 'failed' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-red-700">
+            {T.T_CLIENT_FAILED}
+          </p>
+          <button type="button" className={button2Cls} onClick={onClientRetry}>
+            {T.T_TRY_AGAIN}
+          </button>
+        </div>
+      )}
+      {client.state === 'missing' && (
+        <>
+          <p className="text-sm text-gray-900">{T.T_CLIENT_GONE}</p>
+          {chooseButton}
+        </>
+      )}
+      {client.state === 'missing' && choosing && picker}
+      {!choosing && fields.client_id && <p className="text-xs text-red-600">{fields.client_id}</p>}
     </div>
+  );
+
+  // A typed client (F-7): the same name among the customers is that customer;
+  // two of that name: one is chosen; none: added, or one is chosen.
+  const typedLine: ReactNode = (() => {
+    if (added) {
+      return (
+        <p ref={addedRef} tabIndex={-1} className="text-sm font-medium text-green-800 focus:outline-none">
+          {T.addedCustomer(added.name)}
+        </p>
+      );
+    }
+    if (!estimate.client_name) return null;
+    if (customers.isLoading) return <p className="text-sm text-gray-500">{T.T_LOADING}</p>;
+    if (matched && !choosing) {
+      return (
+        <>
+          <p className="text-sm text-gray-900">{T.isCustomer(matched.name)}</p>
+          <div className="flex flex-wrap gap-2">{chooseButton}</div>
+        </>
+      );
+    }
+    if (listed && listed.length > 1) return chooseButton ? <div className="flex flex-wrap gap-2">{chooseButton}</div> : null;
+    if (matched) return null;
+    return (
+      <>
+        {!customers.error && <p className="text-sm text-gray-900">{T.notCustomer(estimate.client_name)}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button2Cls} aria-disabled={busy || adder.busy} onClick={() => !busy && void addCustomer()}>
+            {T.T_ADD_CUSTOMER}
+          </button>
+          {chooseButton}
+        </div>
+      </>
+    );
+  })();
+
+  const clientPart: ReactNode = knownClient ? (
+    knownPart
   ) : (
     <div className="space-y-2">
       <p className={labelCls}>{T.T_CLIENT}</p>
-      {added ? (
-        <p className="text-sm font-medium text-green-800">{T.addedCustomer(added.name)}</p>
-      ) : (
-        estimate.client_name && (
-          <>
-            <p className="text-sm text-gray-900">{T.notCustomer(estimate.client_name)}</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={button2Cls} aria-disabled={busy || adder.busy} onClick={() => !busy && void addCustomer()}>
-                {T.T_ADD_CUSTOMER}
-              </button>
-              {!choosing && (
-                <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && setChoosing(true)}>
-                  {T.T_CHOOSE_CUSTOMER}
-                </button>
-              )}
-            </div>
-          </>
-        )
+      {typedLine}
+      {addWords && (
+        <p role="alert" className="text-sm text-red-700">
+          {addWords}
+        </p>
       )}
-      {addWords && <p className="text-sm text-red-700">{addWords}</p>}
-      {choosing && !added && (
-        <Field label={T.T_CUSTOMER} error={fields.client_id ?? (customers.error ? T.T_CUSTOMERS_FAILED : undefined)}>
-          {(p) => (
-            <select {...p} className={fieldCls} value={clientId} aria-disabled={busy} onChange={(e) => change(setClientId)(e.target.value)}>
-              <option value="">{T.T_CHOOSE}</option>
-              {customers.items.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-      )}
+      {choosing && !added && picker}
       {!choosing && fields.client_id && <p className="text-xs text-red-600">{fields.client_id}</p>}
     </div>
   );
@@ -377,7 +478,8 @@ export const AcceptForm: FC<{
         <form ref={formRef} noValidate className="mt-4 space-y-6" onSubmit={(e) => void submit(e)}>
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-gray-900">{T.T_PART_GIVEN}</legend>
-            <div role="radiogroup" aria-labelledby={`${titleId}-kind`} aria-invalid={fields.acceptance_kind ? true : undefined} aria-describedby={fields.acceptance_kind ? `${titleId}-kind-error` : undefined}>
+            {/* F-5: the radios carry the error, so the first one takes the focus. */}
+            <div role="radiogroup" aria-labelledby={`${titleId}-kind`}>
               <span id={`${titleId}-kind`} className="sr-only">
                 {T.T_PART_GIVEN}
               </span>
@@ -390,6 +492,7 @@ export const AcceptForm: FC<{
                       value={k}
                       checked={kind === k}
                       aria-invalid={fields.acceptance_kind ? true : undefined}
+                      aria-describedby={fields.acceptance_kind ? `${titleId}-kind-error` : undefined}
                       onChange={() => change(setKind)(k)}
                     />
                     {T.KIND_WORDS[k]}
@@ -430,7 +533,9 @@ export const AcceptForm: FC<{
             </p>
             {differsNow && (
               <div className="rounded-lg bg-amber-50 p-3">
-                <p className="text-sm text-amber-900">{differsNow.words}</p>
+                <p role="alert" className="text-sm text-amber-900">
+                  {differsNow.words}
+                </p>
                 <dl className="mt-2 space-y-1">
                   <div>
                     <dt className="text-xs text-gray-700">{T.T_THE_ESTIMATE}</dt>
@@ -507,22 +612,33 @@ export const AcceptForm: FC<{
                 </div>
               )}
             </div>
-            <Field label={T.T_NOTE} error={fields.note} hint={T.T_NOTE_HINT}>
+            <Field label={T.T_NOTE} error={fields.note} hint={email.sends ? T.T_NOTE_HINT : undefined}>
               {(p) => <textarea {...p} rows={3} maxLength={1000} className={fieldCls} value={note} aria-disabled={busy} onChange={(e) => change(setNote)(e.target.value)} />}
             </Field>
           </fieldset>
 
           <div className="space-y-3 border-t border-gray-200 pt-4">
+            {/* F-5: every sentence here is announced. */}
             {way && (
-              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+              <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
                 {way.words} {wayLink[way.code]}
               </p>
             )}
-            {sent.kind === 'checking' && <p className="text-sm text-gray-800">{T.T_ACCEPT_LOST}</p>}
-            {sent.kind === 'notSaved' && <p className="text-sm text-red-700">{T.T_ACCEPT_NOT_SAVED}</p>}
+            {sent.kind === 'checking' && (
+              <p role="alert" className="text-sm text-gray-800">
+                {T.T_ACCEPT_LOST}
+              </p>
+            )}
+            {sent.kind === 'notSaved' && (
+              <p role="alert" className="text-sm text-red-700">
+                {T.T_ACCEPT_NOT_SAVED}
+              </p>
+            )}
             {sent.kind === 'checkFailed' && (
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm text-red-700">{T.T_ACCEPT_CHECK_FAILED}</p>
+                <p role="alert" className="text-sm text-red-700">
+                  {T.T_ACCEPT_CHECK_FAILED}
+                </p>
                 <button type="button" className={button2Cls} onClick={() => void check()}>
                   {T.T_CHECK_AGAIN}
                 </button>
@@ -536,8 +652,8 @@ export const AcceptForm: FC<{
               ))}
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="submit" className={buttonCls} aria-disabled={busy || sent.kind === 'checking'}>
-                {busy ? T.T_OPENING : T.T_OPEN_JOB}
+              <button type="submit" className={buttonCls} aria-disabled={busy || pendingElsewhere || sent.kind === 'checking'}>
+                {busy || pendingElsewhere ? T.T_OPENING : T.T_OPEN_JOB}
               </button>
               <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && onCancel()}>
                 {T.T_CANCEL}

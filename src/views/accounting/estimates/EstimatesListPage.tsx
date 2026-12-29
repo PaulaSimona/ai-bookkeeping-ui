@@ -341,8 +341,12 @@ const Row: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & { id: stri
   );
   const version = row.current_version === null ? <NoFile row={row} /> : <span>{T.versionWord(row.current_version)}</span>;
   const amount = row.contract_amount === null ? '' : money(row.contract_amount);
+  // AM-520 A F-11: Won is given by the acceptance only (AM-481 7) and the
+  // server then refuses any other result, so a won row says it as text.
   const result = (row as EstimateRowWithJob).won_then_cancelled ? (
     <span className="text-gray-800">{T.T_WON_THEN_CANCELLED}</span>
+  ) : row.result === 'won' ? (
+    <span className="text-gray-800">{T.RESULT_WORDS.won}</span>
   ) : (
     <ResultPicker row={row} onRow={onRow} onCounts={onCounts} />
   );
@@ -484,7 +488,8 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
           {error}
         </p>
       )}
-      {error && toAccept && (
+      {/* F-10: the way to the acceptance only when a version is in force. */}
+      {error && toAccept && row.current_version !== null && (
         <Link to={acceptPath(row.id)} className={`mt-2 inline-flex items-center ${buttonCls}`}>
           {T.T_CLIENT_ACCEPTED}
         </Link>

@@ -150,12 +150,12 @@ describe('the form before the press', () => {
     expect(screen.getByText('PDF, JPEG, PNG or HEIC, up to 15 MB. You can add it later.')).toBeTruthy();
   });
 
-  it('a typed client: "not in your customers yet", add it or choose one (the customers read only then)', async () => {
+  // AM-520 A R7 (F-7): the customers are read at once, to find the typed name among them.
+  it('a typed client: "not in your customers yet", add it or choose one (the customers are read at once, to find the name)', async () => {
     await openForm();
-    expect(screen.getByText('Harbourview Property Group is not in your customers yet')).toBeTruthy();
-    expect(w.sent().some((s) => s.startsWith('GET /counterparties/'))).toBe(false);
+    expect(await screen.findByText('Harbourview Property Group is not in your customers yet')).toBeTruthy();
+    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual(['GET /counterparties/?role=client&page=1&page_size=200']);
     fireEvent.click(screen.getByRole('button', { name: 'Choose a customer' }));
-    await waitFor(() => expect(w.sent().some((s) => s.startsWith('GET /counterparties/'))).toBe(true));
     expect(screen.getByRole('combobox', { name: 'Customer' })).toBeTruthy();
   });
 
@@ -176,7 +176,8 @@ describe('the form before the press', () => {
     choose('Crew', /^Crew 1/);
     expect((screen.getByRole('combobox', { name: 'Foreman' }) as HTMLSelectElement).selectedOptions[0].textContent).toBe('Dave Miller');
     expect(screen.getByText('Dave Miller gets an e-mail with the work and the hours, without a price.')).toBeTruthy();
-    expect(screen.getByText('This gives the job its number and makes a project in your books. It stands under Projects.')).toBeTruthy();
+    // AM-520 A R8 (F-13, review §9 #59).
+    expect(screen.getByText("This gives the job its number and makes a project in your books. You'll find it under Projects.")).toBeTruthy();
   });
 
   it('a foreman without an address: "No e-mail is sent." with the reason', async () => {
@@ -548,7 +549,8 @@ describe('the paper', () => {
     await screen.findByText('signed.pdf');
     const upload = w.configs().find((c) => c.url.endsWith('/acceptance-files/'))!;
     expect((upload.body as FormData).get('job')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Take it off' }));
+    // AM-520 A R9 (F-13, review §9 #15).
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(screen.queryByText('signed.pdf')).toBeNull();
     await up().upload(input(), file('signed-2.pdf'));
     await screen.findByText('signed-2.pdf');

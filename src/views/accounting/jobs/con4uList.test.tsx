@@ -97,13 +97,13 @@ describe('the estimates list', () => {
     await screen.findByRole('heading', { name: 'The client accepted V1' });
   });
 
-  it('another refusal keeps the way to the acceptance away; a later change takes it away', async () => {
-    const user = userEvent.setup();
+  // AM-520 A R15 (F-11): an accepted row says its result as text; no picker, no way to the acceptance.
+  it('an accepted row: "Won" as text, no picker, no way to the acceptance', async () => {
     accepted();
     renderJobs({ path: '/accounting/estimates' });
     await waitFor(() => expect(rowOf(e.number)).toBeTruthy());
-    await user.selectOptions(within(rowOf(e.number)).getByRole('combobox'), 'Lost');
-    expect(await within(rowOf(e.number)).findByText(WORDS.estimate_accepted)).toBeTruthy();
+    expect(within(rowOf(e.number)).getByText('Won')).toBeTruthy();
+    expect(within(rowOf(e.number)).queryByRole('combobox')).toBeNull();
     expect(within(rowOf(e.number)).queryByRole('link', { name: 'Client accepted, open the job' })).toBeNull();
   });
 

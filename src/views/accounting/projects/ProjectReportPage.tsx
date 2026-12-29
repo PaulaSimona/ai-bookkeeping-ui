@@ -328,7 +328,7 @@ const ProjectReportBody: FC<{
   projectId: string;
   openedFor: string | null;
   trackingFrom: string | null;
-  jobs?: { on: boolean; today: string | null; handed: Job | null };
+  jobs?: { on: boolean; today: string | null; handed: Job | null; onAnswer: () => void };
 }> = ({ projectId, openedFor, trackingFrom, jobs }) => {
   const { activeOrgId, activeRole } = useOrgContext();
   const sameBusiness = activeOrgId === openedFor;
@@ -348,7 +348,7 @@ const ProjectReportBody: FC<{
   const badWindow = code === INVALID_WINDOW;
   // CON-4U: the job of this project (owner, construction on).
   const jobsOn = !!jobs?.on && sameBusiness;
-  const pj = useProjectJob(jobsOn, data?.project ?? lastProject.current, jobs?.handed ?? null);
+  const pj = useProjectJob(jobsOn, data?.project ?? lastProject.current, jobs?.handed ?? null, jobs?.onAnswer);
 
   if (!sameBusiness) {
     return (
@@ -498,6 +498,9 @@ export const ProjectReportPage: FC = () => {
     if (taken) setHanded(taken);
   }, [activeOrgId, openedFor, projectId]);
   const handedNow = handed && handed.job.project_id === projectId && activeOrgId === openedFor ? handed : null;
+  // AM-520 A F-2: any later answer about the job takes "Job … is open." and
+  // its notes away (the job in hand stays: the part does not search again).
+  const [openedSaid, setOpenedSaid] = useState(true);
 
   let body;
   if (projectsOn) {
@@ -507,7 +510,7 @@ export const ProjectReportPage: FC = () => {
         projectId={projectId}
         openedFor={openedFor}
         trackingFrom={settings?.projects_tracking_from ?? null}
-        jobs={{ on: jobsOn, today: construction.settings?.today ?? null, handed: handedNow?.job ?? null }}
+        jobs={{ on: jobsOn, today: construction.settings?.today ?? null, handed: handedNow?.job ?? null, onAnswer: () => setOpenedSaid(false) }}
       />
     );
   } else if (settings !== null) {
@@ -521,7 +524,7 @@ export const ProjectReportPage: FC = () => {
   return (
     <PageFrame>
       <BackToProjects />
-      {handedNow && projectsOn && <JobOpened handed={handedNow} />}
+      {handedNow && projectsOn && openedSaid && <JobOpened handed={handedNow} />}
       {body}
     </PageFrame>
   );

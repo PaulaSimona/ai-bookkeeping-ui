@@ -172,11 +172,19 @@ export const PeopleFields: FC<{
   );
 };
 
-// Who would get the job's e-mail: the foreman, else nobody (and why).
-export const emailWords = (foremanId: string, persons: Person[], members: { person_id: string; full_name: string }[]): { sends: boolean; words: string[] } => {
+// Who would get the job's e-mail: the foreman, else nobody (and why). With
+// it, who gets a copy (AM-520 A F-13, job_email.plan): the superintendent and
+// the project manager who have an address; neither: the owner who presses.
+export const emailWords = (
+  foremanId: string,
+  persons: Person[],
+  members: { person_id: string; full_name: string }[],
+  copies: ({ full_name: string; email: string } | null | undefined)[] = [],
+): { sends: boolean; words: string[] } => {
   if (!foremanId) return { sends: false, words: [T.T_NO_EMAIL, T.T_NO_EMAIL_NO_FOREMAN] };
   const person = persons.find((p) => p.id === foremanId);
   const name = person?.full_name ?? members.find((m) => m.person_id === foremanId)?.full_name ?? '';
   if (person && !person.email) return { sends: false, words: [T.T_NO_EMAIL, T.noEmailAddress(name)] };
-  return { sends: true, words: [T.emailGoesTo(name)] };
+  const cc = copies.filter((c): c is { full_name: string; email: string } => !!c && !!c.email).map((c) => c.full_name);
+  return { sends: true, words: [T.emailGoesTo(name), T.copyWords(cc)] };
 };

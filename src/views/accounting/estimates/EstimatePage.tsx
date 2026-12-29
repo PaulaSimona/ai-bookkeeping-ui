@@ -4,8 +4,10 @@
 // screen adds nothing up. Owner only (EstimatesGate).
 //
 // Calls: at the opening estimates/<id>/ and versions/<n>/ of the version
-// shown (two; three when the client is a customer of the books, whose name
-// is read from counterparties/<id>/). Another version: one read the first
+// shown (two; more when the client is a customer of the books, whose name
+// is found in the customers' list, counterparties/?role=client, page by page
+// until it is there: AM-520 A F-1, the books have no GET of one). Another
+// version: one read the first
 // time it is shown. "Download to revise": one GET of the file. "Change the
 // details": the clients and the people when it opens, then one PATCH.
 //
@@ -27,7 +29,6 @@
 // same name, newest first.
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import api from '@/utils/api';
 import { Card } from '@/components/t2/Card';
 import { useOrgContext } from '@/context/OrgContext';
 import { useOrgNow } from '@/hooks/useOrgNow';
@@ -48,9 +49,10 @@ import {
   type VersionItem,
   type VersionRow,
 } from '@/hooks/useEstimates';
-import { findEstimateJob, projectPath, type Found, type VersionTerms } from '@/hooks/useJobs';
+import { findClientName, findEstimateJob, projectPath, watchAccept, type ClientName, type Found, type VersionTerms } from '@/hooks/useJobs';
 import { SuccessMessage } from '@/views/accounting/projects/shared';
-import { AcceptForm } from '@/views/accounting/jobs/AcceptForm';
+import { AcceptForm, useAcceptPending, type ClientShown } from '@/views/accounting/jobs/AcceptForm';
+import { T_CLIENT_GONE, T_LOADING, T_OPENING } from '@/views/accounting/jobs/texts';
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { DetailsBox } from './EstimateBox';
 import { DoneReport, UploadControl } from './UploadParts';
@@ -78,12 +80,14 @@ export const EstimatePage: FC = () => {
 
   const [est, setEst] = useState<Loaded<Estimate> | null>(null);
   const [revision, setRevision] = useState(0);
-  const [linked, setLinked] = useState<{ id: string; name: string } | null>(null);
+  const [linked, setLinked] = useState<{ id: string; found: ClientName } | null>(null);
+  const [linkedRound, setLinkedRound] = useState(0);
   const [versions, setVersions] = useState<Record<number, Loaded<Version>>>({});
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string[] | null>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
   const acceptRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const accepting = params.get('accept') === '1';
   // F-5: the calls of this page that are out, the box, the last estimate read.
   const out = useRef(0);
@@ -148,18 +152,52 @@ export const EstimatePage: FC = () => {
 
   const estimate = est && est.orgId === activeOrgId ? est.value : null;
 
-  // A customer of the books: its name is read once (estimate_answer has the id).
+  // A customer of the books: its name is found in the customers' list once
+  // (estimate_answer has the id only; F-1).
   const linkedId = estimate && estimate.client_id && !estimate.client_name ? estimate.client_id : null;
   useEffect(() => {
     if (!linkedId) return;
     let cancelled = false;
-    void tracked(api.get(`/api/accounting/counterparties/${encodeURIComponent(linkedId)}/`)).then((res: Res) => {
-      if (!cancelled && res?.status === 200 && typeof res.data?.name === 'string') setLinked({ id: linkedId, name: res.data.name });
+    setLinked(null);
+    void tracked(findClientName(linkedId, () => !cancelled)).then((found) => {
+      if (!cancelled && found !== null) setLinked({ id: linkedId, found });
     });
     return () => {
       cancelled = true;
     };
-  }, [linkedId]);
+  }, [linkedId, linkedRound, tracked]);
+  const linkedNow = linked && linked.id === linkedId ? linked.found : null;
+  const clientShown: ClientShown = estimate?.client_name
+    ? { state: 'name', name: estimate.client_name }
+    : !linkedId || !linkedNow
+      ? { state: 'loading' }
+      : 'name' in linkedNow
+        ? { state: 'name', name: linkedNow.name }
+        : 'missing' in linkedNow
+          ? { state: 'missing' }
+          : { state: 'failed' };
+
+  // F-8: an acceptance of this estimate still out (its form may be gone
+  // with Back): the button stays off; when the answer has come and the form
+  // that pressed is not here to follow it, the estimate is read again.
+  const pending = useAcceptPending(activeOrgId, estimateId);
+  useEffect(
+    () =>
+      watchAccept((settled) => {
+        if (settled && settled.estimateId === estimateId && settled.orgId === orgRef.current && !settled.presserHere) reread();
+      }),
+    // reread only sets this page's state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [estimateId],
+  );
+  // F-12: the acceptance closed by Back: the focus goes to its button, or the heading.
+  const wasAccepting = useRef(accepting);
+  useEffect(() => {
+    if (wasAccepting.current && !accepting) {
+      window.setTimeout(() => (acceptRef.current ?? headingRef.current)?.focus(), 0);
+    }
+    wasAccepting.current = accepting;
+  }, [accepting]);
 
   const inForce = estimate ? inForceOf(estimate.versions) : null;
   const accepted = !!estimate && estimate.versions.some((v) => v.status === 'accepted');
@@ -254,7 +292,10 @@ export const EstimatePage: FC = () => {
   const shown = shownNo !== null ? versions[shownNo] : null;
   const version = shown && shown.orgId === activeOrgId ? shown.value : null;
   const expired = estimate.result === 'pending' && estimate.price_valid_until !== null && before(estimate.price_valid_until, today);
-  const client = estimate.client_name || (linked && linked.id === linkedId ? linked.name : '');
+  const client = clientShown.state === 'name' ? clientShown.name : clientShown.state === 'missing' ? T_CLIENT_GONE : linkedId && clientShown.state === 'loading' ? T_LOADING : '';
+  // F-19: while the acceptance is open, the version's other buttons are not there.
+  // (A form open while another press is out keeps its own button off: AcceptForm.)
+  const formOpen = accepting && canAccept;
   const ordered = [...estimate.versions].sort((a, b) => {
     if (inForce && a.version_no === inForce.version_no) return -1;
     if (inForce && b.version_no === inForce.version_no) return 1;
@@ -266,10 +307,12 @@ export const EstimatePage: FC = () => {
       <BackLink />
       <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-gray-900">{estimate.job_name}</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold text-gray-900 focus:outline-none">
+            {estimate.job_name}
+          </h1>
           <p className="mt-1 text-sm text-gray-700">{estimate.number}</p>
         </div>
-        {!accepted && (
+        {!accepted && !formOpen && !pending && (
           <button
             ref={changeRef}
             type="button"
@@ -322,13 +365,14 @@ export const EstimatePage: FC = () => {
         </div>
       )}
       {notice && <SuccessMessage className="mt-4">{notice.join(' ')}</SuccessMessage>}
-      {accepting && canAccept && inForce && (
+      {formOpen && inForce && (
         versions[inForce.version_no]?.orgId === activeOrgId && versions[inForce.version_no]?.value ? (
           <AcceptForm
             key={inForce.version_no}
             estimate={estimate}
             version={versions[inForce.version_no].value as VersionTerms}
-            clientLabel={client}
+            client={clientShown}
+            onClientRetry={() => setLinkedRound((r) => r + 1)}
             today={settings?.today ?? null}
             onCancel={closeAccept}
             onReread={() => {
@@ -350,7 +394,14 @@ export const EstimatePage: FC = () => {
             <p className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{T.lookingAt(shownNo, inForce.version_no)}</p>
           )}
           {done && <DoneReport answer={done} taxLabel={done.version_no !== null ? versions[done.version_no]?.value?.tax_label ?? null : null} />}
-          {shownNo !== null && (
+          {pending && canAccept && !formOpen && (
+            <div className="mt-4">
+              <button type="button" className={buttonCls} aria-disabled>
+                {T_OPENING}
+              </button>
+            </div>
+          )}
+          {shownNo !== null && !formOpen && !pending && (
             <Actions
               estimateId={estimate.id}
               versionNo={shownNo}
@@ -371,7 +422,7 @@ export const EstimatePage: FC = () => {
               }
             />
           )}
-          {!accepted && (
+          {!accepted && !formOpen && !pending && (
             <div className="mt-3">
               <UploadControl
                 estimateId={estimate.id}

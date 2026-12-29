@@ -22,10 +22,21 @@
 // lost answer reads the job again and shows what the server holds; another
 // business chosen meanwhile: the answer is silence (the page shows the
 // project as belonging to the business opened before).
-import { useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode } from 'react';
+//
+// The review's fixes (AM-520 A): every answer about the job takes away the
+// page's "Job … is open." (F-2); after job_not_open, job_not_closed or
+// job_undone the job is read again and the server's words stay (F-3); a job
+// whose start is after today says how to close it instead of a form that
+// cannot be sent (F-4); refusals and lost answers are announced and the first
+// radio in error takes the focus (F-5); a closed job has no e-mail (F-6); the
+// focus goes to the sentence that says what happened, or to the job's heading
+// (F-12); phones as the setup shows them, and how and when the client
+// accepted, with the note, in the head (F-14).
+import { createContext, useContext, useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOrgNow } from '@/hooks/useOrgNow';
+import { showPhone } from '@/hooks/useConstructionSetup';
 import type { ProjectRow } from '@/hooks/useProjects';
 import type { Res } from '@/hooks/useEstimates';
 import {
@@ -41,6 +52,7 @@ import {
   problemsOf,
   readJob,
   reopenJob,
+  STATE_CODES,
   undoJob,
   type CloseBody,
   type CloseReason,
@@ -67,9 +79,11 @@ export interface ProjectJob {
   retry: () => void;
   closeOpen: boolean;
   setCloseOpen: (open: boolean) => void;
+  // F-2: an answer about the job came (the page's "Job … is open." goes).
+  answered: () => void;
 }
 
-export const useProjectJob = (on: boolean, project: ProjectRow | null, handed: Job | null): ProjectJob => {
+export const useProjectJob = (on: boolean, project: ProjectRow | null, handed: Job | null, onAnswer?: () => void): ProjectJob => {
   const orgRef = useOrgNow();
   const projectId = project?.id ?? '';
   const reference = project?.reference ?? '';
@@ -107,27 +121,54 @@ export const useProjectJob = (on: boolean, project: ProjectRow | null, handed: J
     retry: () => setRound((r) => r + 1),
     closeOpen,
     setCloseOpen,
+    answered: () => onAnswer?.(),
   };
 };
 
-// A write's answer: the job (200), a lost answer (the job read again), or a refusal.
-type After = { kind: 'job'; job: Job; extra: Record<string, unknown> } | { kind: 'reread'; job: Job } | { kind: 'unread' } | { kind: 'refused'; res: Res } | null;
+// The page's "an answer came" (F-2), for every write of the part.
+const Answered = createContext<() => void>(() => {});
+// The job's heading: the focus goes there when no sentence says what happened (F-12).
+export const JOB_TITLE_ID = 'job-title';
+const focusLater = (el: () => HTMLElement | null | undefined) => window.setTimeout(() => el()?.focus(), 0);
 
-const useWrite = (jobId: string) => {
+// A write's answer: the job (200), a lost answer (the job read again), or a refusal.
+// A refusal that names the job's state (F-3) carries the job read again in `job`.
+type After =
+  | { kind: 'job'; job: Job; extra: Record<string, unknown> }
+  | { kind: 'reread'; job: Job }
+  | { kind: 'unread' }
+  | { kind: 'refused'; res: Res; state: boolean; job: Job | null }
+  | null;
+
+const useWrite = (jobId: string, answeredHere?: () => void) => {
   const orgRef = useOrgNow();
   const { busy, run } = useOneWrite();
+  const answeredAbove = useContext(Answered);
+  const answered = answeredHere ?? answeredAbove;
   const write = async (call: () => Promise<Res>): Promise<After | 'busy'> => {
     const org = orgRef.current;
     const res = (await run(call)) as Res | 'busy';
     if (res === 'busy') return 'busy';
     if (res === null || orgRef.current !== org) return null;
+    answered();
     if (res?.status === 200 && isJob(res.data)) return { kind: 'job', job: res.data as Job, extra: res.data as unknown as Record<string, unknown> };
-    if (lostAnswer(res)) {
+    const readAgain = async (): Promise<Job | null | 'gone'> => {
       const again: Res = await readJob(jobId);
-      if (again === null || orgRef.current !== org) return null;
-      return again?.status === 200 && isJob(again.data) ? { kind: 'reread', job: again.data as Job } : { kind: 'unread' };
+      if (again === null || orgRef.current !== org) return 'gone';
+      return again?.status === 200 && isJob(again.data) ? (again.data as Job) : null;
+    };
+    if (lostAnswer(res)) {
+      const again = await readAgain();
+      if (again === 'gone') return null;
+      return again ? { kind: 'reread', job: again } : { kind: 'unread' };
     }
-    return { kind: 'refused', res };
+    const code = codeOf(res);
+    if (code && STATE_CODES.includes(code)) {
+      const again = await readAgain();
+      if (again === 'gone') return null;
+      return { kind: 'refused', res, state: true, job: again };
+    }
+    return { kind: 'refused', res, state: false, job: null };
   };
   return { busy, write };
 };
@@ -153,7 +194,9 @@ export const JobPart: FC<{ pj: ProjectJob; today: string | null; onProject: () =
     return (
       <Card padding className="mt-6">
         <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-red-700">{T.T_JOB_FAILED}</p>
+          <p role="alert" className="text-sm text-red-700">
+            {T.T_JOB_FAILED}
+          </p>
           <button type="button" className={button2Cls} onClick={pj.retry}>
             {T.T_TRY_AGAIN}
           </button>
@@ -172,74 +215,134 @@ const Detail: FC<{ term: string; children: ReactNode }> = ({ term, children }) =
 );
 
 const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: () => void }> = ({ job, pj, today, onProject }) => {
-  const titleId = useId();
   const open = job.status === 'open';
   const undone = job.status === 'undone';
-  // A word after a write: what the server answered, or that the answer was lost.
-  const [said, setSaid] = useState<string | null>(null);
+  // A word after a write: what the server answered, or that the answer was
+  // lost (announced: `alert`).
+  const [said, setSaid] = useState<{ words: string; alert: boolean } | null>(null);
   const [offer, setOffer] = useState<JobPerson | null>(null);
+  const [editing, setEditing] = useState(false);
+  const saidRef = useRef<HTMLParagraphElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const peopleRef = useRef<HTMLHeadingElement>(null);
   const differs = job.items_total !== job.contract_amount;
 
   const take = (next: Job) => {
     pj.setJob(next);
     if (next.status !== job.status || next.project_status !== job.project_status) onProject();
   };
+  // F-12: after a write, the focus goes to the sentence that says what
+  // happened, or to the job's heading when nothing is said.
+  const announce = (words: string | null, alert = false) => {
+    setSaid(words ? { words, alert } : null);
+    focusLater(() => (words ? saidRef.current : titleRef.current));
+  };
+  const clear = () => setSaid(null);
+  // F-3: the job is not in the state the screen showed: shown as the server
+  // holds it now, with the server's words.
+  const onState = (next: Job | null, words: string) => {
+    if (next) take(next);
+    setEditing(false);
+    pj.setCloseOpen(false);
+    announce(words, true);
+  };
 
   return (
-    <section aria-labelledby={titleId} className="mt-6">
-      <Card padding>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id={titleId} className="text-lg font-semibold text-gray-900">
-            {T.jobTitle(job.job_number)}
-          </h2>
-          <span className="min-w-0 break-words text-sm text-gray-800">{job.job_name}</span>
-          <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{T.STATE_WORDS[job.status] ?? job.status}</span>
-        </div>
-        {undone && (
-          <p className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-800">
-            {T.T_UNDONE}{' '}
-            <Link to={estimatePath(job.estimate_id)} className={linkCls}>
-              {T.T_OPEN_ESTIMATE}
-            </Link>
-          </p>
-        )}
-        <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Detail term={T.T_CLIENT}>{job.client_name || T.T_NONE}</Detail>
-          <Detail term={T.T_SITE}>{job.site_address || T.T_NONE}</Detail>
-          <Detail term={T.T_ESTIMATE}>
-            <Link to={`${estimatePath(job.estimate_id)}?v=${job.version_no}`} className={linkCls}>
-              {T.estimateVersion(job.estimate_number, job.version_no)}
-            </Link>
-          </Detail>
-          {differs ? (
-            <>
-              <Detail term={`${T.T_CONTRACT} · ${T.T_ACCEPTED_AMOUNT}`}>{money(job.contract_amount)}</Detail>
-              <Detail term={`${T.T_CONTRACT} · ${T.T_ITEMS_SUM}`}>{money(job.items_total)}</Detail>
-            </>
-          ) : (
-            <Detail term={T.T_CONTRACT}>{money(job.contract_amount)}</Detail>
+    <Answered.Provider value={pj.answered}>
+      <section aria-labelledby={JOB_TITLE_ID} className="mt-6">
+        <Card padding>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 id={JOB_TITLE_ID} ref={titleRef} tabIndex={-1} className="text-lg font-semibold text-gray-900 focus:outline-none">
+              {T.jobTitle(job.job_number)}
+            </h2>
+            <span className="min-w-0 break-words text-sm text-gray-800">{job.job_name}</span>
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{T.STATE_WORDS[job.status] ?? job.status}</span>
+          </div>
+          {undone && (
+            <p className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-800">
+              {T.T_UNDONE}{' '}
+              <Link to={estimatePath(job.estimate_id)} className={linkCls}>
+                {T.T_OPEN_ESTIMATE}
+              </Link>
+            </p>
           )}
-          <Detail term={T.T_HOLDBACK}>{T.percentWords(job.holdback_percent)}</Detail>
-          <Detail term={T.T_DAYS_TO_PAY}>{String(job.payment_days)}</Detail>
-          <Detail term={T.T_PO_NUMBER}>{job.client_po || T.T_NONE}</Detail>
-        </dl>
-        {said && (
-          <p role="status" className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-900">
-            {said}
-          </p>
-        )}
-      </Card>
+          <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Detail term={T.T_CLIENT}>{job.client_name || T.T_NONE}</Detail>
+            <Detail term={T.T_SITE}>{job.site_address || T.T_NONE}</Detail>
+            <Detail term={T.T_ESTIMATE}>
+              <Link to={`${estimatePath(job.estimate_id)}?v=${job.version_no}`} className={linkCls}>
+                {T.estimateVersion(job.estimate_number, job.version_no)}
+              </Link>
+            </Detail>
+            {differs ? (
+              <>
+                <Detail term={`${T.T_CONTRACT} · ${T.T_ACCEPTED_AMOUNT}`}>{money(job.contract_amount)}</Detail>
+                <Detail term={`${T.T_CONTRACT} · ${T.T_ITEMS_SUM}`}>{money(job.items_total)}</Detail>
+              </>
+            ) : (
+              <Detail term={T.T_CONTRACT}>{money(job.contract_amount)}</Detail>
+            )}
+            <Detail term={T.T_HOLDBACK}>{T.percentWords(job.holdback_percent)}</Detail>
+            <Detail term={T.T_DAYS_TO_PAY}>{String(job.payment_days)}</Detail>
+            <Detail term={T.T_PO_NUMBER}>{job.client_po || T.T_NONE}</Detail>
+          </dl>
+          {/* F-14: how and when the client accepted, and the note the foreman got. */}
+          {job.acceptance_date && <p className="mt-3 text-sm text-gray-800">{T.acceptedBy(job.acceptance_kind, longDay(job.acceptance_date))}</p>}
+          {job.note && (
+            <dl className="mt-3">
+              <Detail term={T.T_JOB_NOTE}>
+                <span className="whitespace-pre-line">{job.note}</span>
+              </Detail>
+            </dl>
+          )}
+          {said && (
+            <p ref={saidRef} tabIndex={-1} role={said.alert ? 'alert' : 'status'} className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-900 focus:outline-none">
+              {said.words}
+            </p>
+          )}
+        </Card>
 
-      <People job={job} open={open} onJob={take} onSaid={setSaid} onOffer={setOffer} />
-      {!undone && <Email job={job} offer={offer} onOffer={setOffer} onJob={take} />}
-      <PaperOfJob job={job} undone={undone} onJob={take} />
-      <Items job={job} />
-      {!undone && <Closing job={job} pj={pj} today={today} onJob={take} onSaid={setSaid} />}
-    </section>
+        <People
+          job={job}
+          open={open}
+          editing={editing}
+          onEditing={setEditing}
+          headingRef={peopleRef}
+          onJob={take}
+          onClear={clear}
+          onAnnounce={announce}
+          onState={onState}
+          onOffer={setOffer}
+        />
+        {open && <Email job={job} offer={offer} onOffer={setOffer} onJob={take} onState={onState} />}
+        <PaperOfJob job={job} undone={undone} onJob={take} onState={onState} />
+        <Items job={job} />
+        {!undone && (
+          <Closing
+            job={job}
+            pj={pj}
+            today={today}
+            onJob={take}
+            onClear={clear}
+            onAnnounce={announce}
+            onState={onState}
+            onChangePeople={() => {
+              pj.setCloseOpen(false);
+              setEditing(true);
+              focusLater(() => peopleRef.current);
+            }}
+          />
+        )}
+      </section>
+    </Answered.Provider>
   );
 };
 
+type Announce = (words: string | null, alert?: boolean) => void;
+type OnState = (job: Job | null, words: string) => void;
+
 // ── People and dates ─────────────────────────────────────────────────────────
+// F-14: a phone as the setup shows it (604-555-0177); the link dials the stored number.
 const PersonLine: FC<{ person: JobPerson | null }> = ({ person }) => {
   if (!person) return <>{T.T_NONE}</>;
   return (
@@ -247,7 +350,7 @@ const PersonLine: FC<{ person: JobPerson | null }> = ({ person }) => {
       <span>{person.full_name}</span>
       {person.phone && (
         <a href={`tel:${person.phone}`} className={`${linkCls} w-fit`}>
-          {person.phone}
+          {showPhone(person.phone)}
         </a>
       )}
       {person.email && (
@@ -272,27 +375,33 @@ const valuesOf = (job: Job): PeopleValues & { po: string } => ({
 
 const PATCH_FIELDS = ['crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'pm_sees_prices', 'start_date', 'finish_date', 'client_po'];
 
-const People: FC<{ job: Job; open: boolean; onJob: (job: Job) => void; onSaid: (s: string | null) => void; onOffer: (p: JobPerson | null) => void }> = ({
-  job,
-  open,
-  onJob,
-  onSaid,
-  onOffer,
-}) => {
-  const [editing, setEditing] = useState(false);
+const People: FC<{
+  job: Job;
+  open: boolean;
+  editing: boolean;
+  onEditing: (on: boolean) => void;
+  headingRef: RefObject<HTMLHeadingElement>;
+  onJob: (job: Job) => void;
+  onClear: () => void;
+  onAnnounce: Announce;
+  onState: OnState;
+  onOffer: (p: JobPerson | null) => void;
+}> = ({ job, open, editing, onEditing, headingRef, onJob, onClear, onAnnounce, onState, onOffer }) => {
   const changeRef = useRef<HTMLButtonElement>(null);
   return (
     <Card padding className="mt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-gray-900">{T.T_PEOPLE}</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
+          {T.T_PEOPLE}
+        </h3>
         {open && !editing && (
           <button
             ref={changeRef}
             type="button"
             className={button2Cls}
             onClick={() => {
-              onSaid(null);
-              setEditing(true);
+              onClear();
+              onEditing(true);
             }}
           >
             {T.T_CHANGE}
@@ -302,16 +411,16 @@ const People: FC<{ job: Job; open: boolean; onJob: (job: Job) => void; onSaid: (
       {editing && open ? (
         <ChangeForm
           job={job}
-          onDone={(next, words, offer) => {
-            setEditing(false);
+          onDone={(next, words, alert, offer) => {
+            onEditing(false);
             if (next) onJob(next);
-            onSaid(words);
             onOffer(offer);
-            window.setTimeout(() => changeRef.current?.focus(), 0);
+            onAnnounce(words, alert);
           }}
+          onState={onState}
           onCancel={() => {
-            setEditing(false);
-            window.setTimeout(() => changeRef.current?.focus(), 0);
+            onEditing(false);
+            focusLater(() => changeRef.current);
           }}
         />
       ) : (
@@ -335,7 +444,12 @@ const People: FC<{ job: Job; open: boolean; onJob: (job: Job) => void; onSaid: (
   );
 };
 
-const ChangeForm: FC<{ job: Job; onDone: (job: Job | null, words: string | null, offer: JobPerson | null) => void; onCancel: () => void }> = ({ job, onDone, onCancel }) => {
+const ChangeForm: FC<{
+  job: Job;
+  onDone: (job: Job | null, words: string | null, alert: boolean, offer: JobPerson | null) => void;
+  onState: OnState;
+  onCancel: () => void;
+}> = ({ job, onDone, onState, onCancel }) => {
   const lists = useJobLists(true);
   const before = valuesOf(job);
   const [v, setV] = useState(before);
@@ -363,6 +477,12 @@ const ChangeForm: FC<{ job: Job; onDone: (job: Job | null, words: string | null,
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    // A cleared Start is said at the field before anything is sent (AM-520 A).
+    if (!v.start) {
+      setFields({ start_date: T.T_START_NEEDED });
+      setBanner(null);
+      return;
+    }
     const body = bodyOf();
     if (!Object.keys(body).length) {
       onCancel();
@@ -375,15 +495,19 @@ const ChangeForm: FC<{ job: Job; onDone: (job: Job | null, words: string | null,
     if (after.kind === 'job') {
       const foremanNow = after.job.foreman;
       const newForeman = 'foreman_id' in body && foremanNow && foremanNow.id !== job.foreman?.id ? foremanNow : null;
-      onDone(after.job, T.T_CHANGED, newForeman);
+      onDone(after.job, T.T_CHANGED, false, newForeman);
       return;
     }
     if (after.kind === 'reread') {
-      onDone(after.job, T.T_ACTION_LOST, null);
+      onDone(after.job, T.T_ACTION_LOST, true, null);
       return;
     }
     if (after.kind === 'unread') {
       setBanner(T.T_ACTION_CHECK_FAILED);
+      return;
+    }
+    if (after.state) {
+      onState(after.job, detailOf(after.res) ?? T.T_CHANGE_FAILED);
       return;
     }
     const { at, rest } = fieldProblems(after.res, PATCH_FIELDS);
@@ -420,12 +544,23 @@ const ChangeForm: FC<{ job: Job; onDone: (job: Job | null, words: string | null,
   );
 };
 
-// ── The e-mail ───────────────────────────────────────────────────────────────
-const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | null) => void; onJob: (job: Job) => void }> = ({ job, offer, onOffer, onJob }) => {
+// ── The e-mail (an open job only: F-6) ───────────────────────────────────────
+const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | null) => void; onJob: (job: Job) => void; onState: OnState }> = ({
+  job,
+  offer,
+  onOffer,
+  onJob,
+  onState,
+}) => {
   const { busy, write } = useWrite(job.id);
   const [answer, setAnswer] = useState<{ words: string; bad: boolean } | null>(null);
   const foreman = job.foreman;
-  const words = emailWords(foreman?.id ?? '', foreman ? [{ id: foreman.id, full_name: foreman.full_name, email: foreman.email } as never] : [], []).words;
+  const words = emailWords(
+    foreman?.id ?? '',
+    foreman ? [{ id: foreman.id, full_name: foreman.full_name, email: foreman.email } as never] : [],
+    [],
+    [job.superintendent, job.project_manager],
+  ).words;
 
   const send = async () => {
     if (busy) return;
@@ -442,6 +577,10 @@ const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | nu
     if (after.kind === 'reread' || after.kind === 'unread') {
       if (after.kind === 'reread') onJob(after.job);
       setAnswer({ words: T.T_EMAIL_LOST, bad: true });
+      return;
+    }
+    if (after.state) {
+      onState(after.job, detailOf(after.res) ?? T.T_EMAIL_FAILED);
       return;
     }
     setAnswer({ words: detailOf(after.res) ?? T.T_EMAIL_FAILED, bad: true });
@@ -466,7 +605,7 @@ const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | nu
         </button>
       </div>
       {answer && (
-        <p role="status" className={`mt-3 text-sm ${answer.bad ? 'text-red-700' : 'text-green-800'}`}>
+        <p role={answer.bad ? 'alert' : 'status'} className={`mt-3 text-sm ${answer.bad ? 'text-red-700' : 'text-green-800'}`}>
           {answer.words}
         </p>
       )}
@@ -475,16 +614,21 @@ const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | nu
 };
 
 // ── The paper ────────────────────────────────────────────────────────────────
-const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void }> = ({ job, undone, onJob }) => {
+const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void; onState: OnState }> = ({ job, undone, onJob, onState }) => {
   const orgRef = useOrgNow();
+  const answered = useContext(Answered);
   const [opening, setOpening] = useState(false);
   const [openWords, setOpenWords] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const reread = async () => {
+  const readAgain = async (): Promise<Job | null | 'gone'> => {
     const org = orgRef.current;
     const again: Res = await readJob(job.id);
-    if (again === null || orgRef.current !== org) return;
-    if (again?.status === 200 && isJob(again.data)) onJob(again.data as Job);
+    if (again === null || orgRef.current !== org) return 'gone';
+    return again?.status === 200 && isJob(again.data) ? (again.data as Job) : null;
+  };
+  const reread = async () => {
+    const again = await readAgain();
+    if (again && again !== 'gone') onJob(again);
   };
   const { paper, choose, takeOff } = usePaper(job.id, () => {
     setAdding(false);
@@ -505,10 +649,21 @@ const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void }> =
   };
 
   useEffect(() => {
+    // An answer about the job's paper (F-2); a lost one reads the job again;
+    // a refusal naming the job's state reads it again and keeps the words (F-3).
+    if (paper.state === 'kept' || paper.state === 'refused' || paper.state === 'lost') answered();
     if (paper.state === 'lost') void reread();
+    if (paper.state === 'refused' && paper.code && STATE_CODES.includes(paper.code)) {
+      const words = paper.words;
+      void readAgain().then((again) => {
+        if (again === 'gone') return;
+        setAdding(false);
+        onState(again, words);
+      });
+    }
     // reread reads this job only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paper.state]);
+  }, [paper]);
 
   return (
     <Card padding className="mt-4">
@@ -517,7 +672,7 @@ const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void }> =
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span className="min-w-0 break-all text-sm text-gray-900">{file.shown_name}</span>
           <button type="button" className={button2Cls} aria-disabled={opening} onClick={() => void openIt()}>
-            {opening ? T.T_OPENING_PAPER : T.T_OPEN}
+            {opening ? T.T_OPENING_PAPER : T.T_VIEW}
           </button>
           {!undone && !adding && (
             <button type="button" className={button2Cls} onClick={() => setAdding(true)}>
@@ -536,7 +691,11 @@ const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void }> =
         </div>
       )}
       {older > 0 && <p className="mt-1 text-sm text-gray-700">{T.olderKept(older)}</p>}
-      {openWords && <p className="mt-2 text-sm text-red-700">{openWords}</p>}
+      {openWords && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {openWords}
+        </p>
+      )}
       {adding && !undone && (
         <div className="mt-3">
           <PaperPicker
@@ -627,7 +786,16 @@ const Items: FC<{ job: Job }> = ({ job }) => (
 export const CLOSE_PART_ID = 'job-close';
 const CLOSE_FIELDS = ['reason', 'closed_on', 'note'];
 
-const Closing: FC<{ job: Job; pj: ProjectJob; today: string | null; onJob: (job: Job) => void; onSaid: (s: string | null) => void }> = ({ job, pj, today, onJob, onSaid }) => {
+const Closing: FC<{
+  job: Job;
+  pj: ProjectJob;
+  today: string | null;
+  onJob: (job: Job) => void;
+  onClear: () => void;
+  onAnnounce: Announce;
+  onState: OnState;
+  onChangePeople: () => void;
+}> = ({ job, pj, today, onJob, onClear, onAnnounce, onState, onChangePeople }) => {
   const reopen = useWrite(job.id);
   const [reopenWords, setReopenWords] = useState<string | null>(null);
   const openRef = useRef<HTMLButtonElement>(null);
@@ -640,13 +808,17 @@ const Closing: FC<{ job: Job; pj: ProjectJob; today: string | null; onJob: (job:
       const after = await reopen.write(() => reopenJob(job.id));
       if (after === 'busy' || after === null) return;
       if (after.kind === 'job') {
-        onSaid(null);
         onJob(after.job);
+        onAnnounce(null);
         return;
       }
       if (after.kind === 'reread') {
-        onSaid(T.T_ACTION_LOST);
         onJob(after.job);
+        onAnnounce(T.T_ACTION_LOST, true);
+        return;
+      }
+      if (after.kind === 'refused' && after.state) {
+        onState(after.job, detailOf(after.res) ?? T.T_REOPEN_FAILED);
         return;
       }
       setReopenWords(after.kind === 'unread' ? T.T_ACTION_CHECK_FAILED : detailOf(after.res) ?? T.T_REOPEN_FAILED);
@@ -658,25 +830,42 @@ const Closing: FC<{ job: Job; pj: ProjectJob; today: string | null; onJob: (job:
         <button type="button" className={`${button2Cls} mt-3`} aria-disabled={reopen.busy} onClick={() => void doReopen()}>
           {T.T_REOPEN}
         </button>
-        {reopenWords && <p className="mt-2 text-sm text-red-700">{reopenWords}</p>}
+        {reopenWords && (
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            {reopenWords}
+          </p>
+        )}
       </Card>
     );
   }
+  // F-4: the close day runs from the start to today; a start after today
+  // leaves no day, so the way on is said instead of a form.
+  const startsLater = !!today && !!job.start_date && job.start_date > today;
   return (
     <Card padding className="mt-4">
       <div id={CLOSE_PART_ID} tabIndex={-1} className="focus:outline-none">
-        {pj.closeOpen ? (
+        {pj.closeOpen && startsLater ? (
+          <StartsLater
+            day={longDay(job.start_date)}
+            onChange={onChangePeople}
+            onCancel={() => {
+              pj.setCloseOpen(false);
+              focusLater(() => openRef.current);
+            }}
+          />
+        ) : pj.closeOpen ? (
           <CloseForm
             job={job}
             today={today}
             onDone={(next, words) => {
               pj.setCloseOpen(false);
-              onSaid(words);
               if (next) onJob(next);
+              onAnnounce(words, !!words);
             }}
+            onState={onState}
             onCancel={() => {
               pj.setCloseOpen(false);
-              window.setTimeout(() => openRef.current?.focus(), 0);
+              focusLater(() => openRef.current);
             }}
           />
         ) : (
@@ -685,7 +874,7 @@ const Closing: FC<{ job: Job; pj: ProjectJob; today: string | null; onJob: (job:
             type="button"
             className={button2Cls}
             onClick={() => {
-              onSaid(null);
+              onClear();
               pj.setCloseOpen(true);
             }}
           >
@@ -697,7 +886,33 @@ const Closing: FC<{ job: Job; pj: ProjectJob; today: string | null; onJob: (job:
   );
 };
 
-const CloseForm: FC<{ job: Job; today: string | null; onDone: (job: Job | null, words: string | null) => void; onCancel: () => void }> = ({ job, today, onDone, onCancel }) => {
+const StartsLater: FC<{ day: string; onChange: () => void; onCancel: () => void }> = ({ day, onChange, onCancel }) => {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div className="space-y-3">
+      <p ref={ref} tabIndex={-1} role="alert" className="text-sm text-gray-900 focus:outline-none">
+        {T.startsLater(day)}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={buttonCls} onClick={onChange}>
+          {T.T_CHANGE}
+        </button>
+        <button type="button" className={button2Cls} onClick={onCancel}>
+          {T.T_CANCEL}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const CloseForm: FC<{ job: Job; today: string | null; onDone: (job: Job | null, words: string | null) => void; onState: OnState; onCancel: () => void }> = ({
+  job,
+  today,
+  onDone,
+  onState,
+  onCancel,
+}) => {
   const titleId = useId();
   const [reason, setReason] = useState<CloseReason | ''>('');
   const [day, setDay] = useState(today ?? '');
@@ -730,6 +945,10 @@ const CloseForm: FC<{ job: Job; today: string | null; onDone: (job: Job | null, 
       setBanner(T.T_ACTION_CHECK_FAILED);
       return;
     }
+    if (after.state) {
+      onState(after.job, detailOf(after.res) ?? T.T_CLOSE_FAILED);
+      return;
+    }
     if (codeOf(after.res) === 'open_items' && Array.isArray(after.res?.data?.open)) {
       setOpen({ items: after.res!.data.open as OpenItem[], words: detailOf(after.res) ?? '' });
       return;
@@ -747,16 +966,29 @@ const CloseForm: FC<{ job: Job; today: string | null; onDone: (job: Job | null, 
       <h3 id={titleId} ref={headingRef} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
         {T.T_CLOSE_JOB}
       </h3>
-      <div role="radiogroup" aria-label={T.T_WHY} aria-invalid={fields.reason ? true : undefined}>
+      {/* F-5: the radios carry the error, so the first one takes the focus. */}
+      <div role="radiogroup" aria-label={T.T_WHY}>
         <div className="flex flex-wrap gap-2">
           {(['finished', 'cancelled'] as const).map((r) => (
             <label key={r} className="flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900">
-              <input type="radio" name={`${titleId}-reason`} value={r} checked={reason === r} aria-invalid={fields.reason ? true : undefined} onChange={() => !busy && setReason(r)} />
+              <input
+                type="radio"
+                name={`${titleId}-reason`}
+                value={r}
+                checked={reason === r}
+                aria-invalid={fields.reason ? true : undefined}
+                aria-describedby={fields.reason ? `${titleId}-reason-error` : undefined}
+                onChange={() => !busy && setReason(r)}
+              />
               {T.REASON_WORDS[r]}
             </label>
           ))}
         </div>
-        {fields.reason && <p className="mt-1 text-xs text-red-600">{fields.reason}</p>}
+        {fields.reason && (
+          <p id={`${titleId}-reason-error`} className="mt-1 text-xs text-red-600">
+            {fields.reason}
+          </p>
+        )}
       </div>
       <Field label={T.T_CLOSE_DAY} error={fields.closed_on}>
         {(p) => <input {...p} type="date" className={`${fieldCls} sm:max-w-xs`} value={day} min={job.start_date} max={today ?? undefined} aria-disabled={busy} onChange={(e) => !busy && setDay(e.target.value)} />}
@@ -766,12 +998,14 @@ const CloseForm: FC<{ job: Job; today: string | null; onDone: (job: Job | null, 
       </Field>
       {open && (
         <div className="rounded-lg bg-amber-50 p-3">
-          <p className="text-sm text-amber-900">{open.words}</p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-900">
-            {open.items.map((i) => (
-              <li key={i.code}>{T.openItemWords(i)}</li>
-            ))}
-          </ul>
+          <div role="alert">
+            <p className="text-sm text-amber-900">{open.words}</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-900">
+              {open.items.map((i) => (
+                <li key={i.code}>{T.openItemWords(i)}</li>
+              ))}
+            </ul>
+          </div>
           <button type="button" className={`${buttonCls} mt-3`} aria-disabled={busy} onClick={() => void submit(true)}>
             {T.T_CLOSE_ANYWAY}
           </button>
@@ -798,11 +1032,13 @@ export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onP
   const [carries, setCarries] = useState<{ words: string; found: string[] } | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const { busy, write } = useWrite(job?.id ?? '');
+  const saidRef = useRef<HTMLParagraphElement>(null);
+  const { busy, write } = useWrite(job?.id ?? '', pj.answered);
   if (!job) return null;
   if (job.status !== 'open') {
+    // Lost answers and refusals only: announced (F-5).
     return said ? (
-      <p role="status" className="mt-8 text-sm text-gray-800">
+      <p ref={saidRef} tabIndex={-1} role="alert" className="mt-8 text-sm text-gray-800 focus:outline-none">
         {said}
       </p>
     ) : null;
@@ -815,13 +1051,27 @@ export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onP
     if (after === 'busy' || after === null) return;
     if (after.kind === 'job' || after.kind === 'reread') {
       setAsking(false);
-      if (after.kind === 'reread') setSaid(after.job.status === 'undone' ? T.T_UNDO_SAVED_LOST : T.T_ACTION_LOST);
+      const words = after.kind === 'reread' ? (after.job.status === 'undone' ? T.T_UNDO_SAVED_LOST : T.T_ACTION_LOST) : null;
+      if (words) setSaid(words);
       pj.setJob(after.job);
       onProject();
+      // F-12: the sentence that says what happened, or the job's heading.
+      focusLater(() => (words ? saidRef.current : document.getElementById(JOB_TITLE_ID)));
       return;
     }
     if (after.kind === 'unread') {
       setError(T.T_ACTION_CHECK_FAILED);
+      return;
+    }
+    if (after.state) {
+      // F-3: another tab closed or undid the job: as the server holds it now.
+      setAsking(false);
+      setSaid(detailOf(after.res) ?? T.T_UNDO_FAILED);
+      if (after.job) {
+        pj.setJob(after.job);
+        onProject();
+      }
+      focusLater(() => saidRef.current ?? document.getElementById(JOB_TITLE_ID));
       return;
     }
     if (codeOf(after.res) === 'job_carries_something') {
@@ -834,10 +1084,17 @@ export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onP
 
   return (
     <div className="no-print mt-10 border-t border-gray-200 pt-4">
+      {said && (
+        <p ref={saidRef} tabIndex={-1} role="alert" className="mb-3 text-sm text-gray-800 focus:outline-none">
+          {said}
+        </p>
+      )}
       {carries && (
         <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-          <p>{carries.words}</p>
-          {carries.found.length > 0 && <p className="mt-1">{T.foundWords(carries.found)}</p>}
+          <div role="alert">
+            <p>{carries.words}</p>
+            {carries.found.length > 0 && <p className="mt-1">{T.foundWords(carries.found)}</p>}
+          </div>
           <button
             type="button"
             className={`${linkCls} mt-1 min-h-11`}
@@ -858,6 +1115,7 @@ export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onP
         onClick={() => {
           setError(null);
           setCarries(null);
+          setSaid(null);
           setAsking(true);
         }}
       >
