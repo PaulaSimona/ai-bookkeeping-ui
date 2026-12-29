@@ -139,6 +139,10 @@ const fieldCls =
 
 const actionCls =
   'inline-flex h-11 items-center justify-center rounded-lg bg-[var(--color-primary)] px-5 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] max-md:w-full';
+// AM-520 B: "Request setup" has the pale look of a second button (as the
+// form's Cancel); "Book a call" stays blue.
+const secondCls =
+  'inline-flex h-11 items-center justify-center rounded-lg border border-gray-300 bg-white px-5 text-sm font-semibold text-gray-900 transition-colors hover:bg-gray-50 max-md:w-full';
 
 interface CardProps {
   canRequest: boolean;
@@ -294,7 +298,7 @@ const ForSaleCard: FC<CardProps> = ({ canRequest, onRequestOut }) => {
                 <span className="sr-only"> {CONSTRUCTION_TEXT.newWindow}</span>
               </a>
               {!sent && !d.open && (
-                <button ref={buttonRef} type="button" onClick={openForm} className={actionCls}>
+                <button ref={buttonRef} type="button" onClick={openForm} className={secondCls}>
                   {CONSTRUCTION_TEXT.button}
                 </button>
               )}

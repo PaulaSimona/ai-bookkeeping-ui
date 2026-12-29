@@ -35,6 +35,7 @@ import {
   readSetupRefusal,
   SetupSection,
   TryAgainList,
+  useFocusFirstError,
   useOneWrite,
 } from './parts';
 import {
@@ -77,6 +78,9 @@ const CrewCost: FC<{
   const wordsId = useId();
   const nameId = useId();
   if (crew.members.length === 0) {
+    // AM-520 B F-1: no person's box offers an archived crew, so an archived
+    // empty crew says only that nobody is in it.
+    if (!crew.active) return <p className="text-sm text-gray-600">{EMPTY_CREW}</p>;
     return (
       <p className="text-sm text-gray-600">
         <span>{EMPTY_CREW}</span> <span>{EMPTY_CREW_HOW}</span>{' '}
@@ -354,7 +358,12 @@ const CrewCard: FC<{
 const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) => {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const [fieldError, setFieldError] = useState<string | undefined>();
+  // AM-520 B F-2: a new object at each refusal, so the field in error takes the
+  // focus each time (useFocusFirstError, as the other setup forms).
+  const [fields, setFields] = useState<{ name?: string }>({});
+  const fieldError = fields.name;
+  const setFieldError = (words: string | undefined) => setFields({ name: words });
+  const formRef = useFocusFirstError(fields);
   const [banner, setBanner] = useState<string | null>(null);
   const { busy, run } = useOneWrite();
   // The name as sent, and whether the next press only reads (a lost answer
@@ -438,7 +447,7 @@ const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) 
     );
   }
   return (
-    <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-2" aria-labelledby={formWordsId}>
+    <form ref={formRef} onSubmit={submit} noValidate className="flex flex-wrap items-end gap-2" aria-labelledby={formWordsId}>
       <Hidden id={formWordsId}>{NEW_CREW_BUTTON}</Hidden>
       <Field label={CREW_NAME_LABEL} error={fieldError}>
         {(p) => (
