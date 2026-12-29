@@ -31,7 +31,7 @@ export const TermsOfService: FC = () => (
       {/* Header */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-8 py-10 mb-6">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Terms of Service</h1>
-        <p className="text-sm text-gray-400">Effective date: December 17, 2026 · Time2Win Inc.</p>
+        <p className="text-sm text-gray-400">Effective date: December 30, 2026 · Time2Win Inc.</p>
         <p className="mt-4 text-gray-600 leading-relaxed">
           These Terms of Service ("Terms") govern your use of AI Bookkeeping, a service operated by
           Time2Win Inc. ("Company", "we", "us", or "our"). By creating an account or using our service,
@@ -150,9 +150,15 @@ export const TermsOfService: FC = () => (
             to train AI models. Anthropic's data processing is governed by their terms of service.</p>
           </Sub>
           <Sub title="Human Review">
-            <p>We do not have human staff review your financial documents as part of normal service
-            operations. However, in limited cases (e.g., investigating reported errors or legal requests),
-            authorized Time2Win Inc. personnel may review relevant content.</p>
+            <p><span className="font-semibold text-gray-800">Receipt Automation:</span> our staff do not review
+            your financial documents as part of normal service. In limited cases (e.g., investigating reported
+            errors or legal requests), authorized Time2Win Inc. personnel may review relevant content.</p>
+            <p><span className="font-semibold text-gray-800">Bookkeeping Service:</span> human review is part of
+            the service. Reviewers on our staff open your documents and records to check larger amounts and
+            entries the system is not sure about before they go into your books.</p>
+            <p><span className="font-semibold text-gray-800">Construction module:</span> who reviews your books
+            is agreed with you separately, in writing. It is our staff, or a person you choose. A person you
+            choose gets access to your books only.</p>
           </Sub>
         </Section>
 
