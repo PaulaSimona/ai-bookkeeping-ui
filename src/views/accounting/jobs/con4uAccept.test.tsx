@@ -188,12 +188,13 @@ describe('the form before the press', () => {
     expect(screen.getByText('Dave Miller has no e-mail address.')).toBeTruthy();
   });
 
-  it('the project manager may see prices only once one is chosen; role and province wait under More', async () => {
+  // CON-14d (AM-527 E 1): "The project manager may see prices" is gone, in every state.
+  it('the project manager\'s price tick is gone, with or without a project manager; role and province wait under More', async () => {
     await openForm();
     expect(screen.queryByRole('checkbox', { name: 'The project manager may see prices' })).toBeNull();
     choose('Project manager', 'Pat Manager');
-    expect(screen.getByRole('checkbox', { name: 'The project manager may see prices' })).toBeTruthy();
-    choose('Project manager', 'Nobody');
+    expect(screen.queryByRole('checkbox', { name: 'The project manager may see prices' })).toBeNull();
+    choose('Project manager', 'You');
     expect(screen.queryByRole('checkbox', { name: 'The project manager may see prices' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Province' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
@@ -201,13 +202,16 @@ describe('the form before the press', () => {
     expect((screen.getByRole('combobox', { name: 'Province' }) as HTMLSelectElement).selectedOptions[0].textContent).toBe("Your company's province");
   });
 
-  it('no crew and no people: "Nobody has this role yet" with the way to People; no Area without areas', async () => {
+  // CON-14d (AM-527 E 2): nobody has either role: neither field, one line, one link.
+  it('no crew and no people: "You are the superintendent and the project manager." with "Add somebody"; no Area without areas', async () => {
     w = wireJobs(api as unknown as ApiMock, () => h.org.activeOrgId);
     maple = seedMapleJob(w, 'org-1', { people: false });
     await openForm(maple.e);
     expect(within(screen.getByRole('combobox', { name: 'Crew' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['No crew']);
-    expect(screen.getAllByText('Nobody has this role yet.')).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: 'Settings → Construction → People' })).toHaveLength(2);
+    expect(screen.queryByRole('combobox', { name: 'Superintendent' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Project manager' })).toBeNull();
+    expect(screen.getAllByText('You are the superintendent and the project manager.')).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Add somebody' }).map((a) => a.getAttribute('href'))).toEqual(['/settings?tab=construction']);
     expect(screen.queryByRole('combobox', { name: 'Area' })).toBeNull();
   });
 
@@ -672,7 +676,6 @@ describe('the company day and privacy', () => {
     choose('Province', 'AB');
     choose('Superintendent', 'Sue Super');
     choose('Project manager', 'Pat Manager');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'The project manager may see prices' }));
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Gate code 4411' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Purchase order' }));
     fireEvent.change(screen.getByLabelText('PO number'), { target: { value: ' PO-7781 ' } });
@@ -680,7 +683,7 @@ describe('the company day and privacy', () => {
     await screen.findByText('Job 26-001 is open.');
     expect(lastAccept()).toMatchObject({
       acceptance_kind: 'po', client_po: 'PO-7781', contract_role: 'subcontractor', province: 'AB',
-      superintendent_id: maple.sue!.id, project_manager_id: maple.pat!.id, pm_sees_prices: true, note: 'Gate code 4411',
+      superintendent_id: maple.sue!.id, project_manager_id: maple.pat!.id, note: 'Gate code 4411',
     });
   });
 });

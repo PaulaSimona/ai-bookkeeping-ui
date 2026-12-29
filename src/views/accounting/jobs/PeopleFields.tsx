@@ -1,9 +1,14 @@
 // CON-4U — the job's people and dates, the same fields in the acceptance and
 // in the job's "Change": Start, Finish, Crew (active crews, each with the
 // hour's cost as the setup shows it), the foreman from that crew,
-// Superintendent and Project manager (people with that office role; nobody:
-// a link to Settings → Construction → People), and "The project manager may
-// see prices" only when one is chosen.
+// Superintendent and Project manager (people with that office role).
+//
+// CON-14d (AM-527 E, AM-535 S-3): a role's field is there only while an active
+// person has that role, or the job holds somebody in it; its first choice is
+// "You". For a role without its field one line says the owner has it ("You are
+// the superintendent and the project manager." when neither field is there),
+// with "Add somebody" (Settings → Construction → People). Said only once the
+// lists are read. "The project manager may see prices" is gone: never sent.
 //
 // In the acceptance a chosen crew brings its foreman; in the job's "Change"
 // a new crew empties the foreman until he is chosen again (`crewBrings`).
@@ -31,7 +36,6 @@ export interface PeopleValues {
   foremanId: string;
   superId: string;
   pmId: string;
-  pmPrices: boolean;
 }
 
 export const useJobLists = (enabled: boolean) => {
@@ -78,14 +82,10 @@ export const PeopleFields: FC<{
   const keepForeman = keep?.foreman && keep.foreman.id === v.foremanId && !members.some((m) => m.person_id === v.foremanId) ? keep.foreman : null;
   const keepSuper = keep?.superintendent && keep.superintendent.id === v.superId && !supers.some((p) => p.id === v.superId) ? keep.superintendent : null;
   const keepPm = keep?.projectManager && keep.projectManager.id === v.pmId && !pms.some((p) => p.id === v.pmId) ? keep.projectManager : null;
-  const nobody = (
-    <>
-      {T.T_NOBODY_ROLE}{' '}
-      <Link to={CONSTRUCTION_TAB_PATH} className={linkCls}>
-        {T.T_PEOPLE_LINK}
-      </Link>
-    </>
-  );
+  const showSuper = supers.length > 0 || !!keep?.superintendent;
+  const showPm = pms.length > 0 || !!keep?.projectManager;
+  const known = !lists.isLoading && !lists.error;
+  const youAre = !known || (showSuper && showPm) ? null : !showSuper && !showPm ? T.T_YOU_ARE_BOTH : showSuper ? T.T_YOU_ARE_PM : T.T_YOU_ARE_SUPER;
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label={T.T_START} error={fields.start_date}>
@@ -130,10 +130,19 @@ export const PeopleFields: FC<{
           </select>
         )}
       </Field>
-      <Field label={T.T_SUPERINTENDENT} error={fields.superintendent_id} hint={supers.length === 0 && !keepSuper && !lists.isLoading ? nobody : undefined}>
+      {youAre && (
+        <p className="text-sm text-gray-800 sm:col-span-2">
+          {youAre}{' '}
+          <Link to={CONSTRUCTION_TAB_PATH} className={linkCls}>
+            {T.T_ADD_SOMEBODY}
+          </Link>
+        </p>
+      )}
+      {showSuper && (
+      <Field label={T.T_SUPERINTENDENT} error={fields.superintendent_id}>
         {(p) => (
           <select {...p} className={fieldCls} value={v.superId} aria-disabled={busy} onChange={(e) => onChange({ superId: e.target.value })}>
-            <option value="">{T.T_NOBODY}</option>
+            <option value="">{T.T_YOU}</option>
             {keepSuper && <option value={keepSuper.id}>{keepSuper.full_name}</option>}
             {supers.map((s) => (
               <option key={s.id} value={s.id}>
@@ -143,16 +152,12 @@ export const PeopleFields: FC<{
           </select>
         )}
       </Field>
-      <Field label={T.T_PROJECT_MANAGER} error={fields.project_manager_id} hint={pms.length === 0 && !keepPm && !lists.isLoading ? nobody : undefined}>
+      )}
+      {showPm && (
+      <Field label={T.T_PROJECT_MANAGER} error={fields.project_manager_id}>
         {(p) => (
-          <select
-            {...p}
-            className={fieldCls}
-            value={v.pmId}
-            aria-disabled={busy}
-            onChange={(e) => onChange({ pmId: e.target.value, ...(e.target.value ? {} : { pmPrices: false }) })}
-          >
-            <option value="">{T.T_NOBODY}</option>
+          <select {...p} className={fieldCls} value={v.pmId} aria-disabled={busy} onChange={(e) => onChange({ pmId: e.target.value })}>
+            <option value="">{T.T_YOU}</option>
             {keepPm && <option value={keepPm.id}>{keepPm.full_name}</option>}
             {pms.map((s) => (
               <option key={s.id} value={s.id}>
@@ -162,11 +167,6 @@ export const PeopleFields: FC<{
           </select>
         )}
       </Field>
-      {v.pmId && (
-        <label className="flex min-h-11 items-center gap-2 text-sm text-gray-800 sm:col-span-2">
-          <input type="checkbox" className="h-5 w-5" checked={v.pmPrices} aria-disabled={busy} onChange={(e) => !busy && onChange({ pmPrices: e.target.checked })} />
-          {T.T_PM_PRICES}
-        </label>
       )}
     </div>
   );

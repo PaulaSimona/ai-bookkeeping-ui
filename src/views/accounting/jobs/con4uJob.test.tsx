@@ -211,7 +211,7 @@ describe('Change: the people and the dates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     const form = await screen.findByRole('form', { name: 'Change the people and the dates' });
     await waitFor(() => expect(within(form).getAllByRole('option', { name: 'Sue Super' }).length).toBeGreaterThan(0));
-    choose('Superintendent', 'Nobody', form);
+    choose('Superintendent', 'You', form); // CON-14d (AM-527 E 2): "You" in place of "Nobody".
     fireEvent.change(within(form).getByLabelText('Finish'), { target: { value: '2027-02-01' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save the changes' }));
     await screen.findByText('The changes are saved.');

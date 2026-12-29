@@ -59,10 +59,12 @@ export const T_FOREMAN = 'Foreman';
 export const T_NO_FOREMAN = 'No foreman';
 export const T_SUPERINTENDENT = 'Superintendent';
 export const T_PROJECT_MANAGER = 'Project manager';
-export const T_NOBODY = 'Nobody';
-export const T_NOBODY_ROLE = 'Nobody has this role yet.';
-export const T_PEOPLE_LINK = 'Settings → Construction → People';
-export const T_PM_PRICES = 'The project manager may see prices';
+// AM-527 E: an owner without a superintendent or a project manager is both.
+export const T_YOU = 'You';
+export const T_YOU_ARE_BOTH = 'You are the superintendent and the project manager.';
+export const T_YOU_ARE_SUPER = 'You are the superintendent.';
+export const T_YOU_ARE_PM = 'You are the project manager.';
+export const T_ADD_SOMEBODY = 'Add somebody';
 export const T_MORE = 'More';
 export const T_ROLE = 'Our role on the contract';
 export const ROLE_WORDS: Record<ContractRole, string> = { head_contractor: 'Head contractor', subcontractor: 'Subcontractor', not_said: 'Not said' };

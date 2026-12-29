@@ -63,7 +63,7 @@ import * as T from './texts';
 // The fields the form has; a problem of another field goes to the banner.
 const FORM_FIELDS = [
   'acceptance_kind', 'client_po', 'acceptance_date', 'acceptance_file_id', 'contract_amount', 'client_id', 'area_id',
-  'start_date', 'finish_date', 'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'pm_sees_prices',
+  'start_date', 'finish_date', 'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id',
   'contract_role', 'province', 'note',
 ];
 const MORE_FIELDS = ['contract_role', 'province'];
@@ -154,7 +154,7 @@ export const AcceptForm: FC<{
   }, [matched?.id]);
   const [areaId, setAreaId] = useState('');
   const [people, setPeople] = useState<PeopleValues>({
-    start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '', pmPrices: false,
+    start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '',
   });
   const [moreOpen, setMoreOpen] = useState(false);
   const [role, setRole] = useState<ContractRole>('not_said');
@@ -224,10 +224,7 @@ export const AcceptForm: FC<{
     if (people.crewId) body.crew_id = people.crewId;
     if (people.crewId && people.foremanId) body.foreman_id = people.foremanId;
     if (people.superId) body.superintendent_id = people.superId;
-    if (people.pmId) {
-      body.project_manager_id = people.pmId;
-      if (people.pmPrices) body.pm_sees_prices = true;
-    }
+    if (people.pmId) body.project_manager_id = people.pmId;
     if (role !== 'not_said') body.contract_role = role;
     if (province) body.province = province;
     if (note.trim()) body.note = note;
@@ -281,6 +278,13 @@ export const AcceptForm: FC<{
     }
     if (!kind) {
       setFields({ acceptance_kind: T.T_KIND_NEEDED });
+      setBanner(null);
+      return;
+    }
+    // AM-527 E 3: an emptied Start is said at the field before anything is
+    // sent, with the words of the job's "Change".
+    if (!people.start) {
+      setFields({ start_date: T.T_START_NEEDED });
       setBanner(null);
       return;
     }
@@ -578,7 +582,7 @@ export const AcceptForm: FC<{
               fields={fields}
               busy={busy}
               crewBrings="foreman"
-              startRequired={!version.planned_start}
+              startRequired
             />
             <div>
               <button type="button" className={`${linkCls} min-h-11`} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
