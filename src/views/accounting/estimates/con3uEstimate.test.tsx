@@ -157,7 +157,8 @@ describe('Maple St: the estimate as the server holds it', () => {
     expect(amountOf(box, 'Total contract with GST')).toBe('$81,900.00');
     expect(screen.getByText('The client sees only quantities, unit prices and totals. Hours, costs, markup and indirect costs stay with you.')).toBeInTheDocument();
     expect(screen.getByText('To change a number, download the file, change it in Excel and upload it.')).toBeInTheDocument();
-    expect(screen.queryByText(/Client accepted/)).toBeNull();
+    // CON-4U (restated, report §2a R5, Paula's ruling): V2 in force, nothing accepted: the button stands there.
+    expect(screen.getByRole('button', { name: 'Client accepted, open the job' })).toBeInTheDocument();
   });
 
   it('every number is the server\'s: a version whose total is not the sum of its items shows the server\'s total', async () => {
@@ -172,7 +173,8 @@ describe('Maple St: the estimate as the server holds it', () => {
     expect(within(itemsTable()).getAllByRole('row')[1].lastElementChild?.textContent).toBe('$1.11');
   });
 
-  it('a customer of the books: its name is read from counterparties/<id>/ (one read)', async () => {
+  // AM-520 A R6: the books have no GET of one counterparty (405); the name is found in the customers' list.
+  it('a customer of the books: its name is found in the customers\' list (one read of one page)', async () => {
     const e = seedMaple(w.es, 'org-1');
     const id = estId('c11');
     w.es.of('org-1').clients.push({ id, name: 'Harbourview Holdings Ltd', is_client: true, archived: false });
@@ -180,7 +182,7 @@ describe('Maple St: the estimate as the server holds it', () => {
     e.client_name = '';
     open(e);
     expect(await screen.findByText('Harbourview Holdings Ltd')).toBeInTheDocument();
-    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual([`GET /counterparties/${id}/`]);
+    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual(['GET /counterparties/?role=client&page=1&page_size=200']);
   });
 
   it('a pending estimate whose price date is past: yellow "The price was valid until Jan 25"; won: no such line', async () => {

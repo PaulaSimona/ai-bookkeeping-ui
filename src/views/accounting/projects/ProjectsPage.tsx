@@ -67,6 +67,9 @@ interface ProjectFormProps {
   onRefused: (refusal: Refusal) => void;
   onSaved: () => void;
   onClose: () => void;
+  // CON-4U: the number of the construction job holding this project: its
+  // reference and customer are shown as the job set them, not changed here.
+  heldBy?: string | null;
 }
 
 interface PickListProps {
@@ -119,7 +122,7 @@ const PickList: FC<PickListProps> = ({
 };
 
 // J1c-3a: also the "Edit" of a project's own page.
-export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose }) => {
+export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose, heldBy = null }) => {
   // The pick lists are read when the form opens.
   const options = useProjectFormOptions();
   const [name, setName] = useState(project?.name ?? '');
@@ -229,33 +232,45 @@ export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefuse
             <label htmlFor={fieldId('reference')} className={labelCls}>
               Reference
             </label>
-            <input
-              id={fieldId('reference')}
-              type="text"
-              className={`mt-1 w-full ${inputCls}`}
-              value={reference}
-              disabled={busy}
-              aria-describedby={describedBy('reference')}
-              onChange={(e) => setReference(e.target.value)}
-            />
+            {heldBy ? (
+              <p id={fieldId('reference')} className="mt-1 text-sm text-gray-900">
+                {project?.reference || '—'} <span className="text-gray-600">{`Set by job ${heldBy}.`}</span>
+              </p>
+            ) : (
+              <input
+                id={fieldId('reference')}
+                type="text"
+                className={`mt-1 w-full ${inputCls}`}
+                value={reference}
+                disabled={busy}
+                aria-describedby={describedBy('reference')}
+                onChange={(e) => setReference(e.target.value)}
+              />
+            )}
             {errorOf('reference')}
           </div>
           <div>
             <label htmlFor={fieldId('customer_id')} className={labelCls}>
               Customer
             </label>
-            <PickList
-              id={fieldId('customer_id')}
-              value={customerId}
-              onChange={setCustomerId}
-              none="No customer"
-              options={options.customers}
-              currentId={project?.customer_id ?? null}
-              currentName={project?.customer_name ?? null}
-              isLoading={options.isLoading}
-              disabled={busy}
-              describedBy={describedBy('customer_id')}
-            />
+            {heldBy ? (
+              <p id={fieldId('customer_id')} className="mt-1 text-sm text-gray-900">
+                {project?.customer_name ?? 'No customer'} <span className="text-gray-600">{`Set by job ${heldBy}.`}</span>
+              </p>
+            ) : (
+              <PickList
+                id={fieldId('customer_id')}
+                value={customerId}
+                onChange={setCustomerId}
+                none="No customer"
+                options={options.customers}
+                currentId={project?.customer_id ?? null}
+                currentName={project?.customer_name ?? null}
+                isLoading={options.isLoading}
+                disabled={busy}
+                describedBy={describedBy('customer_id')}
+              />
+            )}
             {errorOf('customer_id')}
           </div>
           <div>
@@ -348,9 +363,17 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
   // The one banner of the page: what the server said to the last refused write.
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
+  // CON-4U: the project a construction job holds (project_has_a_job): the
+  // way to its page, where the job changes it.
+  const [heldId, setHeldId] = useState<string | null>(null);
+  const say = (next: Notice) => {
+    setNotice(next);
+    if (next === null) setHeldId(null);
+  };
 
-  const refused = (refusal: Refusal) => {
+  const refused = (refusal: Refusal, projectId: string | null = null) => {
     setNotice(noticeOf(refusal));
+    setHeldId(refusal.code === 'project_has_a_job' ? projectId : null);
     // The server says Projects is off: read the shared value again, so the
     // menu and this page follow.
     if (refusal.code === 'projects_off') refetchSettings();
@@ -359,14 +382,14 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
   const changeStatus = async (row: ProjectRow, next: ProjectStatus) => {
     if (busy || next === row.status) return;
     setBusy(true);
-    setNotice(null);
+    say(null);
     const res = await attempt(() => setProjectStatus(row.id, next));
     setBusy(false);
     if (res?.status === 200) {
       refetch();
       return;
     }
-    refused(readRefusal(res, 'Could not change the status.'));
+    refused(readRefusal(res, 'Could not change the status.'), row.id);
   };
 
   const columns = canWrite ? WRITE_COLUMNS : READ_COLUMNS;
@@ -415,7 +438,7 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
           aria-label={`Edit ${row.name}`}
           className={secondaryButtonCls}
           onClick={() => {
-            setNotice(null);
+            say(null);
             setForm({ project: row });
           }}
         >
@@ -458,13 +481,18 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
       />
 
       <NoticeBanner notice={notice} className="mt-4" />
+      {notice && heldId && (
+        <Link to={`/accounting/projects/${heldId}`} className="mt-2 inline-block text-sm font-medium text-[var(--color-primary)] underline underline-offset-2">
+          Open the project
+        </Link>
+      )}
 
       {canWrite && form && (
         <ProjectForm
           key={form.project?.id ?? 'new'}
           project={form.project}
-          onAttempt={() => setNotice(null)}
-          onRefused={refused}
+          onAttempt={() => say(null)}
+          onRefused={(refusal) => refused(refusal, form.project?.id ?? null)}
           onSaved={() => {
             setForm(null);
             refetch();

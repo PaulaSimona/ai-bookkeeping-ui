@@ -10,6 +10,12 @@
 //
 // The filter and the page stand in the address (?result=won&page=2): no
 // cost, rate, name or amount ever does.
+//
+// CON-4U commit 1 (AM-481 7, AM-496 3): Won is given by the acceptance only:
+// the server's won_by_acceptance words stand in the row with "Client
+// accepted, open the job" beside them (the estimate's page, ?accept=1). A
+// won estimate whose job was cancelled reads "Won, then cancelled"; under
+// the tiles, only when it is not 0, how many jobs were cancelled.
 import { useCallback, useEffect, useId, useRef, useState, type FC } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
@@ -29,6 +35,7 @@ import {
   type Result,
   type Summary,
 } from '@/hooks/useEstimates';
+import type { EstimateRowWithJob, SummaryWithJobs } from '@/hooks/useJobs';
 import { Pager, SuccessMessage } from '@/views/accounting/projects/shared';
 import { Banner, button2Cls, buttonCls, linkCls, money, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
 import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
@@ -40,6 +47,7 @@ import * as T from './texts';
 export const ESTIMATES_PATH = '/accounting/estimates';
 export const estimatePath = (id: string) => `${ESTIMATES_PATH}/${encodeURIComponent(id)}`;
 export const clientPath = (id: string, no: number) => `${estimatePath(id)}/client/${no}`;
+export const acceptPath = (id: string) => `${estimatePath(id)}?accept=1`;
 
 interface Loaded<V> {
   orgId: string;
@@ -249,6 +257,7 @@ const Tiles: FC<{ summary: Summary | null; error: string | null; onRetry: () => 
     );
   }
   const decided = summary ? summary.won + summary.lost : 0;
+  const cancelled = (summary as SummaryWithJobs | null)?.cancelled_jobs ?? 0;
   const tile = (label: string, value: string, note?: string) => (
     <Card padding className="min-w-0">
       <p className="text-sm text-gray-600">{label}</p>
@@ -264,6 +273,7 @@ const Tiles: FC<{ summary: Summary | null; error: string | null; onRetry: () => 
       {summary && summary.win_rate !== null && decided > 0
         ? tile(T.T_YOU_WIN, T.youWin(summary.won, decided))
         : tile(T.T_YOU_WIN, summary ? '—' : '…', summary ? T.T_NO_RATE : undefined)}
+      {cancelled > 0 && <p className="col-span-2 text-sm text-gray-700 lg:col-span-4">{T.cancelledJobs(cancelled)}</p>}
     </div>
   );
 };
@@ -331,7 +341,15 @@ const Row: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & { id: stri
   );
   const version = row.current_version === null ? <NoFile row={row} /> : <span>{T.versionWord(row.current_version)}</span>;
   const amount = row.contract_amount === null ? '' : money(row.contract_amount);
-  const result = <ResultPicker row={row} onRow={onRow} onCounts={onCounts} />;
+  // AM-520 A F-11: Won is given by the acceptance only (AM-481 7) and the
+  // server then refuses any other result, so a won row says it as text.
+  const result = (row as EstimateRowWithJob).won_then_cancelled ? (
+    <span className="text-gray-800">{T.T_WON_THEN_CANCELLED}</span>
+  ) : row.result === 'won' ? (
+    <span className="text-gray-800">{T.RESULT_WORDS.won}</span>
+  ) : (
+    <ResultPicker row={row} onRow={onRow} onCounts={onCounts} />
+  );
   if (as === 'tr') {
     return (
       <tr className="align-top">
@@ -406,6 +424,8 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
   const orgRef = useOrgNow();
   const { busy, run } = useOneWrite();
   const [error, setError] = useState<string | null>(null);
+  // won_by_acceptance: the way to the acceptance stands beside the words.
+  const [toAccept, setToAccept] = useState(false);
   const labelId = useId();
   const nameId = useId();
   const errorId = useId();
@@ -414,6 +434,7 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
     if (busy || wanted === row.result) return;
     const org = orgRef.current;
     setError(null);
+    setToAccept(false);
     const res = await run(() => setResult(row.id, wanted));
     if (res === 'busy' || res === null || orgRef.current !== org) return;
     if (res?.status === 200) {
@@ -434,7 +455,9 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
       setError(T.T_RESULT_LOST);
       return;
     }
-    setError(readSetupRefusal(res, T.T_RESULT_FAILED).banner);
+    const refusal = readSetupRefusal(res, T.T_RESULT_FAILED);
+    setToAccept(refusal.code === 'won_by_acceptance');
+    setError(refusal.banner);
   };
 
   return (
@@ -464,6 +487,12 @@ const ResultPicker: FC<{ row: EstimateRow; onRow: (row: Partial<EstimateRow> & {
         <p id={errorId} className="mt-1 text-xs text-red-600">
           {error}
         </p>
+      )}
+      {/* F-10: the way to the acceptance only when a version is in force. */}
+      {error && toAccept && row.current_version !== null && (
+        <Link to={acceptPath(row.id)} className={`mt-2 inline-flex items-center ${buttonCls}`}>
+          {T.T_CLIENT_ACCEPTED}
+        </Link>
       )}
     </div>
   );

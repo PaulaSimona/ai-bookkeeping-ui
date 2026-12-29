@@ -332,3 +332,64 @@ describe('In a person\'s box: one crew at a time', () => {
     expect(lee.textContent).not.toContain('leaves');
   });
 });
+
+// ── AM-520 B: the review's follow-ups ────────────────────────────────────────
+describe('AM-520 B F-1: an archived crew with nobody in it', () => {
+  it('says only "Nobody in this crew yet.": no way to a person\'s box, no "Go to People"', async () => {
+    const night = seedCrew(org, 'Night');
+    night.active = false;
+    renderSetup();
+    await ready();
+    const card = await screen.findByRole('listitem', { name: 'Night' });
+    expect(within(card).getByText('Archived')).toBeInTheDocument();
+    expect(within(card).getByText(EMPTY_CREW)).toBeInTheDocument();
+    expect(within(card).queryByText(EMPTY_CREW_HOW)).toBeNull();
+    expect(within(card).queryByRole('button', { name: GO_TO_PEOPLE })).toBeNull();
+    // An open crew with nobody in it keeps both sentences and the way.
+    const grading = crewCard('Grading');
+    expect(within(grading).getByText(EMPTY_CREW_HOW)).toBeInTheDocument();
+    expect(within(grading).getByRole('button', { name: GO_TO_PEOPLE })).toBeInTheDocument();
+  });
+});
+
+describe('AM-520 B F-2: the field in error takes the focus', () => {
+  it('no name: Crew name takes the focus', async () => {
+    const user = userEvent.setup();
+    await openForm(user);
+    await user.click(saveButton());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    expect(nameField()).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a refusal at the field (crew_name_taken): Crew name takes the focus, each time', async () => {
+    const user = userEvent.setup();
+    await openForm(user);
+    await user.type(nameField(), 'misc crew');
+    await user.click(saveButton());
+    await waitFor(() => expect(describedText(nameField())).toContain('A crew with this name exists.'));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    // A second press, the same refusal: the focus comes back from Save.
+    saveButton().focus();
+    await user.click(saveButton());
+    await waitFor(() => expect(writes()).toEqual(['POST /crews/', 'POST /crews/']));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    // Typing after the refusal keeps the focus where it is.
+    await user.type(nameField(), 'x');
+    expect(nameField()).toHaveFocus();
+    expect(nameField()).toHaveValue('misc crewx');
+  });
+});
+
+describe('AM-520 B F-3 (R4): a lost answer finds the crew by its name as the server keeps it', () => {
+  it('"  Lost   crew   E  " typed, the answer lost after the save: the read finds "Lost crew E"; no second POST, no "not saved"', async () => {
+    const user = userEvent.setup();
+    await openForm(user);
+    w.answerNext('POST', (u) => u.endsWith('/crews/'), LOST);
+    await user.type(nameField(), '  Lost   crew   E  ');
+    await user.click(saveButton());
+    await waitFor(() => expect(crewCard('Lost crew E')).toBeInTheDocument());
+    expect(crewNames().filter((n) => n === 'Lost crew E')).toHaveLength(1);
+    expect(writes()).toEqual(['POST /crews/']);
+    expect(screen.queryByText(CREW_NOT_SAVED)).toBeNull();
+  });
+});

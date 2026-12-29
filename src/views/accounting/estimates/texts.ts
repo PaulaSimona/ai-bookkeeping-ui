@@ -221,3 +221,13 @@ export const paymentSentence = (days: number, holdbackPercent: string | null | u
   if (holdback && Number(holdback) > 0) return `${sentence}, less a ${holdback}% holdback that is paid at the end of the job.`;
   return `${sentence}.`;
 };
+
+// ── CON-4U commit 1: the client accepts (AM-481, AM-519) ─────────────────────
+export const T_CLIENT_ACCEPTED = 'Client accepted, open the job';
+export const T_ACCEPTED = 'Accepted.';
+export const jobWord = (number: string) => `Job ${number}`;
+export const T_CHANGE_ORDER = 'Extra work goes into a change order.';
+export const T_JOB_FIND_FAILED = 'Could not load the job of this estimate.';
+export const T_WON_THEN_CANCELLED = 'Won, then cancelled';
+export const cancelledJobs = (n: number) =>
+  n === 1 ? '1 job was cancelled after the client accepted.' : `${n} jobs were cancelled after the client accepted.`;

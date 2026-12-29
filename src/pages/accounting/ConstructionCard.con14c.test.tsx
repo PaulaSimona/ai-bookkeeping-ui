@@ -239,3 +239,54 @@ describe('No customer value in the booking address (a planted name, mail and bus
     expect(payload.message).toContain(`Business: ${PLANTED.business}`);
   });
 });
+
+// ── AM-520 B F-3 (M2) ────────────────────────────────────────────────────────
+describe('AM-520 B F-3 (M2): after "Thank you", a request that may no longer be made', () => {
+  it('"Book a call" goes away once canRequest is lost (e.g. a deletion opened); the thank-you stays', async () => {
+    const user = userEvent.setup();
+    post.mockResolvedValue({ status: 201, data: { ticket_number: 'AIB-20270103-0001' } });
+    const store = makeStore();
+    store.dispatch(
+      setUser({
+        user: {
+          email: PLANTED.email,
+          first_name: PLANTED.first,
+          last_name: PLANTED.last,
+          has_tier2: true,
+          memberships: [{ org_id: 'org-1', org_name: PLANTED.business, role: 'owner' }],
+        },
+      }),
+    );
+    store.dispatch(setInProgress(false));
+    const view = render(
+      <Provider store={store}>
+        <ConstructionCard forSale canRequest />
+      </Provider>,
+    );
+    await user.click(requestSetup()!);
+    await user.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByTestId('construction-sent');
+    expect(bookCall()).not.toBeNull();
+    view.rerender(
+      <Provider store={store}>
+        <ConstructionCard forSale canRequest={false} />
+      </Provider>,
+    );
+    expect(screen.getByTestId('construction-sent')).toBeInTheDocument();
+    expect(bookCall()).toBeNull();
+    expect(requestSetup()).toBeNull();
+  });
+});
+
+// ── AM-520 B: "Request setup" looks like a second button; "Book a call" stays blue ──
+describe('AM-520 B: the two buttons\' looks', () => {
+  it('"Request setup" is pale (white, a grey border, dark words); "Book a call" keeps the blue; both 44 px high, full width on a phone', async () => {
+    await openPage(ok(STATE.active), { forSale: true });
+    const pale = requestSetup()!.className.split(/\s+/);
+    const blue = bookCall()!.className.split(/\s+/);
+    expect(pale).toEqual(expect.arrayContaining(['bg-white', 'border', 'border-gray-300', 'text-gray-900', 'h-11', 'max-md:w-full']));
+    expect(pale).not.toContain('bg-[var(--color-primary)]');
+    expect(pale).not.toContain('text-white');
+    expect(blue).toEqual(expect.arrayContaining(['bg-[var(--color-primary)]', 'text-white', 'h-11', 'max-md:w-full']));
+  });
+});

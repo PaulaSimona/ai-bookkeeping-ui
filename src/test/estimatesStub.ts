@@ -544,11 +544,11 @@ export class EstimatesStub {
     return { status: 200, data: this.uploadAnswer(u) };
   }
 
-  // GET /api/accounting/counterparties/<id>/ (CounterpartyDetailView): the name only is read.
-  counterparty(id: string): Answer {
-    const org = this.activeOrg() ?? Object.keys(this.cs.orgs)[0];
-    const c = this.of(org).clients.find((x) => x.id === id);
-    return c ? { status: 200, data: { id: c.id, name: c.name, is_client: c.is_client, archived: c.archived } } : notFound();
+  // GET /api/accounting/counterparties/<id>/: CounterpartyDetailView has only
+  // patch (counterparty_views.py), so DRF answers 405 (AM-520 A F-1; the
+  // stand-in answered 200 before, the server never did).
+  counterparty(_id: string): Answer {
+    return { status: 405, data: { detail: 'Method "GET" not allowed.' } };
   }
 
   // GET /api/accounting/counterparties/?role=client (AccountingPagination).
