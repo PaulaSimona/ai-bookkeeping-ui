@@ -123,7 +123,8 @@ describe('the button on the estimate page', () => {
     await openForm();
     expect((screen.getByRole('radio', { name: 'Signed estimate' }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByLabelText('Start') as HTMLInputElement).value).toBe('');
-    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('80452.00');
+    // CON-14d (AM-534 A): the amount shows as money.
+    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('$80,452.00');
   });
 });
 
@@ -131,7 +132,8 @@ describe('the form before the press', () => {
   it('fills what the server gave: the amount before tax, the holdback and the days to pay, the company day', async () => {
     await openForm();
     expect(screen.getByRole('heading', { name: 'The client accepted V1' })).toBe(document.activeElement);
-    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('80452.00');
+    // CON-14d (AM-534 A): the amount shows as money.
+    expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('$80,452.00');
     expect(screen.getByText('Holdback 10% · Days to pay: 30')).toBeTruthy();
     const day = screen.getByLabelText('Day of the acceptance') as HTMLInputElement;
     expect(day.value).toBe('2026-12-27');
@@ -332,13 +334,20 @@ describe('the amount', () => {
     expect(w.js.of('org-1').jobs[0].contract_amount).toBe('78000.00');
   });
 
-  it('an amount the server cannot read: its words at the field', async () => {
+  // CON-14d (AM-533 A 2): letters do not go in; a wrong amount is said at the
+  // field before the press, in the server's words.
+  it('letters leave the field as it was; more than two decimals: its words at the field, before the press', async () => {
     await openForm();
     await fillMaple();
-    fireEvent.change(screen.getByRole('textbox', { name: 'The client accepted' }), { target: { value: 'eighty' } });
+    const amount = screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: 'eighty' } });
+    expect(amount.value).toBe('$80,452.00');
+    fireEvent.change(amount, { target: { value: '12.345' } });
     fireEvent.click(openButton());
-    await screen.findByText('A valid number is required.');
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'The client accepted' }));
+    await screen.findByText('Ensure that there are no more than 2 decimal places.');
+    expect(document.activeElement).toBe(amount);
+    await settle();
+    expect(acceptCalls()).toHaveLength(0);
   });
 });
 

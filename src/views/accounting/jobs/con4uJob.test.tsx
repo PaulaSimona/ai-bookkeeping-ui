@@ -325,10 +325,12 @@ describe('the paper', () => {
   const input = () => document.querySelector('input[type="file"]') as HTMLInputElement;
 
   it('Add, then Open (the link fetched at the press, never kept), then Replace: "1 older file is kept."', async () => {
+    // CON-14d (AM-535 A): the tab is opened at the press, then given the link.
     const opened: unknown[][] = [];
+    const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() };
     vi.spyOn(window, 'open').mockImplementation((...args: unknown[]) => {
       opened.push(args);
-      return null;
+      return tab as unknown as Window;
     });
     const job = accept();
     await openProject(job);
@@ -340,10 +342,12 @@ describe('the paper', () => {
     expect(sentOf('GET', /\/acceptance-file\/url\/$/)).toHaveLength(0);
     // AM-520 A R11/R12 (F-13, review §9 #79, #108): the paper's button.
     fireEvent.click(screen.getByRole('button', { name: 'View' }));
-    await waitFor(() => expect(opened).toHaveLength(1));
-    expect(opened[0][1]).toBe('_blank');
-    expect(opened[0][2]).toBe('noopener');
-    expect(document.body.innerHTML).not.toContain(String(opened[0][0]));
+    expect(opened).toEqual([['about:blank', '_blank']]);
+    expect(tab.opener).toBeNull();
+    await waitFor(() => expect(tab.location.href).not.toBe(''));
+    expect(opened).toHaveLength(1);
+    expect(tab.close).not.toHaveBeenCalled();
+    expect(document.body.innerHTML).not.toContain(tab.location.href);
     fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
     await userEvent.upload(input(), pdf('signed-again.pdf'));
     await screen.findByText('signed-again.pdf');

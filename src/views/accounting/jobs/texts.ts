@@ -27,6 +27,12 @@ export const T_PAPER_LOST = 'We could not hear back from the server. Choose the 
 export const T_PAPER_WAIT = 'The paper is still uploading.';
 export const T_AMOUNT = 'The client accepted';
 export const T_AMOUNT_HINT = 'Before tax.';
+// AM-533 A 2: a wrong amount is said at the field before the press, in the
+// server's own words (DRF's DecimalField: max 2 places, at least 0.01).
+export const T_AMOUNT_NEEDED = 'This field is required.';
+export const T_AMOUNT_INVALID = 'A valid number is required.';
+export const T_AMOUNT_PLACES = 'Ensure that there are no more than 2 decimal places.';
+export const T_AMOUNT_MIN = 'Ensure this value is greater than or equal to 0.01.';
 export const holdbackWords = (percent: string | null | undefined) => `Holdback ${plain(percent ?? '0') || '0'}%`;
 export const daysToPay = (days: number) => `Days to pay: ${days}`;
 export const T_THE_ESTIMATE = 'The estimate';
