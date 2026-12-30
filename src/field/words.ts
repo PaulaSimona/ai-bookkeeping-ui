@@ -11,6 +11,8 @@ export const W = {
   tryAgain: 'Try again',
   hi: (firstName: string) => `Hi ${firstName}`,
   myJobs: 'My jobs',
+  // AM-552 B 3: one of his jobs no longer opens, his link still does.
+  jobNotOnList: 'This job is not on your list any more.',
   back: 'Back',
 
   // A job (B 3)
@@ -54,7 +56,8 @@ export const W = {
   sending: 'Sending…',
   fillSomething: 'Fill in the people, the work or a note.',
   summaryPeople: (n: number, hours: string) => `${n} ${n === 1 ? 'person' : 'people'}, ${hours} h.`,
-  summaryItems: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}.`,
+  // AM-552 B 5: "1 item, other work." · "Other work." · "2 items."
+  summaryWork: (items: number, other: boolean) => (items === 0 ? 'Other work.' : `${items} ${items === 1 ? 'item' : 'items'}${other ? ', other work' : ''}.`),
   summaryAllHours: (total: string) => `1 item, all ${total} h.`,
   summaryEquipment: (hours: string) => `Equipment ${hours} h.`,
   summaryNote: 'A note.',

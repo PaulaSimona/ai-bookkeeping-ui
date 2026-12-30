@@ -116,7 +116,12 @@ export function removeDraft(tag: string, job: string, day: string): void {
 
 /** The days of a job with a live draft of this link; and every draft past 7 days (or broken) taken away. */
 export function draftDays(tag: string, job: string, now: number): Set<string> {
-  const days = new Set<string>();
+  return new Set(draftsOf(tag, job, now).keys());
+}
+
+/** The live drafts of a job of this link, by day (AM-552 B 4: what each one corrects); the rest as draftDays. */
+export function draftsOf(tag: string, job: string, now: number): Map<string, Draft> {
+  const days = new Map<string, Draft>();
   const st = store();
   if (!st) return days;
   try {
@@ -136,7 +141,7 @@ export function draftDays(tag: string, job: string, now: number): Set<string> {
         st.removeItem(name);
         continue;
       }
-      if (d.link === tag && d.job === job) days.add(d.day);
+      if (d.link === tag && d.job === job) days.set(d.day, d);
     }
   } catch {
     // The page works without it.

@@ -61,12 +61,47 @@ export interface Typed {
   machines: MachineRow[];
   note: string;
 }
-type Question = { kind: 'over'; items: OverItem[]; words: string } | { kind: 'exists'; report: Report; words: string } | { kind: 'first'; report: Report } | null;
+// What was confirmed with the body that got the question (AM-552 B 7: another crew's day too).
+type Confirm = { more?: boolean; otherCrew?: boolean };
+type Question =
+  | { kind: 'over'; items: OverItem[]; words: string; conf: Confirm }
+  | { kind: 'otherCrew'; words: string; conf: Confirm }
+  | { kind: 'exists'; report: Report; words: string }
+  | { kind: 'first'; report: Report }
+  | null;
 
 let rowSeq = 0;
 const rowKey = () => `m${++rowSeq}`;
 // 7,5 and 7.5 are the same hours; spaces go.
 const typedNumber = (s: string) => s.trim().replace(',', '.');
+// AM-552 B 1, a quantity's commas (the phone's src/field/numbers.ts has the
+// same rule, written again: the phone page imports nothing of the app). One
+// comma, then exactly three digits at the end or before a dot, and something
+// other than 0 before it: a thousand ("1,234" = 1234, "1,234.5" = 1234.5).
+// Every other single comma is the decimal mark ("7,5", "1,23", "0,250"). Two
+// commas or more are thousands when the groups are right ("1,234,567"), else
+// refused (null). A dot is always the decimal mark.
+const quantityCommas = (t: string): string | null => {
+  const commas = t.split(',').length - 1;
+  if (commas === 0) return t;
+  if (commas === 1) {
+    const m = /^(\d*),(\d{3})(\.\d*)?$/.exec(t);
+    return m && /[1-9]/.test(m[1]) ? `${m[1]}${m[2]}${m[3] ?? ''}` : t.replace(',', '.');
+  }
+  const m = /^([1-9]\d{0,2})((?:,\d{3})+)(\.\d*)?$/.exec(t);
+  return m ? `${m[1]}${m[2].replace(/,/g, '')}${m[3] ?? ''}` : null;
+};
+// A quantity as it is read and sent ("1,234" → "1234", "7,50" → "7.5"); what
+// cannot be read is sent as typed, and the server's refusal stands at the field.
+export const readQuantity = (s: string): string => {
+  const t = s.trim();
+  const c = quantityCommas(t);
+  const m = c === null ? null : /^(\d*)(?:\.(\d*))?$/.exec(c);
+  if (!m || (m[1] === '' && (m[2] ?? '') === '')) return t;
+  const whole = m[1].replace(/^0+(?=\d)/, '') || '0';
+  const frac = (m[2] ?? '').replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : whole;
+};
 const filled = (s: string | undefined) => !!s && typedNumber(s) !== '';
 // "8", "8.0" and "8.00" are the same number (never through a float).
 const same = (a: string, b: string) => {
@@ -122,11 +157,12 @@ const allHoursItem = (v: Typed): { id: string; total: string } | null => {
 
 // The body, and what each row of it stands for (a problem's place: "person 2").
 // `order`: the people as they stand on the form.
-const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: Typed, confirm: boolean, order: string[] = []) => {
+const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: Typed, conf: Confirm, order: string[] = []) => {
   const places: Record<string, string> = {};
   const body: ReportBody = { job_id: job.id, day, client_key: key, note: v.note.trim() };
   if (replaces) body.replaces = replaces;
-  if (confirm) body.confirm_more = true;
+  if (conf.more) body.confirm_more = true;
+  if (conf.otherCrew) body.confirm_other_crew = true;
   if (v.worked === 'no') {
     body.no_work = true;
     body.no_work_reason = v.reason;
@@ -139,7 +175,7 @@ const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: 
   body.people.forEach((p, k) => (places[`person ${k + 1}`] = `person:${p.person_id}`));
   const items = v.open
     .filter((id) => filled(v.qty[id]) || filled(v.crew[id]))
-    .map((id) => ({ job_item_id: id as string | null, quantity: filled(v.qty[id]) ? typedNumber(v.qty[id]) : '0', crew_hours: filled(v.crew[id]) ? typedNumber(v.crew[id]) : alone?.id === id ? alone.total : '0' }));
+    .map((id) => ({ job_item_id: id as string | null, quantity: filled(v.qty[id]) ? readQuantity(v.qty[id]) : '0', crew_hours: filled(v.crew[id]) ? typedNumber(v.crew[id]) : alone?.id === id ? alone.total : '0' }));
   if (filled(v.crew[OTHER])) items.push({ job_item_id: null, quantity: '0', crew_hours: typedNumber(v.crew[OTHER]) });
   body.items = items;
   items.forEach((i, k) => (places[`item ${k + 1}`] = `item:${i.job_item_id ?? OTHER}`));
@@ -163,7 +199,17 @@ const sameAsTyped = (r: Report, b: ReportBody) => {
   return machines.length === r.machines.length && machines.every((m) => r.machines.some((x) => x.machine_id === m.machine_id && (x.job_item_id ?? null) === m.job_item_id && same(x.hours, m.hours)));
 };
 
-const Hours: FC<{ id: string; label: string; value: string; error?: string; busy: boolean; onChange: (v: string) => void; wide?: boolean; placeholder?: string }> = ({ id, label, value, error, busy, onChange, wide, placeholder }) => (
+const Hours: FC<{ id: string; label: string; value: string; error?: string; busy: boolean; onChange: (v: string) => void; onBlur?: () => void; wide?: boolean; placeholder?: string }> = ({
+  id,
+  label,
+  value,
+  error,
+  busy,
+  onChange,
+  onBlur,
+  wide,
+  placeholder,
+}) => (
   <div className="min-w-0">
     <label htmlFor={id} className={labelCls}>
       {label}
@@ -180,6 +226,7 @@ const Hours: FC<{ id: string; label: string; value: string; error?: string; busy
       aria-describedby={error ? `${id}-error` : undefined}
       aria-disabled={busy}
       onChange={(e) => !busy && onChange(e.target.value)}
+      onBlur={onBlur}
     />
     {error && (
       <p id={`${id}-error`} className="mt-1 text-xs text-red-600">
@@ -247,7 +294,7 @@ export const ReportForm: FC<{
   }, [machinesList.items, base]);
 
   const set = (next: Partial<Typed>) => !busy && setV((prev) => ({ ...prev, ...next }));
-  const { body } = bodyOf(job, day, key, replaces, v, false, order);
+  const { body } = bodyOf(job, day, key, replaces, v, {}, order);
   const alone = v.worked === 'yes' ? allHoursItem(v) : null;
   const total = (body.people ?? []).reduce((s, p) => s + (hundredths(p.hours) ?? 0), 0);
   const sum = (() => {
@@ -261,9 +308,9 @@ export const ReportForm: FC<{
       : null;
   const eightForAll = () => set({ hours: { ...v.hours, ...Object.fromEntries(people.filter((p) => !filled(v.hours[p.id])).map((p) => [p.id, '8'])) } });
 
-  const send = async (confirm: boolean) => {
+  const send = async (conf: Confirm) => {
     if (busy) return;
-    const { body: b, places } = bodyOf(job, day, key, replaces, v, confirm, order);
+    const { body: b, places } = bodyOf(job, day, key, replaces, v, conf, order);
     if (isEmpty(b)) {
       setFields({});
       setBanner(R.T_NOTHING);
@@ -291,7 +338,13 @@ export const ReportForm: FC<{
     if (res?.status === 429) return said(R.T_TOO_MANY);
     const code = codeOf(res);
     if (code === 'quantity_over' && Array.isArray(res?.data?.items)) {
-      setQuestion({ kind: 'over', items: res!.data.items as OverItem[], words: detailOf(res) ?? '' });
+      setQuestion({ kind: 'over', items: res!.data.items as OverItem[], words: detailOf(res) ?? '', conf });
+      focusLater(() => questionRef.current);
+      return;
+    }
+    // AM-552 B 7 (CON-6b): another crew of the job sent this day; the server's words, "Yes, save it" or "Go back".
+    if (code === 'other_crew_sent') {
+      setQuestion({ kind: 'otherCrew', words: detailOf(res) ?? '', conf });
       focusLater(() => questionRef.current);
       return;
     }
@@ -305,7 +358,14 @@ export const ReportForm: FC<{
       const rest: string[] = [];
       for (const p of problemsOf(res)) {
         if (typeof p.detail !== 'string') continue;
-        const place = p.place ? places[p.place] : undefined;
+        // AM-552 B 6 (F-O2): an item's work hours and a machine's hours stand at their own field.
+        const at0 = p.place ? places[p.place] : undefined;
+        const place =
+          at0?.startsWith('item:') && at0 !== `item:${OTHER}` && p.field === 'crew_hours'
+            ? `crew:${at0.slice(5)}`
+            : at0?.startsWith('machine:') && p.field === 'hours'
+              ? `hours:${at0.slice(8)}`
+              : at0;
         const target = place ?? (p.place === 'report' && p.field === 'no_work_reason' ? 'reason' : p.place === 'report' && p.field === 'note' ? 'note' : null);
         if (target && !at[target]) at[target] = p.detail;
         else rest.push(p.detail);
@@ -326,10 +386,17 @@ export const ReportForm: FC<{
     focusLater(() => formRef.current?.querySelector<HTMLElement>('h4'));
   };
 
+  // A quantity, on leaving the field: the number as it is read, "1,234" → "1234" (AM-552 B 1).
+  const quantityAsRead = (id: string) => {
+    const typed = v.qty[id] ?? '';
+    const read = readQuantity(typed);
+    if (read !== typed) set({ qty: { ...v.qty, [id]: read } });
+  };
+
   const title = replaces ? R.correctTitle(weekday, day) : R.fillTitle(weekday, day);
   return (
     <Card padding className="mt-3 border border-gray-200">
-      <form ref={formRef} noValidate aria-labelledby={`${uid}-title`} className="space-y-5" onSubmit={(e: FormEvent) => (e.preventDefault(), void send(false))}>
+      <form ref={formRef} noValidate aria-labelledby={`${uid}-title`} className="space-y-5" onSubmit={(e: FormEvent) => (e.preventDefault(), void send({}))}>
         <h4 id={`${uid}-title`} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
           {title}
         </h4>
@@ -440,11 +507,21 @@ export const ReportForm: FC<{
                       </p>
                       <p className="text-xs text-gray-600">{R.soFar(i.reported_to_date ?? '0', i.quantity, i.unit)}</p>
                       <div className="mt-2 grid grid-cols-2 gap-3 sm:max-w-md">
-                        <Hours id={`${uid}-q-${id}`} label={`${R.T_QUANTITY} (${i.unit})`} value={v.qty[id] ?? ''} error={fields[`item:${id}`]} busy={busy} onChange={(q) => set({ qty: { ...v.qty, [id]: q } })} wide />
+                        <Hours
+                          id={`${uid}-q-${id}`}
+                          label={`${R.T_QUANTITY} (${i.unit})`}
+                          value={v.qty[id] ?? ''}
+                          error={fields[`item:${id}`]}
+                          busy={busy}
+                          onChange={(q) => set({ qty: { ...v.qty, [id]: q } })}
+                          onBlur={() => quantityAsRead(id)}
+                          wide
+                        />
                         <Hours
                           id={`${uid}-c-${id}`}
                           label={R.T_WORK_HOURS}
                           value={v.crew[id] ?? ''}
+                          error={fields[`crew:${id}`]}
                           placeholder={alone?.id === id ? alone.total : undefined}
                           busy={busy}
                           onChange={(c) => set({ crew: { ...v.crew, [id]: c } })}
@@ -516,7 +593,7 @@ export const ReportForm: FC<{
                         </p>
                       )}
                     </div>
-                    <Hours id={`${uid}-mh-${m.key}`} label={R.T_HOURS} value={m.hours} busy={busy} onChange={(h) => set({ machines: v.machines.map((x) => (x.key === m.key ? { ...x, hours: h } : x)) })} wide />
+                    <Hours id={`${uid}-mh-${m.key}`} label={R.T_HOURS} value={m.hours} error={fields[`hours:${m.key}`]} busy={busy} onChange={(h) => set({ machines: v.machines.map((x) => (x.key === m.key ? { ...x, hours: h } : x)) })} wide />
                     <div className="min-w-0">
                       <label htmlFor={`${uid}-mi-${m.key}`} className={labelCls}>
                         {R.T_ON}
@@ -585,7 +662,7 @@ export const ReportForm: FC<{
                   ))}
                 </ul>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" className={buttonCls} aria-disabled={busy} onClick={() => void send(true)}>
+                  <button type="button" className={buttonCls} aria-disabled={busy} onClick={() => void send({ ...question.conf, more: true })}>
                     {R.T_YES_SAVE}
                   </button>
                   <button type="button" className={button2Cls} onClick={() => setQuestion(null)}>
@@ -594,7 +671,17 @@ export const ReportForm: FC<{
                 </div>
               </>
             )}
-            {question.kind !== 'over' && (
+            {question.kind === 'otherCrew' && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className={buttonCls} aria-disabled={busy} onClick={() => void send({ ...question.conf, otherCrew: true })}>
+                  {R.T_YES_SAVE}
+                </button>
+                <button type="button" className={button2Cls} onClick={() => setQuestion(null)}>
+                  {R.T_GO_BACK}
+                </button>
+              </div>
+            )}
+            {(question.kind === 'exists' || question.kind === 'first') && (
               <>
                 <ReportView job={job} reportId={question.report.id} weekday={weekday} handed={question.report} takeFocus={false} onOpen={() => {}} onClose={() => setQuestion(null)} />
                 <button type="button" className={`${buttonCls} mt-3`} onClick={() => correctWithMine(question.report)}>
