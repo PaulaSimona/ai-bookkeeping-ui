@@ -20,6 +20,7 @@ import { makeTestStore, projectsValue, DROPPED, CANCELLED, LOST } from './constr
 import { ConstructionStub, seedCrew, seedPerson, seedPersonRate, type Answer } from './constructionStub';
 import { EstimatesStub, seedMaple } from './estimatesStub';
 import { JobsStub } from './jobsStub';
+import { ReportsStub } from './reportsStub';
 import { constructionOrg, type ApiMock } from './estimatesHarness';
 
 export { DROPPED, CANCELLED, LOST };
@@ -30,6 +31,8 @@ export interface JobWired {
   cs: ConstructionStub;
   es: EstimatesStub;
   js: JobsStub;
+  // CON-6O: the daily reports and the foreman's link.
+  rs: ReportsStub;
   answerNext: (method: string, match: (url: string) => boolean, answer: Forced) => void;
   holdNext: (method: string, match: (url: string) => boolean) => () => void;
   // Every request the screens sent: "GET /construction/jobs/?page=1&page_size=200".
@@ -43,11 +46,14 @@ export const wireJobs = (api: ApiMock, activeOrg: () => string | null): JobWired
   const cs = new ConstructionStub(activeOrg);
   const es = new EstimatesStub(cs, activeOrg);
   const js = new JobsStub(cs, es, activeOrg);
+  const rs = new ReportsStub(js, activeOrg);
   const forced: { method: string; match: (url: string) => boolean; answer: Forced }[] = [];
   const holds: { method: string; match: (url: string) => boolean; release: Promise<void> }[] = [];
   const sent: string[] = [];
   const configs: { method: string; url: string; config: unknown; body: unknown }[] = [];
   const serve = (method: string, url: string, body?: unknown, params?: Record<string, unknown>): Answer => {
+    const reported = rs.handle(method, url, body, params);
+    if (reported) return reported;
     const mine = js.handle(method, url, body, params);
     if (mine) return mine;
     const one = url.match(/^\/api\/accounting\/counterparties\/([0-9a-f-]{36})\/$/);
@@ -102,6 +108,7 @@ export const wireJobs = (api: ApiMock, activeOrg: () => string | null): JobWired
     cs,
     es,
     js,
+    rs,
     answerNext: (method, match, a) => forced.push({ method, match, answer: a }),
     holdNext: (method, match) => {
       let release: () => void = () => {};

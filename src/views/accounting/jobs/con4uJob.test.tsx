@@ -107,7 +107,10 @@ describe('finding the job', () => {
     expect(screen.getByRole('table')).toBeTruthy();
     release();
     await screen.findByRole('heading', { level: 2, name: 'Job 26-001' });
-    expect(jobsCalls()).toEqual([`GET /construction/jobs/?page=1&page_size=200&q=26-001`, `GET /construction/jobs/${job.id}/`]);
+    // CON-6O (AM-542 D 1): the job's days are read once the job stands on the page.
+    await waitFor(() =>
+      expect(jobsCalls()).toEqual([`GET /construction/jobs/?page=1&page_size=200&q=26-001`, `GET /construction/jobs/${job.id}/`, `GET /construction/jobs/${job.id}/reports/?page=1`]),
+    );
   });
 
   it('a project made by hand, a reference typed by hand, part of a number, another project\'s number: no part, no word', async () => {
@@ -187,8 +190,9 @@ describe('the head, the people, the items', () => {
     expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).toBeTruthy();
     const row = within(within(part()).getByRole('table')).getAllByRole('row')[1];
     const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells.slice(0, 5)).toEqual([job.items[0].description, `400 ${job.items[0].unit}`, '$156.85', '$62,740.00', '80.00']);
-    expect(cells.slice(5)).toEqual(['$18,560.00', '$4,800.00', '$25,680.00', '$0.00', '$49,040.00']);
+    // CON-6O (AM-542 D 4): "Reported to date" after the quantity.
+    expect(cells.slice(0, 6)).toEqual([job.items[0].description, `400 ${job.items[0].unit}`, `0 ${job.items[0].unit}`, '$156.85', '$62,740.00', '80.00']);
+    expect(cells.slice(6)).toEqual(['$18,560.00', '$4,800.00', '$25,680.00', '$0.00', '$49,040.00']);
   });
 
   it('60 items and a name of 200 letters stand on the page', async () => {

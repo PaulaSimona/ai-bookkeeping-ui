@@ -68,6 +68,8 @@ import { Banner, ConfirmDialog, Field, button2Cls, buttonCls, fieldCls, linkCls,
 import { PeopleFields, emailWords, useJobLists, type PeopleValues } from './PeopleFields';
 import { PaperPicker, usePaper } from './PaperParts';
 import * as T from './texts';
+import { DailyReports } from './DailyReports';
+import { T_REPORTED } from './reportTexts';
 
 // ── Finding the job and holding it ───────────────────────────────────────────
 type JobState = { kind: 'loading' } | { kind: 'none' } | { kind: 'failed' } | { kind: 'job'; job: Job };
@@ -334,6 +336,8 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
           />
         )}
       </section>
+      {/* CON-6O (AM-542 D): the daily reports, below the job (not an undone one). */}
+      {!undone && <DailyReports job={job} />}
     </Answered.Provider>
   );
 };
@@ -726,6 +730,7 @@ const Items: FC<{ job: Job }> = ({ job }) => (
           <tr className="border-b border-gray-200 text-left text-xs text-gray-600">
             <th className="py-2 pr-3 font-medium">{T.T_ITEM}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_QUANTITY}</th>
+            <th className="py-2 pr-3 text-right font-medium">{T_REPORTED}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_UNIT_PRICE}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_TOTAL}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_CREW_HOURS}</th>
@@ -741,6 +746,7 @@ const Items: FC<{ job: Job }> = ({ job }) => (
             <tr key={i.position} className="border-b border-gray-100 align-top">
               <td className="max-w-xs break-words py-2 pr-3 text-gray-900">{i.description}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{qty(i.quantity, i.unit)}</td>
+              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.unit_price)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.item_total)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.crew_hours}</td>
@@ -761,6 +767,8 @@ const Items: FC<{ job: Job }> = ({ job }) => (
           <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
             <dt className="text-gray-600">{T.T_QUANTITY}</dt>
             <dd className="text-right tabular-nums">{qty(i.quantity, i.unit)}</dd>
+            <dt className="text-gray-600">{T_REPORTED}</dt>
+            <dd className="text-right tabular-nums">{i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit)}</dd>
             <dt className="text-gray-600">{T.T_UNIT_PRICE}</dt>
             <dd className="text-right tabular-nums">{money(i.unit_price)}</dd>
             <dt className="text-gray-600">{T.T_TOTAL}</dt>

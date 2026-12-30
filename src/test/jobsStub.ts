@@ -197,8 +197,11 @@ export class JobsStub {
     const c = job.project.customer_id ? this.es.of(orgId).clients.find((x) => x.id === job.project.customer_id) : null;
     return c ? c.name : job.estimate.client_name;
   }
+  // CON-6's additions to the owner's answer, when a ReportsStub is wired.
+  ownerExtra: ((orgId: string, job: StubJob) => { reported: Record<string, number>; reports: { sent: number; no_work: number; missing: number } }) | null = null;
   ownerJob(orgId: string, job: StubJob) {
     const o = this.cs.orgs[orgId];
+    const extra = this.ownerExtra?.(orgId, job);
     const crew = job.crew_id ? o.crews.find((c) => c.id === job.crew_id) : undefined;
     const kept = this.keptFiles(orgId, job);
     const shown = kept[0] ?? null;
@@ -216,7 +219,9 @@ export class JobsStub {
       pm_sees_prices: job.pm_sees_prices, note: job.note,
       acceptance_file: shown ? { id: shown.id, shown_name: shown.shown_name, content_type: shown.content_type, size_bytes: shown.size_bytes, created_at: shown.created_at } : null,
       acceptance_files_count: shown ? kept.length : 0,
-      items: job.items,
+      // CON-6 (AM-532 H): what is reported to date per item, and the days' counts (ReportsStub).
+      items: job.items.map((i) => ({ ...i, reported_to_date: (extra?.reported[String(i.id)] ?? 0).toFixed(3) })),
+      reports: extra?.reports ?? { sent: 0, no_work: 0, missing: 0 },
     };
   }
   ownerRow(orgId: string, job: StubJob) {
@@ -470,8 +475,9 @@ export class JobsStub {
     e.no_bid = false;
     e.result_at = this.now;
     e.client_id = client!.id;
+    // AM-543 (CON-4b): the owner's answer names each item by its id, first in the item.
     const items = (v.answer.items as Record<string, string | number>[]).map((i, k) => ({
-      position: k + 1, source: 'estimate', description: i.description, work_type_name: i.work_type_name, quantity: Number(i.quantity).toFixed(3),
+      id: jobStubId('1fe0'), position: k + 1, source: 'estimate', description: i.description, work_type_name: i.work_type_name, quantity: Number(i.quantity).toFixed(3),
       unit: i.unit, unit_price: money(i.unit_price), item_total: money(i.item_total), crew_hours: Number(i.crew_hours).toFixed(2),
       crew_cost: money(i.crew_cost), equipment_cost: money(i.equipment_cost), material_cost: money(i.material_cost),
       subcontractor_cost: money(i.subcontractor_cost), item_cost: money(i.item_cost),
