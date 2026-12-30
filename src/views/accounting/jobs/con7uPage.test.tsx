@@ -85,6 +85,14 @@ describe('the head', () => {
     expect(where()).toBe(`/accounting/projects/${job.project.id}`);
   });
 
+  it('an open row says its name once: the inner "Daily reports" heading is for screen readers only', async () => {
+    const job = accept();
+    await openProject(job);
+    openRow('Daily reports');
+    const inner = within(bodyOf('Daily reports')).getByRole('heading', { level: 3, name: 'Daily reports' });
+    expect(inner).toHaveClass('sr-only');
+  });
+
   it('a job without a foreman: the crew row says "No foreman", no link line', async () => {
     const job = accept({ foreman_id: null, crew_id: null }, 'none');
     await openProject(job);

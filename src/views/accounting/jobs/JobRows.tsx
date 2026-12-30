@@ -126,9 +126,11 @@ export const Row: FC<{ k: RowKey; rows: Rows; title: string; fact?: string | nul
 
 // ── The three figures (AM-550 C 3) ───────────────────────────────────────────
 const Figure: FC<{ term: string; value: string | null; asking?: boolean }> = ({ term, value, asking }) => (
-  <div className="min-w-0 rounded-xl border border-gray-200 bg-white px-3 py-3 sm:px-4">
-    <dt className="text-xs font-medium text-gray-600 sm:text-sm">{term}</dt>
-    <dd className={`mt-1 break-words text-lg font-semibold tabular-nums sm:text-2xl ${asking ? 'text-gray-400' : 'text-gray-900'}`} aria-busy={asking || undefined}>
+  // CON-7U walk: on a phone one figure a line (term, then the amount), so a
+  // number never breaks inside; three side by side from 640 px.
+  <div className="flex min-w-0 items-baseline justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-2.5 sm:block sm:py-3">
+    <dt className="text-sm font-medium text-gray-600">{term}</dt>
+    <dd className={`whitespace-nowrap text-lg font-semibold tabular-nums sm:mt-1 sm:text-2xl ${asking ? 'text-gray-400' : 'text-gray-900'}`} aria-busy={asking || undefined}>
       {asking ? '…' : value}
     </dd>
   </div>
@@ -140,7 +142,7 @@ export const Figures: FC<{ job: Job; preview: PreviewState }> = ({ job, preview 
   // The preview failed or refused: Invoiced and Left are not shown (AM-551 A).
   const both = asking || !!p;
   return (
-    <dl className={`mt-5 grid gap-2 sm:gap-3 ${both ? 'grid-cols-3' : 'grid-cols-1 sm:max-w-xs'}`}>
+    <dl className={`mt-5 grid gap-2 sm:gap-3 ${both ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:max-w-xs'}`}>
       <Figure term={T.T_FIG_CONTRACT} value={money(job.contract_amount)} />
       {both && <Figure term={T.T_FIG_INVOICED} value={p ? money(p.invoiced_total) : null} asking={asking} />}
       {both && <Figure term={T.T_FIG_LEFT} value={p ? money(p.left_total) : null} asking={asking} />}
@@ -162,9 +164,10 @@ export const NeedsYou: FC<{ lines: Line[]; after?: ReactNode }> = ({ lines, afte
       </h2>
       <ul className="mt-1">
         {lines.slice(0, 3).map((l) => (
-          <li key={l.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-amber-200 py-2 first:border-t-0">
-            <span className="min-w-0 break-words text-[15px] text-gray-900">{l.words}</span>
-            {l.button}
+          // CON-7U walk: the button stays beside its words at every width.
+          <li key={l.key} className="flex items-center justify-between gap-3 border-t border-amber-200 py-2 first:border-t-0">
+            <span className="min-w-0 flex-1 break-words text-[15px] text-gray-900">{l.words}</span>
+            <span className="shrink-0">{l.button}</span>
           </li>
         ))}
       </ul>

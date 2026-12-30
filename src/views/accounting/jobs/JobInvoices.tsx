@@ -11,7 +11,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { deleteDraft, detailOf, invoicePath, lostAnswer, type Earlier, type PreviewState } from '@/hooks/useProgressInvoice';
 import type { Res } from '@/hooks/useEstimates';
-import { ConfirmDialog, button2Cls, buttonCls, money, useOneWrite } from '@/views/accounting/construction/parts';
+import { ConfirmDialog, button2Cls, money, useOneWrite } from '@/views/accounting/construction/parts';
 import { longDay } from '@/views/accounting/estimates/format';
 import * as T from './texts';
 
@@ -104,7 +104,7 @@ export const JobInvoices: FC<{ preview: PreviewState; onRetry: () => void; onCha
           {list.map((e) => (
             <li key={e.number} className="px-3 py-3">
               {e.invoice_id ? (
-                <Link to={invoicePath(e.invoice_id)} className="block break-words text-[15px] font-medium text-gray-900 underline-offset-2 hover:underline">
+                <Link to={invoicePath(e.invoice_id)} className="block break-words text-[15px] font-medium text-[var(--color-primary)] underline underline-offset-2">
                   {T.invoiceLine(e.number, e.invoice_number, e.date ? longDay(e.date) : null, T.INVOICE_STATE[e.state] ?? e.state, e.amount != null ? money(e.amount) : null)}
                 </Link>
               ) : (
@@ -138,8 +138,9 @@ export const JobInvoices: FC<{ preview: PreviewState; onRetry: () => void; onCha
           {said.words}
         </p>
       )}
+      {/* CON-7U walk: the blue "Make invoice" is the one in "Needs you today"; here it is the second kind. */}
       <div className="mt-3">
-        <button type="button" className={buttonCls} onClick={() => invoice.open(null)}>
+        <button type="button" className={button2Cls} onClick={() => invoice.open(null)}>
           {T.T_MAKE_INVOICE}
         </button>
       </div>

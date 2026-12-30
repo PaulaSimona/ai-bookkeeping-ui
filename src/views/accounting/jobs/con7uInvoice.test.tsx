@@ -15,6 +15,7 @@ import { findJobHeading, openRow, DROPPED, renderJobs, seedMapleJob, wireJobs, t
 import type { StubJob } from '@/test/jobsStub';
 import { PI_WORDS } from '@/test/invoicesStub';
 import { MAPLE } from '@/test/estimatesStub';
+import { button2Cls, buttonCls } from '@/views/accounting/construction/parts';
 
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 const h = vi.hoisted(() => ({ org: { activeOrgId: 'org-1' as string | null, activeRole: 'owner' as string | null } }));
@@ -719,5 +720,69 @@ describe('Change quantities (a draft made from the job)', () => {
     await findJobHeading('26-001');
     expect(where()).toBe(`/accounting/projects/${job.project.id}`);
     expect(navType()).toBe('REPLACE');
+  });
+});
+
+// The browser walk (AM-550 B, Chrome at 1280 and 375 px): one blue button a
+// screen, a link that looks like one without a mouse, and nothing that breaks
+// or splits on a phone.
+describe('the walk: one blue button, links that look like links, phone spacing', () => {
+  const needsList = () => screen.getByRole('heading', { level: 2, name: 'Needs you today' }).closest('section')!.querySelector('ul')!;
+
+  it('"Make invoice" is blue once: in "Needs you today"; the row\'s own is the second kind', async () => {
+    const job = accept();
+    report(job);
+    await openProject(job);
+    openRow('Invoices');
+    const presses = screen.getAllByRole('button', { name: 'Make invoice' });
+    expect(presses).toHaveLength(2);
+    expect(presses.filter((b) => b.className === buttonCls)).toHaveLength(1);
+    expect(needsList()).toContainElement(presses.find((b) => b.className === buttonCls)!);
+    expect(within(invoices()).getByRole('button', { name: 'Make invoice' }).className).toBe(button2Cls);
+  });
+
+  it('a progress invoice in the row is underlined without a hover (a phone has none)', async () => {
+    const job = accept();
+    madeAtServer(job, [[0, '40']]);
+    await openProject(job);
+    openRow('Invoices');
+    const link = within(invoices()).getByRole('link', { name: /^Progress invoice 1 / });
+    expect(link).toHaveClass('underline');
+    expect(link).not.toHaveClass('hover:underline');
+  });
+
+  it('a figure never breaks inside its amount: one a line on a phone, three side by side from 640 px', async () => {
+    const job = accept();
+    await openProject(job);
+    await waitFor(() => expect(figure('Left').textContent).not.toBe('…'));
+    for (const term of ['Contract', 'Invoiced', 'Left']) expect(figure(term)).toHaveClass('whitespace-nowrap');
+    expect(figure('Contract').closest('dl')).toHaveClass('grid-cols-1', 'sm:grid-cols-3');
+  });
+
+  it('"Needs you today": each button stays beside its words', async () => {
+    const job = accept();
+    report(job);
+    await openProject(job);
+    const items = within(needsList()).getAllByRole('listitem');
+    expect(items.length).toBeGreaterThan(0);
+    for (const li of items) {
+      expect(li).not.toHaveClass('flex-wrap');
+      expect(within(li).getByRole('button').parentElement).toHaveClass('shrink-0');
+    }
+  });
+
+  it('a daily report: "Open" and "Correct" stay together', async () => {
+    const job = accept();
+    report(job);
+    await openProject(job);
+    openRow('Daily reports');
+    const body = bodyOf('Daily reports');
+    const opens = within(body).getAllByRole('button', { name: /^Open/ });
+    const corrects = within(body).getAllByRole('button', { name: /^Correct/ });
+    expect(opens).toHaveLength(2);
+    opens.forEach((b, i) => {
+      expect(b.parentElement).toBe(corrects[i].parentElement);
+      expect(b.parentElement).toHaveClass('shrink-0');
+    });
   });
 });

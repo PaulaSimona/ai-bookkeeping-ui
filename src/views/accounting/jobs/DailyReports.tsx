@@ -72,15 +72,18 @@ const ReportLine: FC<{ r: DayReport; dayId: string; opened: Opened; canWrite: bo
       </span>
       {r.corrected && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{R.T_CORRECTED}</span>}
       {r.more_than_job && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">{R.T_MORE_THAN_JOB}</span>}
-      <RowButton
-        words={R.T_OPEN}
-        labelledBy={`${dayId} ${lineId}`}
-        expanded={mine?.kind === 'report'}
-        onPress={(b) => onOpen({ kind: 'report', from: r.id, reportId: r.id, day, handed: null, said: null }, b)}
-      />
-      {canWrite && (
-        <RowButton words={R.T_CORRECT} labelledBy={`${dayId} ${lineId}`} expanded={mine?.kind === 'correct'} onPress={(b) => onOpen({ kind: 'correct', from: r.id, reportId: r.id, day }, b)} />
-      )}
+      {/* CON-7U walk: "Open" and "Correct" stay together on a phone. */}
+      <span className="flex shrink-0 items-center gap-3">
+        <RowButton
+          words={R.T_OPEN}
+          labelledBy={`${dayId} ${lineId}`}
+          expanded={mine?.kind === 'report'}
+          onPress={(b) => onOpen({ kind: 'report', from: r.id, reportId: r.id, day, handed: null, said: null }, b)}
+        />
+        {canWrite && (
+          <RowButton words={R.T_CORRECT} labelledBy={`${dayId} ${lineId}`} expanded={mine?.kind === 'correct'} onPress={(b) => onOpen({ kind: 'correct', from: r.id, reportId: r.id, day }, b)} />
+        )}
+      </span>
     </div>
   );
 };
@@ -218,7 +221,8 @@ export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChang
   return (
     <section id={DAILY_REPORTS_ID} aria-labelledby={`${DAILY_REPORTS_ID}-title`} className="mt-4">
       <Card padding>
-        <h3 id={`${DAILY_REPORTS_ID}-title`} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
+        {/* CON-7U: the row's head already says "Daily reports"; the heading is for screen readers only. */}
+        <h3 id={`${DAILY_REPORTS_ID}-title`} tabIndex={-1} className="sr-only">
           {R.T_DAILY_REPORTS}
         </h3>
         {counts && <p className="mt-1 text-sm text-gray-800">{R.countsLine(counts)}</p>}
