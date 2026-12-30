@@ -342,6 +342,10 @@ export class ReportsStub {
       log();
       return this.link(method, m[1]);
     }
+    if ((m = path.match(/^\/construction\/persons\/([^/]+)\/link\/email\/$/))) {
+      log();
+      return this.linkEmail(method, m[1], body);
+    }
     return null;
   }
 
@@ -508,6 +512,32 @@ export class ReportsStub {
       return { status: 201, data: { ...answer(l), replaced: !!live } };
     }
     return { status: 405, data: { detail: 'Method not allowed.' } };
+  }
+  // AM-556 C 1: POST persons/<id>/link/email/. The live link, or a first one
+  // (never a new one in place of a live one); to the person's stored address
+  // only (an unknown key is refused); 10 an hour for the user, 5 a day for one
+  // person; 202 without the link.
+  mails: { person_id: string; to: string; link: string }[] = [];
+  linkEmail(method: string, personId: string, body: unknown): Answer {
+    if (method !== 'POST') return { status: 405, data: { detail: 'Method not allowed.' } };
+    const g = this.gate();
+    if ('status' in g) return g;
+    if (!this.linksOn) return refusal(503, 'links_not_configured', LINK_WORDS.links_not_configured);
+    const person = g.org.persons.find((p) => p.id === personId);
+    if (!person) return notFound();
+    const keys = Object.keys((body ?? {}) as object);
+    if (keys.length) return refusal(400, 'unknown_field', `Unknown field: ${keys[0]}.`);
+    if (!person.active) return refusal(409, 'person_inactive', LINK_WORDS.person_inactive);
+    if (!person.email) return refusal(400, 'person_has_no_email', `${person.full_name} has no e-mail address. Add it in Settings, Construction.`);
+    if (this.mails.length >= 10 || this.mails.filter((x) => x.person_id === personId).length >= 5) return { status: 429, data: { detail: 'Request was throttled. Expected available in 3600 seconds.' } };
+    const d = this.of(g.id);
+    let live = d.links.find((l) => l.person_id === personId && !l.cancelled);
+    if (!live) {
+      live = { id: rid('link'), person_id: personId, secret: this.nextSecret(), created_at: this.now, cancelled: false };
+      d.links.push(live);
+    }
+    this.mails.push({ person_id: personId, to: person.email, link: `${LINK_ADDRESS}#${live.secret}` });
+    return { status: 202, data: { status: 'sending', detail: 'The e-mail is on its way.' } };
   }
   // 22 characters of base64url; a test may set the next one (a canary).
   secrets: string[] = [];

@@ -5,6 +5,14 @@
 // takes them away (`keys = false`, the server before commit 4); and the
 // books' side: a draft read, a draft deleted, a project read.
 //
+// CON-6R (AM-556 D, E; CON-7C's report wins where a key differs): the body of
+// the draft takes `seen` [{job_item_id, billed}]; an item whose billed is
+// another now: 409 job_moved_on with the items, nothing made (with `replaces`,
+// billed without that draft; a client_key that already made an invoice answers
+// before `seen` is asked; `seen` is no part of the key's digest). A closed
+// job's preview answers 200 with the figures, job_status "closed" and proposed
+// 0 everywhere; making stays 409 job_not_open.
+//
 // The arithmetic here is the stand-in's own, to make the answers a server
 // would give; the screens never do any of it.
 import type { Answer } from './constructionStub';
@@ -18,6 +26,7 @@ const notFound = () => refusal(404, 'not_found', 'Not found.');
 // progress_invoice_service.WORDS, as the server says them.
 export const PI_WORDS = {
   job_not_open: 'Only an open job is invoiced. Reopen it first.',
+  job_moved_on: 'Another invoice of this job was made meanwhile. Look at the numbers again.',
   job_undone: 'This acceptance was undone; the job keeps only its number.',
   over_contract: 'This is more than the contract has left. A change order may be needed.',
   nothing_to_invoice: 'Nothing to invoice.',
@@ -31,7 +40,7 @@ export const PI_WORDS = {
   owner_only: 'Only the organization owner can use construction setup.',
 };
 const PREVIEW_KEYS = ['quantities', 'issue_date', 'replaces'];
-const INVOICE_KEYS = [...PREVIEW_KEYS, 'client_key', 'account', 'notes', 'confirm_over'];
+const INVOICE_KEYS = [...PREVIEW_KEYS, 'client_key', 'account', 'notes', 'confirm_over', 'seen'];
 
 export interface BooksInvoice {
   id: string;
@@ -119,7 +128,7 @@ export class ProgressStub {
     return out;
   }
 
-  rows(orgId: string, job: StubJob, quantities: { job_item_id: string; quantity: string }[] | null, replaced?: Header) {
+  rows(orgId: string, job: StubJob, quantities: { job_item_id: string; quantity: string }[] | null, replaced?: Header, closed = false) {
     const reported = this.rs.reportedToDate(orgId, job.id);
     const billed = this.billed(orgId, job, replaced?.id);
     const given = quantities ? Object.fromEntries(quantities.map((r) => [r.job_item_id, Number(r.quantity)])) : null;
@@ -128,7 +137,7 @@ export class ProgressStub {
       const contract = Number(item.quantity);
       const b = billed[id] ?? { q: 0, a: 0 };
       const done = reported[id] ?? 0;
-      const proposed = Math.max(0, Math.min(done - b.q, contract - b.q));
+      const proposed = closed ? 0 : Math.max(0, Math.min(done - b.q, contract - b.q));
       const thisQ = given === null ? proposed : given[id] ?? 0;
       return { item, id, contract, reported: done, billed: b.q, billedAmount: b.a, proposed, this: thisQ, amount: cents(thisQ * Number(item.unit_price)), left: contract - b.q };
     });
@@ -200,7 +209,8 @@ export class ProgressStub {
   }
 
   preview(orgId: string, job: StubJob, b: Body): Answer {
-    const bad = this.checkJob(job);
+    const closed = job.status === 'closed';
+    const bad = closed ? null : this.checkJob(job);
     if (bad) return bad;
     let replaced: Header | undefined;
     if (b.replaces != null) {
@@ -210,14 +220,14 @@ export class ProgressStub {
     }
     const q = this.quantityProblems(job, b.quantities);
     if (q) return q;
-    const rows = this.rows(orgId, job, (b.quantities as never) ?? null, replaced);
+    const rows = this.rows(orgId, job, (b.quantities as never) ?? null, replaced, closed);
     const work = rows.filter((r) => r.this > 0).reduce((s, r) => s + r.amount, 0);
     const percent = Number(job.holdback_percent);
     const holdback = cents((work * percent) / 100);
     const tax = cents(work * this.rate) - cents(holdback * this.rate);
     const over = rows.filter((r) => r.this > r.left + 1e-9);
     const answer: Body = {
-      job_id: job.id, job_number: job.job_number, holdback_percent: Number(job.holdback_percent).toFixed(2), issue_date: (b.issue_date as string) || this.today,
+      job_id: job.id, job_number: job.job_number, job_status: job.status, holdback_percent: Number(job.holdback_percent).toFixed(2), issue_date: (b.issue_date as string) || this.today,
       payment_terms: job.payment_days === 30 ? 'net_30' : job.payment_days === 15 ? 'net_15' : job.payment_days === 60 ? 'net_60' : '',
       items: rows.map((r) => ({
         job_item_id: r.id, position: r.item.position, description: r.item.description, unit: r.item.unit, unit_price: r.item.unit_price,
@@ -256,6 +266,21 @@ export class ProgressStub {
       const h = this.header(orgId, job, b.replaces);
       if ('status' in h) return h;
       replaced = h;
+    }
+    if (Array.isArray(b.seen)) {
+      const now = this.rows(orgId, job, null, replaced);
+      const moved = (b.seen as { job_item_id: string; billed: string }[]).filter((s) => {
+        const r = now.find((x) => x.id === s.job_item_id);
+        return !r || Number(s.billed) !== r.billed;
+      });
+      if (moved.length) {
+        return refusal(409, 'job_moved_on', PI_WORDS.job_moved_on, {
+          items: moved.map((s) => {
+            const r = now.find((x) => x.id === s.job_item_id);
+            return { job_item_id: s.job_item_id, seen: s.billed, billed: r ? q3(r.billed) : null };
+          }),
+        });
+      }
     }
     if (d.revenueAccounts <= 0) return refusal(409, 'revenue_account_missing', PI_WORDS.revenue_account_missing);
     const q = this.quantityProblems(job, b.quantities);

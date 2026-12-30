@@ -16,7 +16,7 @@
 // the link in a field.
 import type { Res } from '@/hooks/useEstimates';
 import { lostAnswer } from '@/hooks/useJobs';
-import { linkOf, makeLink, showLink, stopLink } from '@/hooks/useDailyReports';
+import { emailLink, linkOf, makeLink, showLink, stopLink } from '@/hooks/useDailyReports';
 
 export type LinkResult =
   | { kind: 'link'; link: string; note: string | null }
@@ -63,6 +63,23 @@ export const cancelLink = async (personId: string, keep: () => boolean): Promise
   }
   if (res === null || !keep()) return null;
   if (res?.status === 204) return { kind: 'stopped' };
+  if (res?.status === 503 && codeOf(res) === 'links_not_configured') return { kind: 'off' };
+  if (lostAnswer(res)) return { kind: 'lost' };
+  return { kind: 'refused', words: wordsOf(res) };
+};
+
+// AM-556 C: "E-mail the link". The server sends it to the person's stored
+// address; the screen never holds the link (202 carries none).
+export type EmailResult = { kind: 'sent' } | { kind: 'off' } | { kind: 'refused'; words: string | null } | { kind: 'lost' } | null;
+export const mailLink = async (personId: string, keep: () => boolean): Promise<EmailResult> => {
+  let res: Res;
+  try {
+    res = await emailLink(personId);
+  } catch {
+    return keep() ? { kind: 'lost' } : null;
+  }
+  if (res === null || !keep()) return null;
+  if (res?.status === 202) return { kind: 'sent' };
   if (res?.status === 503 && codeOf(res) === 'links_not_configured') return { kind: 'off' };
   if (lostAnswer(res)) return { kind: 'lost' };
   return { kind: 'refused', words: wordsOf(res) };

@@ -131,7 +131,7 @@ describe('Copy link', () => {
     w.rs.secrets.push(CANARY);
     await openProject(job);
     press('Copy link');
-    expect(await within(foremanBox()).findByRole('status')).toHaveTextContent('Link copied.');
+    expect(await within(foremanBox()).findByRole('status')).toHaveTextContent(/^Link copied\. Paste it into a message to Dave\.$/); // CON-6R (AM-556 C 2)
     expect(linkCalls()).toEqual([`GET ${daveLink()}`, `POST ${daveLink()}`]);
     expect(clip.texts).toEqual([`${LINK_ADDRESS}#${CANARY}`]);
     // Again: the live link is shown again, nothing made.
@@ -154,7 +154,7 @@ describe('Copy link', () => {
     await settle();
     expect(clip.texts).toEqual([]);
     release();
-    expect(await within(foremanBox()).findByRole('status')).toHaveTextContent('Link copied.');
+    expect(await within(foremanBox()).findByRole('status')).toHaveTextContent(/^Link copied\. Paste it into a message to Dave\.$/); // CON-6R (AM-556 C 2)
     expect(clip.texts).toEqual([`${LINK_ADDRESS}#${CANARY}`]);
     expect(clip.writeText).not.toHaveBeenCalled();
   });
@@ -164,7 +164,7 @@ describe('Copy link', () => {
     const job = accept();
     await openProject(job);
     press('Copy link');
-    expect(await within(foremanBox()).findByRole('status')).toHaveTextContent('Link copied.');
+    expect(await within(foremanBox()).findByRole('status')).toHaveTextContent(/^Link copied\. Paste it into a message to Dave\.$/); // CON-6R (AM-556 C 2)
     expect(clip.write).not.toHaveBeenCalled();
     expect(clip.texts[0]).toMatch(new RegExp(`^${LINK_ADDRESS}#`));
   });

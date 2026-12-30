@@ -252,6 +252,8 @@ export const invoiceLine = (number: number, books: number | null, day: string | 
 export const byHandLine = (count: number, amount: string) =>
   count === 1 ? `1 other invoice of this project, ${amount}, is not counted here.` : `${count} other invoices of this project, ${amount}, are not counted here.`;
 export const T_CHANGE_QUANTITIES = 'Change quantities';
+// AM-556 E: a closed job's draft waits; nothing is made or changed on it.
+export const T_CLOSED_DRAFT = 'This job is closed. Reopen it to change this draft.';
 export const T_DELETE_DRAFT = 'Delete this draft';
 export const T_DELETE_DRAFT_TITLE = 'Delete this draft?';
 export const T_DELETE_DRAFT_SENT = 'Nothing was sent.';

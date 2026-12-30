@@ -66,6 +66,8 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   const [top, setTop] = useState<string | null>(null);
   const [over, setOver] = useState<{ words: string; items: Record<string, string> } | null>(null);
   const [confirmAsk, setConfirmAsk] = useState(false);
+  // AM-556 D: another invoice was made meanwhile: the preview is asked again for what stands typed.
+  const [again, setAgain] = useState(0);
   const lastAsked = useRef<string | null>(null);
   const askSeq = useRef(0);
   const alive = useRef(true);
@@ -161,7 +163,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
     }, QUIET_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bodyKey, first.kind]);
+  }, [bodyKey, first.kind, again]);
 
   // The server's words for a body it refused (invalid_invoice), at their field.
   const showProblems = (problems: Problem[], sent: Quantity[], detail: string | null) => {
@@ -228,6 +230,8 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
     const body: InvoiceBody = {
       client_key: clientKey,
       quantities: sent,
+      // AM-556 D: always, the billed of each item as the preview on the screen says it.
+      seen: (figures ?? first.preview).items.map((i) => ({ job_item_id: i.job_item_id, billed: i.billed })),
       ...(replaces ? { replaces } : {}),
       ...(issueDate ? { issue_date: issueDate } : {}),
       ...(note.trim() ? { notes: note } : {}),
@@ -267,6 +271,13 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
       setOver({ words: words ?? '', items: lefts });
       setConfirmAsk(res.data.may_confirm === true);
       focusFirstError();
+      return;
+    }
+    if (code === 'job_moved_on') {
+      // Nothing was made: the preview again for what is typed (kept), and the server's words.
+      setTop(words ?? T.T_INVOICE_PREVIEW_FAILED);
+      lastAsked.current = null;
+      setAgain((n) => n + 1);
       return;
     }
     if (code === 'invalid_invoice' && Array.isArray(res.data?.problems)) {

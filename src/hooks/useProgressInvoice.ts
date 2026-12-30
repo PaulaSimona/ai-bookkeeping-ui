@@ -59,6 +59,8 @@ export interface Earlier {
 export interface Preview {
   job_id: string;
   job_number: string;
+  // AM-556 E (CON-7C): "closed" — the figures and the list of a closed job, proposed 0.
+  job_status?: string;
   holdback_percent: string;
   issue_date: string;
   payment_terms: string;
@@ -102,7 +104,7 @@ export interface Made {
 
 // ── Bodies: each built from its own fixed list of keys ───────────────────────
 export const PREVIEW_KEYS = ['quantities', 'issue_date', 'replaces'] as const;
-export const INVOICE_KEYS = [...PREVIEW_KEYS, 'client_key', 'account', 'notes', 'confirm_over'] as const;
+export const INVOICE_KEYS = [...PREVIEW_KEYS, 'client_key', 'account', 'notes', 'confirm_over', 'seen'] as const;
 export interface Quantity {
   job_item_id: string;
   quantity: string;
@@ -112,8 +114,14 @@ export interface PreviewBody {
   issue_date?: string;
   replaces?: string;
 }
+// AM-556 D: the preview's own billed of each item, as the screen read it.
+export interface Seen {
+  job_item_id: string;
+  billed: string;
+}
 export interface InvoiceBody extends PreviewBody {
   client_key: string;
+  seen?: Seen[];
   account?: string;
   notes?: string;
   confirm_over?: boolean;

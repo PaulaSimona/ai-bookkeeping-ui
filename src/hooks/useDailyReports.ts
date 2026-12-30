@@ -196,6 +196,8 @@ export const sendReport = (body: ReportBody) => api.post(REPORTS_URL, onlyKeys(b
 export const showLink = (personId: string) => api.get(personLinkUrl(personId));
 export const makeLink = (personId: string) => api.post(personLinkUrl(personId), {});
 export const stopLink = (personId: string) => api.delete(personLinkUrl(personId));
+// AM-556 C 1: the server e-mails the person's link to the person's stored address; the answer carries no link.
+export const emailLink = (personId: string) => api.post(`${personLinkUrl(personId)}email/`, {});
 
 export const isReport = (data: unknown): data is Report =>
   !!data && typeof data === 'object' && typeof (data as Report).id === 'string' && Array.isArray((data as Report).people) && !!(data as Report).cost_by_rates;

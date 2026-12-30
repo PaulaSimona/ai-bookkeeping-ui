@@ -79,7 +79,7 @@ import { PaperPicker, usePaper } from './PaperParts';
 import * as T from './texts';
 import { DailyReports, useDailyDays, type Ask } from './DailyReports';
 import { ForemanLink } from './ForemanLink';
-import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, firstName } from './reportTexts';
+import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, T_EMAIL_LINK, firstName } from './reportTexts';
 import { T_REPORTED } from './reportTexts';
 import { Figures, LinkSaid, NeedsYou, Row, RowPart, SecondButton, missingLine, useLinkCopy, useRows, type Line } from './JobRows';
 import { invoicePath, isZero, useJobPreview } from '@/hooks/useProgressInvoice';
@@ -355,7 +355,13 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   }
   // AM-553 B 3: "none" or "new" on an open job; the link is never read before a press.
   if (open && job.foreman && (job.foreman_link === 'none' || job.foreman_link === 'new')) {
-    lines.push({ key: 'link', words: T.sendTheLink(firstName(job.foreman.full_name)), button: <SecondButton words={T_COPY_LINK} busy={link.busy} onPress={() => void link.copy()} /> });
+    // AM-556 C 2: "E-mail the link" when he has an address, else "Copy link".
+    const button = job.foreman.email ? (
+      <SecondButton words={T_EMAIL_LINK} busy={link.busy} onPress={() => void link.email()} />
+    ) : (
+      <SecondButton words={T_COPY_LINK} busy={link.busy} onPress={() => void link.copy()} />
+    );
+    lines.push({ key: 'link', words: T.sendTheLink(firstName(job.foreman.full_name)), button });
   }
 
   const counts = (days.value.kind === 'days' ? days.value.pages[days.value.pages.length - 1].reports : null) ?? job.reports ?? null;

@@ -105,6 +105,10 @@ export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?
 // AM-546 4: the same words for a woman or a man.
 export const T_LINK_LABEL = 'Link for daily reports';
 export const T_COPY_LINK = 'Copy link';
+// AM-556 C 2.
+export const T_EMAIL_LINK = 'E-mail the link';
+export const emailed = (first: string) => `E-mailed to ${first}.`;
+export const copiedFor = (first: string) => `Link copied. Paste it into a message to ${first}.`;
 export const T_TEXT_LINK = 'Text the link';
 export const T_MORE = 'More';
 export const T_NEW_LINK = 'New link';
@@ -114,7 +118,6 @@ export const oldStops = (first: string) => `${first}'s old link will stop workin
 export const T_STOP_TITLE = 'Stop this link?';
 export const linkStops = (first: string) => `${first}'s link will stop working.`;
 export const smsBody = (first: string, link: string) => `Hi ${first}, here is your link for daily reports: ${link}`;
-export const T_COPIED = 'Link copied.';
 export const T_NEW_COPIED = 'New link copied. The old one no longer works.';
 export const T_COPY_BY_HAND = 'Copy the link from this field.';
 export const T_LINK_FIELD = "The foreman's link";

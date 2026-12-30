@@ -102,16 +102,20 @@ describe('DENY: no invoice where the server invoices none', () => {
     expect(previews(job)).toEqual([]);
   });
 
+  // CON-6R: the server before AM-556 E (since, a closed job's preview answers 200 with its figures: con6rInvoice.test.tsx).
   it('a closed job: the server\'s words in the row, no Make invoice, no line in "Needs you today"; ?invoice=new shows the job\'s page', async () => {
     const job = accept();
     report(job);
     Object.assign(job, { status: 'closed', close_reason: 'finished', closed_on: '2026-12-30' });
+    const refused = { status: 409, data: { code: 'job_not_open', detail: PI_WORDS.job_not_open } } as never;
+    w.answerNext('POST', (u) => u.endsWith('/progress-invoice/preview/'), refused);
     const view = await openProject(job);
     openRow('Invoices');
     expect(within(invoices()).getByText(PI_WORDS.job_not_open)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Make invoice' })).toBeNull();
     expect(screen.queryByText(/^Work ready to invoice/)).toBeNull();
     view.unmount();
+    w.answerNext('POST', (u) => u.endsWith('/progress-invoice/preview/'), refused);
     await openProject(job, '?invoice=new');
     expect(screen.queryByRole('heading', { name: /^Progress invoice for / })).toBeNull();
     expect(posts(job)).toEqual([]);
@@ -264,7 +268,7 @@ describe('"Work ready to invoice" in "Needs you today"', () => {
     expect(within(section).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       '2 daily reports are missingFill in',
       'Work ready to invoice: $7,623.10Make invoice',
-      'Send Dave the linkCopy link',
+      'Send Dave the linkE-mail the link', // CON-6R (AM-556 C 2): he has an address
     ]);
   });
 });
@@ -391,7 +395,7 @@ describe('the page "Make invoice"', () => {
     expect(screen.getByLabelText('Date')).toHaveValue('2026-12-30');
     fireEvent.click(screen.getByRole('button', { name: 'Make the draft' }));
     await waitFor(() => expect(posts(job)).toHaveLength(1));
-    expect(Object.keys(posts(job)[0].body as object).sort()).toEqual(['client_key', 'quantities']);
+    expect(Object.keys(posts(job)[0].body as object).sort()).toEqual(['client_key', 'quantities', 'seen']); // CON-6R (AM-556 D): seen always
   });
 
   it('a changed date and a note are sent; the date asks the preview again', async () => {

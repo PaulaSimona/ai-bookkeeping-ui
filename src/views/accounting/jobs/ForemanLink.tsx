@@ -7,12 +7,16 @@
 // refuses, the link stands in a field to copy by hand. 503
 // links_not_configured: "The foreman's link is not switched on yet."
 //
+// CON-6R (AM-556 C 2): "E-mail the link" first when he has an address (the
+// server sends it; "E-mailed to Dave."); after Copy link: "Link copied. Paste
+// it into a message to Dave."
+//
 // The link is never kept, logged or put into an address of ours (see
 // useForemanLink). No aria-label carries a name (Sentry keeps aria-label).
 import { useEffect, useId, useRef, useState, type FC } from 'react';
 import type { JobPerson } from '@/hooks/useJobs';
 import { useOrgNow } from '@/hooks/useOrgNow';
-import { cancelLink, copyAtPress, fetchLink, smsDoor, smsUrl, type LinkResult, type StopResult } from '@/hooks/useForemanLink';
+import { cancelLink, copyAtPress, fetchLink, mailLink, smsDoor, smsUrl, type EmailResult, type LinkResult, type StopResult } from '@/hooks/useForemanLink';
 import { ConfirmDialog, button2Cls, fieldCls, useOneWrite } from '@/views/accounting/construction/parts';
 import * as L from './reportTexts';
 
@@ -37,7 +41,7 @@ export const ForemanLink: FC<{ person: JobPerson }> = ({ person }) => {
     fieldRef.current?.select();
   }, [byHand]);
 
-  const wordsOf = (r: Exclude<LinkResult | StopResult, null>): Said => {
+  const wordsOf = (r: Exclude<LinkResult | StopResult | EmailResult, null>): Said => {
     if (r.kind === 'off') return { words: L.T_LINKS_OFF, bad: true };
     if (r.kind === 'lost') return { words: L.T_LINK_LOST, bad: true };
     if (r.kind === 'refused') return { words: r.words ?? L.T_LINK_FAILED, bad: true };
@@ -66,11 +70,22 @@ export const ForemanLink: FC<{ person: JobPerson }> = ({ person }) => {
     const copied = await clip.done;
     if (!keep()) return;
     setAsking(null);
-    if (copied) setSaid({ words: [fresh ? L.T_NEW_COPIED : L.T_COPIED, got.note].filter(Boolean).join(' '), bad: false });
+    if (copied) setSaid({ words: [fresh ? L.T_NEW_COPIED : L.copiedFor(first), got.note].filter(Boolean).join(' '), bad: false });
     else {
       setByHand(got.link);
       setSaid({ words: [L.T_COPY_BY_HAND, got.note].filter(Boolean).join(' '), bad: false });
     }
+  };
+
+  const email = async () => {
+    if (busy) return;
+    const org = orgRef.current;
+    const keep = () => orgRef.current === org && org !== null;
+    setSaid(null);
+    setByHand(null);
+    const got = (await run(() => mailLink(person.id, keep))) as EmailResult | 'busy';
+    if (got === 'busy' || !got) return;
+    setSaid(got.kind === 'sent' ? { words: L.emailed(first), bad: false } : wordsOf(got));
   };
 
   const text = async () => {
@@ -102,6 +117,11 @@ export const ForemanLink: FC<{ person: JobPerson }> = ({ person }) => {
         {L.T_LINK_LABEL}
       </p>
       <div role="group" aria-labelledby={labelId} className="mt-1 flex flex-wrap gap-2">
+        {person.email && (
+          <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => void email()}>
+            {L.T_EMAIL_LINK}
+          </button>
+        )}
         <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => void copy(false)}>
           {L.T_COPY_LINK}
         </button>

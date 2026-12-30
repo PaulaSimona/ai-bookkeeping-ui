@@ -5,7 +5,9 @@
 // The list is the preview's `earlier`, newest first; a deleted draft is not
 // shown. A press on an invoice opens it in the books. A draft has "Change
 // quantities" and "Delete this draft" (asked first). Every number and every
-// refusal is the server's.
+// refusal is the server's. CON-6R (AM-556 E): a closed job's preview answers
+// with job_status "closed": the list stands, a draft says "This job is closed.
+// Reopen it to change this draft.", and there is no "Make invoice".
 import { useRef, useState, type FC } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useOrgNow } from '@/hooks/useOrgNow';
@@ -71,10 +73,11 @@ export const JobInvoices: FC<{ preview: PreviewState; onRetry: () => void; onCha
       </div>
     );
   }
-  // A closed job: the server's words (it invoices an open job only).
+  // A closed job on a server before AM-556 E: the server's words (it invoices an open job only).
   if (preview.kind === 'refused') return <p className="mt-2 px-3 text-sm text-gray-800">{preview.words ?? T.T_INVOICES_FAILED}</p>;
 
   const p = preview.preview;
+  const closed = p.job_status === 'closed';
   const list = shown(p.earlier).slice().reverse();
   const remove = async (draft: Earlier) => {
     if (!draft.invoice_id) return;
@@ -110,7 +113,8 @@ export const JobInvoices: FC<{ preview: PreviewState; onRetry: () => void; onCha
               ) : (
                 <span className="block break-words text-[15px] text-gray-900">{T.invoiceLine(e.number, e.invoice_number, null, T.INVOICE_STATE[e.state] ?? e.state, null)}</span>
               )}
-              {e.state === 'draft' && e.invoice_id && (
+              {e.state === 'draft' && closed && <p className="mt-2 text-sm text-gray-800">{T.T_CLOSED_DRAFT}</p>}
+              {e.state === 'draft' && e.invoice_id && !closed && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" className={button2Cls} onClick={() => invoice.open(e.invoice_id)}>
                     {T.T_CHANGE_QUANTITIES}
@@ -139,11 +143,13 @@ export const JobInvoices: FC<{ preview: PreviewState; onRetry: () => void; onCha
         </p>
       )}
       {/* CON-7U walk: the blue "Make invoice" is the one in "Needs you today"; here it is the second kind. */}
-      <div className="mt-3">
-        <button type="button" className={button2Cls} onClick={() => invoice.open(null)}>
-          {T.T_MAKE_INVOICE}
-        </button>
-      </div>
+      {!closed && (
+        <div className="mt-3">
+          <button type="button" className={button2Cls} onClick={() => invoice.open(null)}>
+            {T.T_MAKE_INVOICE}
+          </button>
+        </div>
+      )}
       {p.by_hand.count > 0 && <p className="mt-2 text-sm text-gray-700">{T.byHandLine(p.by_hand.count, money(p.by_hand.amount))}</p>}
       {asking && (
         <ConfirmDialog
