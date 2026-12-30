@@ -11,6 +11,14 @@
 // try); a lost answer is sent again once with the same key; an answer after
 // another business was chosen is silence. The refusals stand at their place
 // in the server's words. The draft made, the books' invoice page opens.
+//
+// CON-6R (AM-556 D, F): the body carries `seen` (the preview's billed); 409
+// job_moved_on asks the preview again and keeps what is typed. Nothing is
+// typed while the draft is made (F-2); the figures are grey as soon as they
+// are not the answer for what is typed (F-3); a draft deleted in the books:
+// "This draft was deleted in the books." and the way back (F-6); the focus on
+// the heading (F-7); the way back one line, cut at its end (F-8); an item the
+// preview calls `over`: "This is more than the contract has left." at its field.
 import { useEffect, useId, useMemo, useRef, useState, type FC } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Job } from '@/hooks/useJobs';
@@ -68,17 +76,21 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   const [confirmAsk, setConfirmAsk] = useState(false);
   // AM-556 D: another invoice was made meanwhile: the preview is asked again for what stands typed.
   const [again, setAgain] = useState(0);
+  // con7u_review F-6: the draft was deleted in the books meanwhile (404 with `replaces`).
+  const [gone, setGone] = useState(false);
+  const headRef = useRef<HTMLHeadingElement>(null);
   const lastAsked = useRef<string | null>(null);
   const askSeq = useRef(0);
   const alive = useRef(true);
   const formRef = useRef<HTMLFormElement>(null);
   const titleId = useId();
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // con7u_review F-7: the page is told: the focus on its heading.
+    headRef.current?.focus();
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ── The first preview: the items and the start values ──
   useEffect(() => {
@@ -108,7 +120,8 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
         return;
       }
       const words = detailOf(res);
-      if ((res?.status ?? 500) < 500 && words) setFirst({ kind: 'refused', words });
+      if (replaces && res?.status === 404) setFirst({ kind: 'refused', words: T.T_DRAFT_GONE });
+      else if ((res?.status ?? 500) < 500 && words) setFirst({ kind: 'refused', words });
       else setFirst({ kind: 'failed' });
     })();
     return () => {
@@ -188,6 +201,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   };
 
   const type = (id: string, raw: string) => {
+    if (busy) return; // con7u_review F-2: nothing is typed while the draft is made
     setFields((f) => ({ ...f, [id]: { raw, error: null } }));
     setTyping((t) => (t.has(id) ? t : new Set(t).add(id)));
     setOver(null);
@@ -265,6 +279,10 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
     }
     const code = codeOf(res);
     const words = detailOf(res);
+    if (replaces && res.status === 404) {
+      setGone(true);
+      return;
+    }
     if (code === 'over_contract' && Array.isArray(res.data?.items)) {
       const lefts: Record<string, string> = {};
       for (const i of res.data.items as OverItem[]) lefts[i.job_item_id] = plainQuantity(i.left);
@@ -291,10 +309,11 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   // ── The page ──
   const head = (
     <>
-      <button type="button" className="min-h-11 text-sm font-medium text-[var(--color-primary)] underline underline-offset-2" onClick={onBack}>
+      {/* con7u_review F-8: one line, cut at its end, at the left. */}
+      <button type="button" className="block min-h-11 max-w-full truncate text-left text-sm font-medium text-[var(--color-primary)] underline underline-offset-2" onClick={onBack}>
         {T.backToJob(job.job_name)}
       </button>
-      <h1 id={titleId} className="mt-2 break-words text-[26px] font-semibold leading-tight tracking-[-0.025em] text-gray-900">
+      <h1 id={titleId} ref={headRef} tabIndex={-1} className="mt-2 focus:outline-none break-words text-[26px] font-semibold leading-tight tracking-[-0.025em] text-gray-900">
         {T.invoiceTitle(job.job_name)}
       </h1>
     </>
@@ -304,6 +323,16 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
       <section aria-labelledby={titleId} className="mt-2">
         {head}
         <p className="mt-4 text-sm text-gray-500">{T.T_LOADING}</p>
+      </section>
+    );
+  }
+  if (gone) {
+    return (
+      <section aria-labelledby={titleId} className="mt-2">
+        {head}
+        <p role="alert" className="mt-4 text-sm text-red-700">
+          {T.T_DRAFT_GONE}
+        </p>
       </section>
     );
   }
@@ -326,6 +355,8 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   }
 
   const p0 = first.preview;
+  // con7u_review F-3: grey as soon as the figures shown are not the answer for what is typed.
+  const stale = asking || bodyKey !== lastAsked.current;
   const shownItem = (id: string) => figures?.items.find((i) => i.job_item_id === id) ?? null;
   // Items with nothing left (the server's `left`), not typed into: closed together.
   const full = items.filter((i) => i.left != null && isZero(i.left) && isZero(readOk(fields[i.job_item_id]?.raw ?? '') ?? '1') && !over?.items[i.job_item_id]);
@@ -351,7 +382,9 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
     const f = fields[item.job_item_id] ?? { raw: '', error: null };
     const now = shownItem(item.job_item_id);
     const overLeft = over?.items[item.job_item_id];
-    const error = f.error ?? (overLeft != null ? over!.words : null);
+    // AM-556 F: while typing, an item the preview (for what is typed) calls `over` says so at its field.
+    const overNow = !stale && now?.over ? T.T_ITEM_OVER : null;
+    const error = f.error ?? (overLeft != null ? over!.words : null) ?? overNow;
     const fid = `${titleId}-${item.job_item_id}`;
     return (
       <li key={item.job_item_id} className="rounded-xl border border-gray-200 bg-white px-3 py-3 sm:grid sm:grid-cols-[1fr_auto] sm:gap-x-4">
@@ -375,6 +408,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
                 autoComplete="off"
                 className={`${fieldCls} tabular-nums`}
                 value={f.raw}
+                readOnly={busy}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={[`${fid}-so-far`, error ? `${fid}-error` : null].filter(Boolean).join(' ')}
                 onChange={(e) => type(item.job_item_id, e.target.value)}
@@ -398,7 +432,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
             )}
           </div>
         </div>
-        <p className={`mt-2 text-right text-base font-semibold tabular-nums sm:mt-0 ${asking ? 'text-gray-400' : 'text-gray-900'}`} aria-busy={asking || undefined}>
+        <p className={`mt-2 text-right text-base font-semibold tabular-nums sm:mt-0 ${stale ? 'text-gray-400' : 'text-gray-900'}`} aria-busy={stale || undefined}>
           {now ? money(now.amount) : ''}
         </p>
       </li>
@@ -408,7 +442,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   const fig = (term: string, value: string | null) => (
     <div className="min-w-0 rounded-xl border border-gray-200 bg-white px-3 py-3">
       <dt className="text-xs font-medium text-gray-600 sm:text-sm">{term}</dt>
-      <dd className={`mt-1 break-words text-lg font-semibold tabular-nums ${asking ? 'text-gray-400' : 'text-gray-900'}`} aria-busy={asking || undefined}>
+      <dd className={`mt-1 break-words text-lg font-semibold tabular-nums ${stale ? 'text-gray-400' : 'text-gray-900'}`} aria-busy={stale || undefined}>
         {value != null ? money(value) : ''}
       </dd>
     </div>
@@ -491,8 +525,10 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
                 type="date"
                 className={`${fieldCls} mt-1 max-w-xs`}
                 value={date}
+                readOnly={busy}
                 aria-invalid={dateError ? true : undefined}
                 onChange={(e) => {
+                  if (busy) return;
                   setDate(e.target.value);
                   setDateTouched(true);
                   setDateError(null);
@@ -509,15 +545,17 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
                 rows={2}
                 className={`${fieldCls} mt-1`}
                 value={note}
+                readOnly={busy}
                 aria-invalid={noteError ? true : undefined}
                 onChange={(e) => {
+                  if (busy) return;
                   setNote(e.target.value);
                   setNoteError(null);
                 }}
               />
               {noteError && <p className="mt-1 text-sm text-red-700">{noteError}</p>}
             </div>
-            {accountAsked !== null && <AccountChoice id={`${titleId}-account`} value={account} error={accountAsked} onChange={setAccount} />}
+            {accountAsked !== null && <AccountChoice id={`${titleId}-account`} value={account} error={accountAsked} onChange={(v) => !busy && setAccount(v)} />}
           </div>
         </div>
 

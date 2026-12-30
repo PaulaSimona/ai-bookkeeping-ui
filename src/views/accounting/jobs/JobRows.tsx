@@ -8,6 +8,8 @@
 // A row opens by itself when a message or an error appears inside it (any
 // role="status" or role="alert"), and it stays open while a write of its own
 // is under way (WriteWatch: the head's press does not close it then).
+// CON-6R (con7u_review F-4): a closed row with an error (role="alert") inside
+// says it as its fact (open, the error stands below its head, once).
 //
 // The numbers are the server's: the contract from the job's answer; invoiced
 // and left from the preview (AM-550 D). No sum is made here.
@@ -18,7 +20,7 @@ import type { DaysState } from '@/hooks/useDailyReports';
 import type { PreviewState } from '@/hooks/useProgressInvoice';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { copyAtPress, fetchLink, mailLink, type EmailResult, type LinkResult } from '@/hooks/useForemanLink';
-import { WriteWatch, button2Cls, fieldCls, money, useOneWrite } from '@/views/accounting/construction/parts';
+import { WriteWatch, button2Cls, buttonCls, fieldCls, money, useOneWrite } from '@/views/accounting/construction/parts';
 import * as R from './reportTexts';
 import * as T from './texts';
 
@@ -78,6 +80,7 @@ export const Row: FC<{ k: RowKey; rows: Rows; title: string; fact?: string | nul
   openRef.current = open;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const [error, setError] = useState<string | null>(null);
   // A message or an error inside opens the row (AM-550 C 5).
   useEffect(() => {
     const body = bodyRef.current;
@@ -88,8 +91,11 @@ export const Row: FC<{ k: RowKey; rows: Rows; title: string; fact?: string | nul
       if (!el || !body.contains(el)) return false;
       return !!el.closest(SAYS) || (el.querySelector?.(SAYS) ?? null) !== null;
     };
+    const alertWords = () => body.querySelector('[role="alert"]')?.textContent?.trim() || null;
+    setError(alertWords());
     if (body.querySelector(SAYS) && !openRef.current) rowsRef.current.open(k, true);
     const observer = new MutationObserver((records) => {
+      setError(alertWords());
       if (openRef.current) return;
       const spoke = records.some((r) => says(r.target) || Array.from(r.addedNodes).some(says));
       if (spoke) rowsRef.current.open(k, true);
@@ -110,7 +116,11 @@ export const Row: FC<{ k: RowKey; rows: Rows; title: string; fact?: string | nul
         >
           <span className="min-w-0 flex-1">
             <span className="block text-base font-semibold text-gray-900">{title}</span>
-            {fact && <span className="mt-0.5 block break-words text-sm text-gray-600">{fact}</span>}
+            {error && !open ? (
+              <span className="mt-0.5 block break-words text-sm text-red-700">{error}</span>
+            ) : (
+              fact && <span className="mt-0.5 block break-words text-sm text-gray-600">{fact}</span>
+            )}
           </span>
           <span aria-hidden="true" className={`shrink-0 text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}>
             ›
@@ -258,8 +268,9 @@ export const LinkSaid: FC<{ said: { words: string; bad: boolean } | null; byHand
   );
 };
 
-export const SecondButton: FC<{ words: string; busy?: boolean; onPress: () => void }> = ({ words, busy, onPress }) => (
-  <button type="button" className={button2Cls} aria-disabled={busy || undefined} onClick={() => !busy && onPress()}>
+// `blue`: the one main button of "Needs you today" when no "Make invoice" or "Open" stands (con7u_review F-5).
+export const SecondButton: FC<{ words: string; busy?: boolean; blue?: boolean; onPress: () => void }> = ({ words, busy, blue, onPress }) => (
+  <button type="button" className={blue ? buttonCls : button2Cls} aria-disabled={busy || undefined} onClick={() => !busy && onPress()}>
     {words}
   </button>
 );
