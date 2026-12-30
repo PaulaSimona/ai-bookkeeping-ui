@@ -10,7 +10,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { DROPPED, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, DROPPED, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 import { constructionOrg } from '@/test/estimatesHarness';
@@ -56,7 +56,8 @@ const accept = (over: Record<string, unknown> = {}, est = maple.e): StubJob => {
 };
 const openProject = async (job: StubJob) => {
   const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
+  openRow('Daily reports'); // CON-7U: the part stands in this row
   await screen.findByRole('heading', { level: 3, name: 'Daily reports' });
   await waitFor(() => expect(screen.queryByText('Loading the daily reports…')).toBeNull());
   return view;
@@ -111,7 +112,7 @@ describe('DENY: the daily reports are the owner\'s, with construction on and a j
     const job = accept();
     expect(w.js.action(job.id, 'undo', {}).status).toBe(200);
     renderJobs({ path: `/accounting/projects/${job.project.id}` });
-    await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+    await findJobHeading(job.job_number);
     await settle(80);
     expect(reportsCalls()).toEqual([]);
     expect(screen.queryByText('Daily reports')).toBeNull();
@@ -396,13 +397,17 @@ describe('a closed job (D 6), another business, the items\' table (D 4), the wor
     const job = accept();
     w.rs.seed('org-1', job, { items: [{ job_item_id: String(job.items[0].id), quantity: '12.5', crew_hours: '8' }], people: [{ person_id: dave().id, hours: '8' }] });
     await openProject(job);
-    const part = screen.getByRole('heading', { level: 2, name: /^Job / }).closest('section') as HTMLElement;
+    openRow('Work, prices and papers'); // CON-7U: the items stand in this row
+    const part = screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement;
     const table = within(part).getByRole('table');
     expect(within(table).getAllByRole('columnheader').map((c) => c.textContent).slice(0, 3)).toEqual(['Item', 'Quantity', 'Reported to date']);
     expect(cellsOf(table, 1).slice(1, 3)).toEqual([`400 ${job.items[0].unit}`, `12.5 ${job.items[0].unit}`]);
     expect(cellsOf(table, 2)[2]).toBe(`0 ${job.items[1].unit}`);
-    const card = within(part).getAllByRole('listitem')[0];
-    expect(card.textContent).toContain(`Reported to date12.5 ${job.items[0].unit}`);
+    // CON-7U: "Needs you today" now stands first in the job's section: the items' own cards.
+    const items = within(part).getByRole('heading', { level: 3, name: 'Items' }).parentElement as HTMLElement;
+    const card = within(items).getAllByRole('listitem')[0];
+    // CON-7U (AM-555 B 7): on a phone, "400 m2 × $156.85", the total, "Reported 12.5 m2".
+    expect(card.textContent).toBe(`${job.items[0].description}400 ${job.items[0].unit} × $156.85$62,740.00Reported 12.5 ${job.items[0].unit}`);
   });
 
   it('the other word for a cost is nowhere: not on the screens, not in the files', async () => {

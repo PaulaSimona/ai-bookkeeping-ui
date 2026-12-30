@@ -9,7 +9,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 
@@ -59,7 +59,8 @@ const crewOfThree = () => {
 };
 const openProject = async (job: StubJob) => {
   const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
+  openRow('Daily reports'); // CON-7U: the part stands in this row
   await waitFor(() => expect(within(days()).queryByText('Loading the daily reports…')).toBeNull());
   return view;
 };
@@ -269,6 +270,7 @@ describe('4. The foreman\'s link: its label (AM-546 4)', () => {
   it('"Link for daily reports" over the buttons, naming their group', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the link stands in this row
     const group = screen.getByRole('group', { name: 'Link for daily reports' });
     expect(within(group).getByRole('button', { name: 'Copy link' })).toBeTruthy();
     const label = document.getElementById(group.getAttribute('aria-labelledby')!)!;

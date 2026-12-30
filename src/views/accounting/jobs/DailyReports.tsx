@@ -14,8 +14,11 @@
 // are read again. A closed job: everything to read, nothing to fill in.
 //
 // An answer after another business was chosen does nothing (useOrgNow).
-import { useId, useRef, useState, type FC } from 'react';
-import { Card } from '@/components/t2/Card';
+//
+// CON-7U (AM-550 C): the job's page reads the days (useDailyDays) and hands
+// them in, so "Needs you today" and this row read them once; its "Fill in"
+// (`ask`) opens the form of that day here. Nothing else changes inside.
+import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { DAYS_AT_ONCE, useJobDays, useReport, type Day, type DayReport, type Report } from '@/hooks/useDailyReports';
 import type { Job } from '@/hooks/useJobs';
 import { button2Cls } from '@/views/accounting/construction/parts';
@@ -68,15 +71,18 @@ const ReportLine: FC<{ r: DayReport; dayId: string; opened: Opened; canWrite: bo
       </span>
       {r.corrected && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{R.T_CORRECTED}</span>}
       {r.more_than_job && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">{R.T_MORE_THAN_JOB}</span>}
-      <RowButton
-        words={R.T_OPEN}
-        labelledBy={`${dayId} ${lineId}`}
-        expanded={mine?.kind === 'report'}
-        onPress={(b) => onOpen({ kind: 'report', from: r.id, reportId: r.id, day, handed: null, said: null }, b)}
-      />
-      {canWrite && (
-        <RowButton words={R.T_CORRECT} labelledBy={`${dayId} ${lineId}`} expanded={mine?.kind === 'correct'} onPress={(b) => onOpen({ kind: 'correct', from: r.id, reportId: r.id, day }, b)} />
-      )}
+      {/* CON-7U walk: "Open" and "Correct" stay together on a phone. */}
+      <span className="flex shrink-0 items-center gap-3">
+        <RowButton
+          words={R.T_OPEN}
+          labelledBy={`${dayId} ${lineId}`}
+          expanded={mine?.kind === 'report'}
+          onPress={(b) => onOpen({ kind: 'report', from: r.id, reportId: r.id, day, handed: null, said: null }, b)}
+        />
+        {canWrite && (
+          <RowButton words={R.T_CORRECT} labelledBy={`${dayId} ${lineId}`} expanded={mine?.kind === 'correct'} onPress={(b) => onOpen({ kind: 'correct', from: r.id, reportId: r.id, day }, b)} />
+        )}
+      </span>
     </div>
   );
 };
@@ -159,9 +165,18 @@ const DayRow: FC<{
   );
 };
 
-export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job, onJobChanged }) => {
+// The job's days, read once for the whole page; `reread` after a store.
+export const useDailyDays = (jobId: string, on: boolean) => {
   const [revision, setRevision] = useState(0);
-  const { value, loadNext, retry } = useJobDays(job.id, revision);
+  const days = useJobDays(jobId, revision, on);
+  return { ...days, reread: () => setRevision((n) => n + 1) };
+};
+export type DailyDays = ReturnType<typeof useDailyDays>;
+// "Fill in" pressed elsewhere on the page: that day's form opens here (`n` counts the presses).
+export type Ask = { day: string; n: number } | null;
+
+export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChanged?: () => void }> = ({ job, days: read, ask = null, onJobChanged }) => {
+  const { value, loadNext, retry } = read;
   const [shown, setShown] = useState(DAYS_AT_ONCE);
   const [opened, setOpened] = useState<Opened>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -184,16 +199,30 @@ export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job,
   };
   const stored = (r: Report, day: string) => {
     setOpened({ kind: 'report', from: r.id, reportId: r.id, day, handed: r, said: R.T_SAVED });
-    setRevision((n) => n + 1);
+    read.reread();
     onJobChanged?.();
     // The focus goes to the word that says what happened.
     focusLater(() => document.getElementById(DAILY_REPORTS_ID)?.querySelector<HTMLElement>('[role="status"]'));
   };
 
+  // CON-7U: the form of the asked day opens (shown, if it was further down).
+  const askN = ask?.n ?? 0;
+  useEffect(() => {
+    if (!ask || !canWrite) return;
+    const at = days.findIndex((d) => d.day === ask.day);
+    if (at >= shown) setShown(Math.ceil((at + 1) / DAYS_AT_ONCE) * DAYS_AT_ONCE);
+    opener.current = null;
+    setOpened({ kind: 'fill', from: ask.day, day: ask.day });
+    // Only a new press opens it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askN]);
+
   return (
     <section id={DAILY_REPORTS_ID} aria-labelledby={`${DAILY_REPORTS_ID}-title`} className="mt-4">
-      <Card padding>
-        <h3 id={`${DAILY_REPORTS_ID}-title`} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
+      {/* AM-555 B 9: no card inside the row's card. */}
+      <div className="px-3 sm:px-1">
+        {/* CON-7U: the row's head already says "Daily reports"; the heading is for screen readers only. */}
+        <h3 id={`${DAILY_REPORTS_ID}-title`} tabIndex={-1} className="sr-only">
           {R.T_DAILY_REPORTS}
         </h3>
         {counts && <p className="mt-1 text-sm text-gray-800">{R.countsLine(counts)}</p>}
@@ -240,7 +269,7 @@ export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job,
             {R.T_DAYS_FAILED}
           </p>
         )}
-      </Card>
+      </div>
     </section>
   );
 };

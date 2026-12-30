@@ -199,6 +199,9 @@ export class JobsStub {
   }
   // CON-6's additions to the owner's answer, when a ReportsStub is wired.
   ownerExtra: ((orgId: string, job: StubJob) => { reported: Record<string, number>; reports: { sent: number; no_work: number; missing: number } }) | null = null;
+  // AM-553 A 3 (CON-7b commit 4): the one job's foreman_link; undefined: the
+  // key is not in the answer (the server before commit 4).
+  foremanLink: 'off' | 'none' | 'new' | 'used' | null | undefined = undefined;
   ownerJob(orgId: string, job: StubJob) {
     const o = this.cs.orgs[orgId];
     const extra = this.ownerExtra?.(orgId, job);
@@ -222,6 +225,7 @@ export class JobsStub {
       // CON-6 (AM-532 H): what is reported to date per item, and the days' counts (ReportsStub).
       items: job.items.map((i) => ({ ...i, reported_to_date: (extra?.reported[String(i.id)] ?? 0).toFixed(3) })),
       reports: extra?.reports ?? { sent: 0, no_work: 0, missing: 0 },
+      ...(this.foremanLink !== undefined ? { foreman_link: job.foreman_id ? this.foremanLink : null } : {}),
     };
   }
   ownerRow(orgId: string, job: StubJob) {

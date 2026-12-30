@@ -7,7 +7,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { DROPPED, LOST, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { jobLines, openRow, findJobHeading, DROPPED, LOST, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import { SENDING, WORDS, NOT_SENT_WORDS, type StubJob } from '@/test/jobsStub';
 import { seedCrew, seedPerson } from '@/test/constructionStub';
 import { constructionOrg } from '@/test/estimatesHarness';
@@ -51,13 +51,14 @@ const accept = (over: Record<string, unknown> = {}, est = maple.e): StubJob => {
 };
 const openProject = async (job: StubJob) => {
   const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
   return view;
 };
 const constructionCalls = () => w.sent().filter((s) => s.includes('/construction/'));
 const jobsCalls = () => w.sent().filter((s) => s.includes('/construction/jobs'));
 const sentOf = (method: string, tail: RegExp) => w.configs().filter((c) => c.method === method && tail.test(c.url));
-const part = () => screen.getByRole('heading', { level: 2, name: /^Job / }).closest('section') as HTMLElement;
+// CON-7U (AM-550 C 1): the job's heading is its name (h1).
+const part = () => screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement;
 const choose = (label: string, optionText: string | RegExp, scope: HTMLElement = document.body) => {
   const select = within(scope).getByRole('combobox', { name: label }) as HTMLSelectElement;
   const option = within(select).getByRole('option', { name: optionText }) as HTMLOptionElement;
@@ -72,7 +73,7 @@ describe('DENY: the job part is the owner\'s, with construction on', () => {
       renderJobs({ path: `/accounting/projects/${job.project.id}` });
       await screen.findByRole('heading', { level: 1 });
       await settle(80);
-      expect(screen.queryByRole('heading', { level: 2, name: /^Job / })).toBeNull();
+      expect(jobLines('26-001')).toHaveLength(0); // CON-7U (AM-550 C 1): the job's head line
       expect(constructionCalls()).toEqual([]);
     });
   }
@@ -83,7 +84,7 @@ describe('DENY: the job part is the owner\'s, with construction on', () => {
     renderJobs({ path: `/accounting/projects/${job.project.id}` });
     await screen.findByRole('heading', { level: 1 });
     await settle(80);
-    expect(screen.queryByRole('heading', { level: 2, name: /^Job / })).toBeNull();
+    expect(jobLines('26-001')).toHaveLength(0); // CON-7U (AM-550 C 1): the job's head line
     expect(jobsCalls()).toEqual([]);
     expect(constructionCalls()).toEqual(['GET /construction/settings/']);
   });
@@ -106,10 +107,11 @@ describe('finding the job', () => {
     await screen.findByText('Loading the job…');
     expect(screen.getByRole('table')).toBeTruthy();
     release();
-    await screen.findByRole('heading', { level: 2, name: 'Job 26-001' });
+    await findJobHeading('26-001');
     // CON-6O (AM-542 D 1): the job's days are read once the job stands on the page.
+    // CON-7U (AM-551 A): and the preview is asked once, with {}.
     await waitFor(() =>
-      expect(jobsCalls()).toEqual([`GET /construction/jobs/?page=1&page_size=200&q=26-001`, `GET /construction/jobs/${job.id}/`, `GET /construction/jobs/${job.id}/reports/?page=1`]),
+      expect(jobsCalls()).toEqual([`GET /construction/jobs/?page=1&page_size=200&q=26-001`, `GET /construction/jobs/${job.id}/`, `GET /construction/jobs/${job.id}/reports/?page=1`, `POST /construction/jobs/${job.id}/progress-invoice/preview/`]),
     );
   });
 
@@ -120,7 +122,7 @@ describe('finding the job', () => {
       const view = renderJobs({ path: `/accounting/projects/${p.id}` });
       await screen.findByRole('heading', { level: 1, name: new RegExp(`Hand-${i}$`) });
       await settle(60);
-      expect(screen.queryByRole('heading', { level: 2, name: /^Job / })).toBeNull();
+      expect(jobLines('26-001')).toHaveLength(0); // CON-7U (AM-550 C 1): the job's head line
       expect(screen.queryByText(/Could not load the job/)).toBeNull();
       view.unmount();
     }
@@ -135,13 +137,13 @@ describe('finding the job', () => {
     await screen.findByText('Could not load the job of this project.');
     expect(screen.getByRole('table')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByRole('heading', { level: 2, name: 'Job 26-001' });
+    await findJobHeading('26-001');
   });
 
   it('reload and Back: the job is read again, the opened notice is not said again', async () => {
     const job = accept();
     renderJobs({ path: `/accounting/projects/${job.project.id}`, history: ['/accounting/projects'] });
-    await screen.findByRole('heading', { level: 2, name: 'Job 26-001' });
+    await findJobHeading('26-001');
     expect(screen.queryByText(/is open\./)).toBeNull();
     fireEvent.click(screen.getByTestId('browser-back'));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/accounting/projects'));
@@ -152,6 +154,7 @@ describe('the head, the people, the items', () => {
   it('Maple St: number, name, state; client, site, estimate with its version; contract, holdback, days, PO', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     const box = part();
     expect(within(box).getByText('Maple St warehouse floor')).toBeTruthy();
     expect(within(box).getByText('Open')).toBeTruthy();
@@ -168,6 +171,7 @@ describe('the head, the people, the items', () => {
   it('an accepted amount other than the items\' sum: both, each with its word', async () => {
     const job = accept({ contract_amount: '78000.00', confirm_amount: true });
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     const box = part();
     expect(within(box).getByText('Contract amount · Accepted', { selector: 'dt' }).nextElementSibling!.textContent).toBe('$78,000.00');
     expect(within(box).getByText('Contract amount · Sum of the items', { selector: 'dt' }).nextElementSibling!.textContent).toBe('$80,452.00');
@@ -176,6 +180,7 @@ describe('the head, the people, the items', () => {
   it('people with their phone and e-mail as links; the dates', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     // AM-520 A R10 (F-14): the phone as the setup shows it; the link dials the stored number.
     expect(screen.getByRole('link', { name: '604-555-0177' }).getAttribute('href')).toBe('tel:+16045550177');
     expect(screen.getByRole('link', { name: 'foreman.canary@maple.example' }).getAttribute('href')).toBe('mailto:foreman.canary@maple.example');
@@ -187,12 +192,18 @@ describe('the head, the people, the items', () => {
   it('the items: quantity and unit, unit price, total, crew hours, the planned costs by kind; the private line', async () => {
     const job = accept();
     await openProject(job);
-    expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).toBeTruthy();
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
+    // CON-7U (AM-555 B 7): what the client sees first; the hours, the planned
+    // costs and the private line behind "Show planned costs".
     const row = within(within(part()).getByRole('table')).getAllByRole('row')[1];
     const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
     // CON-6O (AM-542 D 4): "Reported to date" after the quantity.
-    expect(cells.slice(0, 6)).toEqual([job.items[0].description, `400 ${job.items[0].unit}`, `0 ${job.items[0].unit}`, '$156.85', '$62,740.00', '80.00']);
-    expect(cells.slice(6)).toEqual(['$18,560.00', '$4,800.00', '$25,680.00', '$0.00', '$49,040.00']);
+    expect(cells).toEqual([job.items[0].description, `400 ${job.items[0].unit}`, `0 ${job.items[0].unit}`, '$156.85', '$62,740.00']);
+    expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).not.toBeVisible();
+    fireEvent.click(within(part()).getByRole('button', { name: 'Show planned costs' }));
+    expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).toBeVisible();
+    const costs = within(within(part()).getAllByRole('table')[1]).getAllByRole('row')[1];
+    expect(within(costs).getAllByRole('cell').map((c) => c.textContent)).toEqual([job.items[0].description, '80.00', '$18,560.00', '$4,800.00', '$25,680.00', '$0.00', '$49,040.00']);
   });
 
   it('60 items and a name of 200 letters stand on the page', async () => {
@@ -202,8 +213,10 @@ describe('the head, the people, the items', () => {
     w.es.storeVersion(big, recipe, 'screen');
     const job = accept({}, big);
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     expect(within(within(part()).getByRole('table')).getAllByRole('row')).toHaveLength(61);
-    expect(within(part()).getAllByRole('listitem')).toHaveLength(60);
+    // CON-7U: "Needs you today" stands first in the job's section: the items' own cards.
+    expect(within(within(part()).getByRole('heading', { level: 3, name: 'Items' }).parentElement as HTMLElement).getAllByRole('listitem')).toHaveLength(60);
     expect(screen.getAllByText('N'.repeat(200)).length).toBeGreaterThan(0);
   });
 });
@@ -212,6 +225,7 @@ describe('Change: the people and the dates', () => {
   it('sends only what changed; says it is saved', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     const form = await screen.findByRole('form', { name: 'Change the people and the dates' });
     await waitFor(() => expect(within(form).getAllByRole('option', { name: 'Sue Super' }).length).toBeGreaterThan(0));
@@ -230,6 +244,7 @@ describe('Change: the people and the dates', () => {
     crew2.id = 'c7e00000-0000-4000-8000-000000000010';
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     const form = await screen.findByRole('form', { name: 'Change the people and the dates' });
     await waitFor(() => expect(within(form).getAllByRole('option', { name: /^Crew 2/ }).length).toBe(1));
@@ -252,6 +267,7 @@ describe('Change: the people and the dates', () => {
   it('the server\'s words at the field; a lost answer shows the job as the server holds it; two presses one call', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     let form = await screen.findByRole('form', { name: 'Change the people and the dates' });
     fireEvent.change(within(form).getByLabelText('Finish'), { target: { value: '2026-11-01' } });
@@ -275,6 +291,7 @@ describe('Change: the people and the dates', () => {
     w.cs.orgs['org-2'] = constructionOrg();
     const job = accept();
     const view = await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     const form = await screen.findByRole('form', { name: 'Change the people and the dates' });
     fireEvent.change(within(form).getByLabelText('Finish'), { target: { value: '2027-03-01' } });
@@ -286,7 +303,7 @@ describe('Change: the people and the dates', () => {
     release();
     await settle(60);
     expect(screen.getByText('This project is in the business you had open before.')).toBeTruthy();
-    expect(screen.queryByRole('heading', { level: 2, name: /^Job / })).toBeNull();
+    expect(jobLines('26-001')).toHaveLength(0); // CON-7U (AM-550 C 1): the job's head line
     expect(screen.queryByText('The changes are saved.')).toBeNull();
     expect(screen.queryByText('$80,452.00')).toBeNull();
   });
@@ -296,6 +313,7 @@ describe('the e-mail', () => {
   it('who gets it, the server\'s answer, 429 in its words, two presses one call', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     expect(screen.getByText('Dave Miller gets an e-mail with the work and the hours, without a price.')).toBeTruthy();
     const send = screen.getByRole('button', { name: 'Send the job by e-mail' });
     act(() => {
@@ -318,6 +336,7 @@ describe('the e-mail', () => {
     maple.dave!.email = '';
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     expect(screen.getByText('Dave Miller has no e-mail address.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Send the job by e-mail' }));
     await screen.findByText(NOT_SENT_WORDS.foreman_has_no_email);
@@ -338,6 +357,7 @@ describe('the paper', () => {
     });
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     expect(screen.getByText('No paper yet.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await userEvent.upload(input(), pdf('signed.pdf'));
@@ -361,6 +381,7 @@ describe('the paper', () => {
   it('a lost upload answer says so and the job is read again', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     w.answerNext('POST', (u) => u.endsWith('/acceptance-files/'), LOST);
     await userEvent.upload(input(), pdf('signed.pdf'));
@@ -379,6 +400,7 @@ describe('close and reopen', () => {
       { code: 'reported_not_billed', amount: '0.00', count: 4 },
     ];
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Finished' }));
     const day = screen.getByLabelText('Day') as HTMLInputElement;
@@ -406,7 +428,9 @@ describe('close and reopen', () => {
       { reason: 'finished', closed_on: '2026-12-27', note: 'Slab handed over.', confirm_open: true },
     ]);
     expect(screen.getByText('Slab handed over.')).toBeTruthy();
+    openRow("Crew and foreman's link"); // CON-7U: Change stands in this row
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+    openRow('Work, prices and papers');
     expect(screen.queryByRole('button', { name: 'Undo the acceptance' })).toBeNull();
     await waitFor(() => expect(w.sent().filter((s) => s.includes('/report/')).length).toBeGreaterThan(1));
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
@@ -418,6 +442,7 @@ describe('close and reopen', () => {
   it('a day out of range: the server\'s words at Day; no reason: its words at Why', async () => {
     const job = accept({ start_date: '2026-12-01' });
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     await screen.findByRole('radio', { name: 'Finished' });
     fireEvent.click(screen.getAllByRole('button', { name: 'Close the job' }).at(-1)!);
@@ -432,6 +457,7 @@ describe('close and reopen', () => {
   it('a lost answer at the close shows the job as the server holds it', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Client cancelled' }));
     w.answerNext('POST', (u) => u.endsWith('/close/'), LOST);
@@ -445,6 +471,7 @@ describe('close and reopen', () => {
     vi.setSystemTime(new Date('2026-12-28T07:59:00Z'));
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     expect(((await screen.findByLabelText('Day')) as HTMLInputElement).value).toBe('2026-12-27');
   });
@@ -454,6 +481,7 @@ describe('undo the acceptance', () => {
   it('quiet at the end; the dialog says what happens; after it the job is undone, its buttons gone, a link to the estimate', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Undo the acceptance' }));
     const dialog = screen.getByRole('dialog', { name: 'Undo the acceptance?' });
     expect([...dialog.querySelectorAll('p')].map((p) => p.textContent).filter(Boolean).slice(0, 4)).toEqual([
@@ -463,6 +491,7 @@ describe('undo the acceptance', () => {
       'No e-mail goes out: Dave Miller is not told. Tell them yourself.',
     ]);
     const confirm = within(dialog).getByRole('button', { name: 'Undo the acceptance' });
+    const reads = sentOf('GET', /\/projects\/[^/]+\/report\//).length;
     act(() => {
       confirm.click();
       confirm.click();
@@ -470,15 +499,20 @@ describe('undo the acceptance', () => {
     await screen.findByText('This acceptance was undone. The job keeps only its number.');
     expect(sentOf('POST', /\/undo\/$/)).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'Open the estimate' }).getAttribute('href')).toBe(`/accounting/estimates/${maple.e.id}`);
-    for (const name of ['Change', 'Close the job', 'Send the job by e-mail', 'Add', 'Undo the acceptance']) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Close the job', 'Add', 'Undo the acceptance']) expect(screen.queryByRole('button', { name })).toBeNull();
+    openRow("Crew and foreman's link"); // CON-7U: Change and the e-mail stand in this row
+    for (const name of ['Change', 'Send the job by e-mail']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(w.js.of('org-1').emails.filter((m) => m.kind !== 'opened')).toHaveLength(0);
-    await waitFor(() => expect(screen.getByText('Archived')).toBeTruthy());
+    // CON-7U (AM-555 B 7): the project's own block ("Archived") is left out on a
+    // job's page; the project is read again after the undo.
+    await waitFor(() => expect(sentOf('GET', /\/projects\/[^/]+\/report\//).length).toBe(reads + 1));
   });
 
   it('job_carries_something: the server\'s sentence, what was found in words, "Close it instead"', async () => {
     const job = accept();
     w.js.of('org-1').carried[job.id] = ['sales_invoices', 'documents'];
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Undo the acceptance' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undo the acceptance' }));
     await screen.findByText(WORDS.job_carries_something);
@@ -490,6 +524,7 @@ describe('undo the acceptance', () => {
   it('a lost answer at the undo: the job read again, "the acceptance is undone"', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Undo the acceptance' }));
     w.answerNext('POST', (u) => u.endsWith('/undo/'), LOST);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undo the acceptance' }));
@@ -500,6 +535,7 @@ describe('undo the acceptance', () => {
   it('Maple St from the button to the undo and the second acceptance: Job 26-002 on a new project', async () => {
     const first = accept();
     await openProject(first);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Undo the acceptance' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undo the acceptance' }));
     await screen.findByText('This acceptance was undone. The job keeps only its number.');
@@ -508,7 +544,7 @@ describe('undo the acceptance', () => {
     expect(second.job_number).toBe('26-002');
     expect(second.project.id).not.toBe(first.project.id);
     await openProject(second);
-    expect(screen.getAllByRole('heading', { level: 2, name: 'Job 26-002' })).toHaveLength(1);
+    expect(jobLines('26-002')).toHaveLength(1);
   });
 });
 
@@ -542,6 +578,7 @@ describe('another business in the middle; two presses', () => {
         job.project.status = 'completed';
       }
       const view = await openProject(job);
+      openRow(name === 'the e-mail' ? "Crew and foreman's link" : 'Work, prices and papers'); // CON-7U: the part stands in this row
       const release = w.holdNext('POST', (u) => tail.test(u));
       await press(job);
       await settle();
@@ -550,7 +587,7 @@ describe('another business in the middle; two presses', () => {
       release();
       await settle(60);
       expect(screen.getByText('This project is in the business you had open before.')).toBeTruthy();
-      expect(screen.queryByRole('heading', { level: 2, name: /^Job / })).toBeNull();
+      expect(jobLines('26-001')).toHaveLength(0); // CON-7U (AM-550 C 1): the job's head line
       expect(screen.queryByText(/26-001|Dave Miller|\$80,452\.00/)).toBeNull();
       expect(sentOf('POST', tail)).toHaveLength(1);
     });
@@ -559,6 +596,7 @@ describe('another business in the middle; two presses', () => {
   it('two presses in one moment: Close the job, then Reopen, each one call', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Finished' }));
     const close = screen.getAllByRole('button', { name: 'Close the job' }).at(-1)!;
@@ -581,7 +619,8 @@ describe('the project\'s Edit and the Projects list', () => {
   it('Edit keeps name, dates and type; reference and customer stand as the job set them', async () => {
     const job = accept();
     await openProject(job);
-    fireEvent.click(screen.getByRole('button', { name: `Edit ${job.project.name}` }));
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the project' })); // CON-7U (AM-550 C 4)
     const form = await screen.findByRole('form', { name: 'Edit project' });
     expect(within(form).queryByRole('textbox', { name: 'Reference' })).toBeNull();
     expect(within(form).getAllByText('Set by job 26-001.')).toHaveLength(2);
@@ -607,6 +646,7 @@ describe('privacy', () => {
     const title = document.title;
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['%PDF'], 'signed.pdf', { type: 'application/pdf' }));
     await screen.findByText('signed.pdf');

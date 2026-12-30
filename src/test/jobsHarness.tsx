@@ -5,7 +5,7 @@
 // answered from the business active when it is SENT; an answer may be held
 // back, replaced (a refusal, a 429), dropped, or LOST (the server does the
 // write and the answer never comes back).
-import { act, render } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { useState, type FC, type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
@@ -21,6 +21,8 @@ import { ConstructionStub, seedCrew, seedPerson, seedPersonRate, type Answer } f
 import { EstimatesStub, seedMaple } from './estimatesStub';
 import { JobsStub } from './jobsStub';
 import { ReportsStub } from './reportsStub';
+import { ProgressStub } from './invoicesStub';
+import { InvoiceDetail } from '@/views/accounting/invoices/InvoiceDetail';
 import { constructionOrg, type ApiMock } from './estimatesHarness';
 
 export { DROPPED, CANCELLED, LOST };
@@ -33,6 +35,8 @@ export interface JobWired {
   js: JobsStub;
   // CON-6O: the daily reports and the foreman's link.
   rs: ReportsStub;
+  // CON-7U: the progress invoice and the books' drafts (CON-7b).
+  ps: ProgressStub;
   answerNext: (method: string, match: (url: string) => boolean, answer: Forced) => void;
   holdNext: (method: string, match: (url: string) => boolean) => () => void;
   // Every request the screens sent: "GET /construction/jobs/?page=1&page_size=200".
@@ -47,11 +51,14 @@ export const wireJobs = (api: ApiMock, activeOrg: () => string | null): JobWired
   const es = new EstimatesStub(cs, activeOrg);
   const js = new JobsStub(cs, es, activeOrg);
   const rs = new ReportsStub(js, activeOrg);
+  const ps = new ProgressStub(js, rs, activeOrg);
   const forced: { method: string; match: (url: string) => boolean; answer: Forced }[] = [];
   const holds: { method: string; match: (url: string) => boolean; release: Promise<void> }[] = [];
   const sent: string[] = [];
   const configs: { method: string; url: string; config: unknown; body: unknown }[] = [];
   const serve = (method: string, url: string, body?: unknown, params?: Record<string, unknown>): Answer => {
+    const invoiced = ps.handle(method, url, body);
+    if (invoiced) return invoiced;
     const reported = rs.handle(method, url, body, params);
     if (reported) return reported;
     const mine = js.handle(method, url, body, params);
@@ -109,6 +116,7 @@ export const wireJobs = (api: ApiMock, activeOrg: () => string | null): JobWired
     es,
     js,
     rs,
+    ps,
     answerNext: (method, match, a) => forced.push({ method, match, answer: a }),
     holdNext: (method, match) => {
       let release: () => void = () => {};
@@ -132,6 +140,11 @@ const ProjectsHost: FC<{ initial: ProjectSettingsValue; control: ProjectsControl
 
 // The address with its query, and how the router got there (PUSH, REPLACE, POP).
 // The browser's Back is a hidden control (MemoryRouter keeps the history).
+// The books' invoice page as a stand-in (CON-7U commit 2): its id and the state it was opened with.
+const BooksInvoice: FC = () => {
+  const l = useLocation();
+  return <output data-testid="books-invoice">{`${l.pathname} ${JSON.stringify(l.state ?? null)}`}</output>;
+};
 const Where: FC = () => {
   const l = useLocation();
   const navigate = useNavigate();
@@ -140,11 +153,13 @@ const Where: FC = () => {
       <output data-testid="location">{`${l.pathname}${l.search}`}</output>
       <output data-testid="navtype">{useNavigationType()}</output>
       <button type="button" data-testid="browser-back" hidden onClick={() => navigate(-1)} />
+      <button type="button" data-testid="browser-forward" hidden onClick={() => navigate(1)} />
     </>
   );
 };
 
-export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; projectsOn?: boolean; path: string; history?: string[] }) => {
+// books: the books' real invoice page at /accounting/invoices/:id (CON-7U commit 3); else a stand-in.
+export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; projectsOn?: boolean; path: string; history?: string[]; books?: boolean }) => {
   const store = opts.store ?? makeTestStore();
   const control: ProjectsControl = {};
   const initial = projectsValue(opts.projectsOn ?? true, false);
@@ -158,6 +173,7 @@ export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; pro
               <Route path="/accounting/estimates/:estimateId" element={<EstimatesGate><EstimatePage /></EstimatesGate>} />
               <Route path="/accounting/projects" element={<ProjectsPage />} />
               <Route path="/accounting/projects/:projectId" element={<ProjectReportPage />} />
+              <Route path="/accounting/invoices/:id" element={opts.books ? <InvoiceDetail /> : <BooksInvoice />} />
               <Route path="/dashboard" element={<p>dashboard</p>} />
               <Route path="/settings" element={<p>settings page</p>} />
             </Routes>
@@ -206,3 +222,28 @@ export const seedMapleJob = (
   const e = seedMaple(w.es, orgId, opts.versions ?? 1);
   return { o, dave, sue, pat, crew, e };
 };
+
+// CON-7U (AM-550 C 1): the job's head is its name (h1) and "Job <number> ·
+// <client>". The job of a number is found by that line; its heading is the h1.
+const jobLineRe = (number: string) => new RegExp(`^Job ${number.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( · |$)`);
+export const jobLines = (number: string) => screen.queryAllByText(jobLineRe(number));
+export const jobHeading = (number: string): HTMLElement => {
+  const line = screen.getByText(jobLineRe(number));
+  const section = line.closest('section') as HTMLElement;
+  return within(section).getByRole('heading', { level: 1 });
+};
+export const findJobHeading = async (number: string): Promise<HTMLElement> => {
+  await screen.findByText(jobLineRe(number));
+  return jobHeading(number);
+};
+// CON-7U: a row of the job's page opened at its head (the test then asserts
+// what it asserted before). Its name: "Daily reports", "Invoices", "Crew and
+// foreman's link", "Work, prices and papers", "Costs in the books".
+export const openRow = (name: string) => {
+  const head = screen.getAllByRole('button').find((b) => b.getAttribute('aria-expanded') !== null && b.querySelector('span > span')?.textContent === name);
+  if (!head) throw new Error(`no row ${name}`);
+  if (head.getAttribute('aria-expanded') !== 'true') act(() => head.click());
+  return head;
+};
+// CON-7U: the body of a row, opened (its own region, never the whole section).
+export const rowBody = (name: string) => document.getElementById(openRow(name).getAttribute('aria-controls')!) as HTMLElement;

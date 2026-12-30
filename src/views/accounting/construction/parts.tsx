@@ -1,7 +1,7 @@
 // Shared parts of the construction setup screens (CON-1 screens). Client
 // lane, owner only. Built on the house parts of components/t2 and
 // views/accounting/projects/shared; nothing here is used by Tier 1.
-import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Card } from '@/components/t2/Card';
 import { readRefusal, type Refusal } from '@/utils/projectRefusal';
 import {
@@ -72,13 +72,19 @@ export const readSetupRefusal = (
 // any render. Returns the response (the api interceptor resolves refusals),
 // or null when the request rejected without one, or when a write was already
 // on its way.
+// CON-7U (AM-550 C 5): a row of the job's page keeps itself open while a
+// write of its own is under way. Everywhere else nobody watches.
+export const WriteWatch = createContext<(delta: 1 | -1) => void>(() => {});
+
 export const useOneWrite = () => {
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
+  const watch = useContext(WriteWatch);
   const run = useCallback(async <T,>(call: () => Promise<T>): Promise<T | null | 'busy'> => {
     if (inFlight.current) return 'busy';
     inFlight.current = true;
     setBusy(true);
+    watch(1);
     try {
       return await call();
     } catch (err) {
@@ -86,8 +92,9 @@ export const useOneWrite = () => {
     } finally {
       inFlight.current = false;
       setBusy(false);
+      watch(-1);
     }
-  }, []);
+  }, [watch]);
   return { busy, run };
 };
 

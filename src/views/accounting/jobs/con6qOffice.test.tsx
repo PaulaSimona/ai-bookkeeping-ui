@@ -9,7 +9,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine } from '@/test/constructionStub';
 import { readQuantity } from './ReportForm';
@@ -54,7 +54,8 @@ const accept = (over: Record<string, unknown> = {}): StubJob => {
 const days = () => screen.getByRole('heading', { level: 3, name: 'Daily reports' }).closest('section') as HTMLElement;
 const openProject = async (job: StubJob) => {
   const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
+  openRow('Daily reports'); // CON-7U: the part stands in this row
   await waitFor(() => expect(within(days()).queryByText('Loading the daily reports…')).toBeNull());
   return view;
 };
@@ -282,6 +283,7 @@ describe("B 7: CON-6b's answers in the office form, in the server's words", () =
   it('the start after the first report: the server\'s words at Start, the focus there', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: Change stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     const change = await screen.findByRole('form', { name: 'Change the people and the dates' });
     fireEvent.change(within(change).getByLabelText('Start'), { target: { value: '2026-12-29' } });
@@ -298,6 +300,7 @@ describe("B 7: CON-6b's answers in the office form, in the server's words", () =
   it('the closing day before the last report: the server\'s words at Day, the focus there', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: Close the job stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Finished' }));
     fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-12-20' } });

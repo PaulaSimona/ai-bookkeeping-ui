@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { DROPPED, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { jobHeading, findJobHeading, DROPPED, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired, openRow, rowBody } from '@/test/jobsHarness';
 import { WORDS, type StubJob } from '@/test/jobsStub';
 import { seedMaple, type StubEstimate } from '@/test/estimatesStub';
 
@@ -86,10 +86,10 @@ const accept = (over: Record<string, unknown> = {}, est = e): StubJob => {
 };
 const openProject = async (job: StubJob) => {
   const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
   return view;
 };
-const heading = (number = '26-001') => screen.getByRole('heading', { level: 2, name: `Job ${number}` });
+const heading = (number = '26-001') => jobHeading(number);
 const closeForm = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
   await screen.findByRole('radio', { name: 'Finished' });
@@ -159,7 +159,8 @@ describe('F-2: "Job … is open." goes with any later answer about the job', () 
     await fillMaple();
     fireEvent.click(openButton());
     await screen.findByText('Job 26-001 is open.');
-    await screen.findByRole('heading', { level: 2, name: 'Job 26-001' });
+    await findJobHeading('26-001');
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     setDate('Finish', '2027-02-01');
     fireEvent.click(screen.getByRole('button', { name: 'Save the changes' }));
@@ -172,7 +173,8 @@ describe('F-2: "Job … is open." goes with any later answer about the job', () 
     await fillMaple();
     fireEvent.click(openButton());
     await screen.findByText('Job 26-001 is open.');
-    await screen.findByRole('heading', { level: 2, name: 'Job 26-001' });
+    await findJobHeading('26-001');
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Undo the acceptance' }));
     const dialog = screen.getByRole('dialog', { name: 'Undo the acceptance?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Undo the acceptance' }));
@@ -186,6 +188,7 @@ describe('F-3: a state refusal reads the job again; the server\'s words stay', (
     const job = accept();
     Object.assign(job, { status: 'closed', close_reason: 'finished', closed_on: '2026-12-27' });
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     job.status = 'open';
     const reads = () => w.sent().filter((s) => s === `GET /construction/jobs/${job.id}/`).length;
     const before = reads();
@@ -199,6 +202,7 @@ describe('F-3: a state refusal reads the job again; the server\'s words stay', (
   it('Close after another tab undid the acceptance: job_undone, the words, and the job shown undone', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     job.status = 'undone';
     await closeForm();
     fireEvent.click(screen.getByRole('radio', { name: 'Finished' }));
@@ -211,6 +215,7 @@ describe('F-3: a state refusal reads the job again; the server\'s words stay', (
   it('Undo after another tab closed it: job_not_open, the words, and the job shown closed', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     Object.assign(job, { status: 'closed', close_reason: 'finished', closed_on: '2026-12-27' });
     fireEvent.click(screen.getByRole('button', { name: 'Undo the acceptance' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Undo the acceptance?' })).getByRole('button', { name: 'Undo the acceptance' }));
@@ -223,6 +228,7 @@ describe('F-4: a job whose start is after today cannot be closed: the way on ins
   it('the sentence with "Change"; no form; Change opens the people and the dates', async () => {
     const job = accept({ start_date: '2027-01-04' });
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Close the job' }));
     const said = await screen.findByText('This job starts on Jan 4, 2027. Move the start to today or earlier, then close it.');
     expect(said).toBe(document.activeElement);
@@ -245,6 +251,7 @@ describe('F-5: the first radio in error takes the focus; sentences, lost lines a
   it('the close with no reason: the server\'s words, the first radio takes the focus', async () => {
     const job = accept();
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     await closeForm();
     pressClose();
     await screen.findByText('This field is required.');
@@ -270,6 +277,7 @@ describe('F-5: the first radio in error takes the focus; sentences, lost lines a
   it('a refusal in the job\'s part is an alert', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     w.answerNext('POST', (u) => u.endsWith('/email/'), { status: 429, data: { detail: 'Request was throttled. Expected available in 3593 seconds.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send the job by e-mail' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Request was throttled. Expected available in 3593 seconds.'));
@@ -281,9 +289,13 @@ describe('F-6: a closed job has no e-mail button', () => {
     const job = accept();
     Object.assign(job, { status: 'closed', close_reason: 'cancelled', closed_on: '2026-12-27' });
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     expect(screen.queryByRole('button', { name: 'Send the job by e-mail' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'The e-mail' })).toBeNull();
+    openRow('Work, prices and papers'); // CON-7U: Reopen stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    await screen.findByRole('button', { name: 'Close the job' });
+    openRow("Crew and foreman's link");
     expect(await screen.findByRole('button', { name: 'Send the job by e-mail' })).toBeTruthy();
   });
 });
@@ -369,6 +381,7 @@ describe('F-12: the focus goes to what happened, or to the heading of the part',
   it('a saved Change: to "The changes are saved."', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     setDate('Finish', '2027-02-01');
     fireEvent.click(screen.getByRole('button', { name: 'Save the changes' }));
@@ -380,6 +393,7 @@ describe('F-12: the focus goes to what happened, or to the heading of the part',
     const job = accept();
     Object.assign(job, { status: 'closed', close_reason: 'finished', closed_on: '2026-12-27' });
     await openProject(job);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     await screen.findByRole('button', { name: 'Close the job' });
     await waitFor(() => expect(heading()).toBe(document.activeElement));
@@ -416,8 +430,11 @@ describe('F-13: the words', () => {
   it('the job\'s e-mail part says who gets a copy; the items\' last cost column is "All costs"', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     const mail = screen.getByRole('heading', { level: 3, name: 'The e-mail' }).closest('div') as HTMLElement;
     expect(within(mail.parentElement as HTMLElement).getByText('Sue Super gets a copy.')).toBeTruthy();
+    openRow('Work, prices and papers'); // CON-7U: the items stand in this row
+    fireEvent.click(screen.getByRole('button', { name: 'Show planned costs' })); // CON-7U (AM-555 B 7): the costs are closed
     expect(screen.getByRole('columnheader', { name: 'All costs' })).toBeTruthy();
   });
 });
@@ -426,7 +443,8 @@ describe('F-14: the head says how and when the client accepted, and the note', (
   it('"Accepted by purchase order, Dec 27, 2026" and the note', async () => {
     const job = accept({ acceptance_kind: 'po', client_po: 'PO-77', note: 'Gate code 4471' });
     await openProject(job);
-    const head = heading().closest('div')!.parentElement as HTMLElement;
+    // CON-7U (AM-550 C 2): the head's details stand in the row "Work, prices and papers".
+    const head = rowBody('Work, prices and papers');
     expect(within(head).getByText('Accepted by purchase order, Dec 27, 2026')).toBeTruthy();
     expect(within(head).getByText('Gate code 4471')).toBeTruthy();
   });
@@ -493,6 +511,7 @@ describe('a cleared Start', () => {
   it('"The start date is required." at the field before the press; nothing is sent', async () => {
     const job = accept();
     await openProject(job);
+    openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     setDate('Start', '');
     fireEvent.click(screen.getByRole('button', { name: 'Save the changes' }));
