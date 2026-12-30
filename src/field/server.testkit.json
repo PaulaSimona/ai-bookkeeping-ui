@@ -1,0 +1,1304 @@
+{
+ "me": {
+  "status": 200,
+  "body": {
+   "first_name": "Dave",
+   "company": "Maple Builders",
+   "open_jobs": 1
+  },
+  "sent": null,
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "jobs": {
+  "status": 200,
+  "body": {
+   "today": "2026-12-29",
+   "offer_day": "2026-12-29",
+   "jobs": [
+    {
+     "id": "fdd45657-9319-4978-8057-353ed297fe6d",
+     "job_number": "26-001",
+     "job_name": "Maple St",
+     "site_address": "12 Maple St, Vancouver",
+     "start_date": "2026-12-09"
+    }
+   ]
+  },
+  "sent": null,
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "job": {
+  "status": 200,
+  "body": {
+   "today": "2026-12-29",
+   "offer_day": "2026-12-29",
+   "id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "job_number": "26-001",
+   "job_name": "Maple St",
+   "site_address": "12 Maple St, Vancouver",
+   "start_date": "2026-12-09",
+   "note": "",
+   "people": [
+    {
+     "id": "934b9eb6-5623-4c69-9c14-45dba115ce4c",
+     "name": "Ben Clarke"
+    },
+    {
+     "id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller"
+    },
+    {
+     "id": "2af3b341-025d-4123-988d-c7eac4e43db3",
+     "name": "Ivan Petrov"
+    },
+    {
+     "id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "name": "Tomas Reyes"
+    }
+   ],
+   "items": [
+    {
+     "id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "position": 1,
+     "description": "Slab on grade",
+     "unit": "m2",
+     "quantity": "400.000",
+     "reported_to_date": "5.000"
+    },
+    {
+     "id": "2631f50c-6363-4dd1-b939-ec345cd214be",
+     "position": 2,
+     "description": "Paint",
+     "unit": "m2",
+     "quantity": "900.000",
+     "reported_to_date": "0.000"
+    },
+    {
+     "id": "59c0b952-67a2-4681-8bab-4d985f1fed5b",
+     "position": 3,
+     "description": "Cleaning",
+     "unit": "m2",
+     "quantity": "900.000",
+     "reported_to_date": "0.000"
+    }
+   ],
+   "equipment": [
+    {
+     "id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader"
+    },
+    {
+     "id": "7611706d-f475-4aea-b252-b5b5e2f1561f",
+     "name": "Excavator"
+    },
+    {
+     "id": "aa997da3-a8d6-4339-af99-43aeea0b90a0",
+     "name": "Pump truck"
+    },
+    {
+     "id": "c18cab20-09df-4d3c-9290-9ef72088e2fb",
+     "name": "Sprayer"
+    }
+   ],
+   "days": [
+    {
+     "day": "2026-12-29",
+     "state": "missing",
+     "reports": []
+    },
+    {
+     "day": "2026-12-28",
+     "state": "missing",
+     "reports": []
+    },
+    {
+     "day": "2026-12-27",
+     "state": null,
+     "reports": []
+    },
+    {
+     "day": "2026-12-26",
+     "state": null,
+     "reports": []
+    },
+    {
+     "day": "2026-12-25",
+     "state": "missing",
+     "reports": []
+    },
+    {
+     "day": "2026-12-24",
+     "state": "missing",
+     "reports": []
+    },
+    {
+     "day": "2026-12-23",
+     "state": "sent",
+     "reports": [
+      "6146ae8c-9392-4553-9795-f95210434d62"
+     ]
+    },
+    {
+     "day": "2026-12-22",
+     "state": "missing",
+     "reports": []
+    }
+   ]
+  },
+  "sent": null,
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "one_answer": {
+  "status": 404,
+  "body": {
+   "code": "link_not_found"
+  },
+  "sent": null,
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "stored_201": {
+  "status": 201,
+  "body": {
+   "id": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "no_work": false,
+   "no_work_reason": null,
+   "no_work_note": "",
+   "note": "",
+   "more_than_job": false,
+   "replaces": null,
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:51.954885+00:00",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "quantity": "10.000",
+     "crew_hours": "8.00"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller",
+     "hours": "8.00"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "name": "Tomas Reyes",
+     "hours": "7.50"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4.00"
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "client_key": "c786b03b-6d55-4425-8d2d-54ba895bfe8e",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "replay_200_same": {
+  "status": 200,
+  "body": {
+   "id": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "no_work": false,
+   "no_work_reason": null,
+   "no_work_note": "",
+   "note": "",
+   "more_than_job": false,
+   "replaces": null,
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:51.954885+00:00",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "quantity": "10.000",
+     "crew_hours": "8.00"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller",
+     "hours": "8.00"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "name": "Tomas Reyes",
+     "hours": "7.50"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4.00"
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "client_key": "c786b03b-6d55-4425-8d2d-54ba895bfe8e",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "replay_200_changed": {
+  "status": 200,
+  "body": {
+   "id": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "no_work": false,
+   "no_work_reason": null,
+   "no_work_note": "",
+   "note": "",
+   "more_than_job": false,
+   "replaces": null,
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:51.954885+00:00",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "quantity": "10.000",
+     "crew_hours": "8.00"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller",
+     "hours": "8.00"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "name": "Tomas Reyes",
+     "hours": "7.50"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4.00"
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "client_key": "c786b03b-6d55-4425-8d2d-54ba895bfe8e",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "9"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "report_exists": {
+  "status": 409,
+  "body": {
+   "code": "report_exists",
+   "detail": "A report for this crew, job and day was already sent. You can correct it with your numbers.",
+   "report": {
+    "id": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+    "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+    "day": "2026-12-24",
+    "no_work": false,
+    "no_work_reason": null,
+    "no_work_note": "",
+    "note": "",
+    "more_than_job": false,
+    "replaces": null,
+    "current": true,
+    "may_correct": true,
+    "filled_by_kind": "foreman_link",
+    "filled_by_person": "Dave Miller",
+    "for_person": "Dave Miller",
+    "sent_at": "2026-12-30T00:43:51.954885+00:00",
+    "items": [
+     {
+      "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+      "description": "Slab on grade",
+      "quantity": "10.000",
+      "crew_hours": "8.00"
+     }
+    ],
+    "people": [
+     {
+      "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+      "name": "Dave Miller",
+      "hours": "8.00"
+     },
+     {
+      "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+      "name": "Tomas Reyes",
+      "hours": "7.50"
+     }
+    ],
+    "machines": [
+     {
+      "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+      "name": "Canary loader",
+      "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+      "hours": "4.00"
+     }
+    ]
+   }
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "client_key": "707f0f9d-4448-40bc-845e-e4f0aaa45394",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "correction_201": {
+  "status": 201,
+  "body": {
+   "id": "80310571-9ea5-452f-b4cd-b10bc72486b1",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "no_work": false,
+   "no_work_reason": null,
+   "no_work_note": "",
+   "note": "",
+   "more_than_job": false,
+   "replaces": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:52.015350+00:00",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "quantity": "10.000",
+     "crew_hours": "8.00"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller",
+     "hours": "9.00"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4.00"
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "client_key": "8bbcdc18-5b8d-4f89-9da0-f98a72cbc09f",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "9"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ],
+   "replaces": "e0918b55-16eb-4f1d-a20b-2907855a8f21"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "report_changed": {
+  "status": 409,
+  "body": {
+   "code": "report_changed",
+   "detail": "This report was corrected in the meantime. Check the report that counts now.",
+   "report": {
+    "id": "80310571-9ea5-452f-b4cd-b10bc72486b1",
+    "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+    "day": "2026-12-24",
+    "no_work": false,
+    "no_work_reason": null,
+    "no_work_note": "",
+    "note": "",
+    "more_than_job": false,
+    "replaces": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+    "current": true,
+    "may_correct": true,
+    "filled_by_kind": "foreman_link",
+    "filled_by_person": "Dave Miller",
+    "for_person": "Dave Miller",
+    "sent_at": "2026-12-30T00:43:52.015350+00:00",
+    "items": [
+     {
+      "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+      "description": "Slab on grade",
+      "quantity": "10.000",
+      "crew_hours": "8.00"
+     }
+    ],
+    "people": [
+     {
+      "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+      "name": "Dave Miller",
+      "hours": "9.00"
+     }
+    ],
+    "machines": [
+     {
+      "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+      "name": "Canary loader",
+      "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+      "hours": "4.00"
+     }
+    ]
+   }
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "client_key": "54011ae4-2a53-477b-bd37-a6d4e6b16b13",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ],
+   "replaces": "e0918b55-16eb-4f1d-a20b-2907855a8f21"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "read_report": {
+  "status": 200,
+  "body": {
+   "id": "80310571-9ea5-452f-b4cd-b10bc72486b1",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-24",
+   "no_work": false,
+   "no_work_reason": null,
+   "no_work_note": "",
+   "note": "",
+   "more_than_job": false,
+   "replaces": "e0918b55-16eb-4f1d-a20b-2907855a8f21",
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:52.015350+00:00",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "quantity": "10.000",
+     "crew_hours": "8.00"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller",
+     "hours": "9.00"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4.00"
+    }
+   ]
+  },
+  "sent": null,
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "quantity_over": {
+  "status": 409,
+  "body": {
+   "code": "quantity_over",
+   "detail": "This is more than the job has. Is it extra work?",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "unit": "m2",
+     "quantity": "400.000",
+     "to_date": "15.000",
+     "today": "1000.000"
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-25",
+   "client_key": "db5546d1-1a7f-4194-a0f2-6e5212b8ddd4",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "1000",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "quantity_over_confirmed_201": {
+  "status": 201,
+  "body": {
+   "id": "d6c67ad7-59f0-4695-8c88-d8434d3c5b1c",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-25",
+   "no_work": false,
+   "no_work_reason": null,
+   "no_work_note": "",
+   "note": "",
+   "more_than_job": true,
+   "replaces": null,
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:52.060159+00:00",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "description": "Slab on grade",
+     "quantity": "1000.000",
+     "crew_hours": "8.00"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller",
+     "hours": "8.00"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "name": "Tomas Reyes",
+     "hours": "7.50"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4.00"
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-25",
+   "client_key": "db5546d1-1a7f-4194-a0f2-6e5212b8ddd4",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "1000",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ],
+   "confirm_more": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "no_work_201": {
+  "status": 201,
+  "body": {
+   "id": "8254dc84-0665-4392-9a5b-5cd72499b471",
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-26",
+   "no_work": true,
+   "no_work_reason": "weather",
+   "no_work_note": "Rain all day.",
+   "note": "",
+   "more_than_job": false,
+   "replaces": null,
+   "current": true,
+   "may_correct": true,
+   "filled_by_kind": "foreman_link",
+   "filled_by_person": "Dave Miller",
+   "for_person": "Dave Miller",
+   "sent_at": "2026-12-30T00:43:52.073598+00:00",
+   "items": [],
+   "people": [],
+   "machines": []
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-26",
+   "client_key": "e35f8457-ce42-4745-bffe-0702f701f67f",
+   "no_work": true,
+   "no_work_reason": "weather",
+   "no_work_note": "Rain all day."
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "invalid_hours": {
+  "status": 400,
+  "body": {
+   "code": "invalid_report",
+   "detail": "The report has problems. Nothing was stored.",
+   "problems": [
+    {
+     "place": "person 1",
+     "field": "hours",
+     "code": "max_value",
+     "detail": "Too large."
+    },
+    {
+     "place": "person 2",
+     "field": "hours",
+     "code": "min_value",
+     "detail": "Too small."
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-27",
+   "client_key": "ee63dada-671f-44d6-97ca-8ff20e5ea600",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "24.25"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "-1"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "invalid_no_reason": {
+  "status": 400,
+  "body": {
+   "code": "invalid_report",
+   "detail": "The report has problems. Nothing was stored.",
+   "problems": [
+    {
+     "place": "report",
+     "field": "no_work_reason",
+     "code": "invalid",
+     "detail": "Say why there was no work."
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-27",
+   "client_key": "60ef9a6e-6313-444f-8cb6-201184653f13",
+   "no_work": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "day_too_old": {
+  "status": 400,
+  "body": {
+   "code": "day_too_old",
+   "detail": "Days more than a week ago are filled in by your office."
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-21",
+   "client_key": "2596e8ff-72aa-4619-85c8-32bedd8a2248",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "day_out_of_range": {
+  "status": 400,
+  "body": {
+   "code": "day_out_of_range",
+   "detail": "A report is for a day from the job's start to today."
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-30",
+   "client_key": "6f2d34b1-0a33-4d4c-8abc-2c19e691a7ce",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "job_after": {
+  "status": 200,
+  "body": {
+   "today": "2026-12-29",
+   "offer_day": "2026-12-29",
+   "id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "job_number": "26-001",
+   "job_name": "Maple St",
+   "site_address": "12 Maple St, Vancouver",
+   "start_date": "2026-12-09",
+   "note": "",
+   "people": [
+    {
+     "id": "934b9eb6-5623-4c69-9c14-45dba115ce4c",
+     "name": "Ben Clarke"
+    },
+    {
+     "id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "name": "Dave Miller"
+    },
+    {
+     "id": "2af3b341-025d-4123-988d-c7eac4e43db3",
+     "name": "Ivan Petrov"
+    },
+    {
+     "id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "name": "Tomas Reyes"
+    }
+   ],
+   "items": [
+    {
+     "id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "position": 1,
+     "description": "Slab on grade",
+     "unit": "m2",
+     "quantity": "400.000",
+     "reported_to_date": "1015.000"
+    },
+    {
+     "id": "2631f50c-6363-4dd1-b939-ec345cd214be",
+     "position": 2,
+     "description": "Paint",
+     "unit": "m2",
+     "quantity": "900.000",
+     "reported_to_date": "0.000"
+    },
+    {
+     "id": "59c0b952-67a2-4681-8bab-4d985f1fed5b",
+     "position": 3,
+     "description": "Cleaning",
+     "unit": "m2",
+     "quantity": "900.000",
+     "reported_to_date": "0.000"
+    }
+   ],
+   "equipment": [
+    {
+     "id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "name": "Canary loader"
+    },
+    {
+     "id": "7611706d-f475-4aea-b252-b5b5e2f1561f",
+     "name": "Excavator"
+    },
+    {
+     "id": "aa997da3-a8d6-4339-af99-43aeea0b90a0",
+     "name": "Pump truck"
+    },
+    {
+     "id": "c18cab20-09df-4d3c-9290-9ef72088e2fb",
+     "name": "Sprayer"
+    }
+   ],
+   "days": [
+    {
+     "day": "2026-12-29",
+     "state": "missing",
+     "reports": []
+    },
+    {
+     "day": "2026-12-28",
+     "state": "missing",
+     "reports": []
+    },
+    {
+     "day": "2026-12-27",
+     "state": null,
+     "reports": []
+    },
+    {
+     "day": "2026-12-26",
+     "state": "no_work",
+     "reports": [
+      "8254dc84-0665-4392-9a5b-5cd72499b471"
+     ]
+    },
+    {
+     "day": "2026-12-25",
+     "state": "sent",
+     "reports": [
+      "d6c67ad7-59f0-4695-8c88-d8434d3c5b1c"
+     ]
+    },
+    {
+     "day": "2026-12-24",
+     "state": "sent",
+     "reports": [
+      "80310571-9ea5-452f-b4cd-b10bc72486b1"
+     ]
+    },
+    {
+     "day": "2026-12-23",
+     "state": "sent",
+     "reports": [
+      "6146ae8c-9392-4553-9795-f95210434d62"
+     ]
+    },
+    {
+     "day": "2026-12-22",
+     "state": "missing",
+     "reports": []
+    }
+   ]
+  },
+  "sent": null,
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "report_locked": {
+  "status": 409,
+  "body": {
+   "code": "report_locked",
+   "detail": "Ask your office to correct it."
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-23",
+   "client_key": "f9a36b83-4ef3-4705-b8d7-e80a4c062ddd",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ],
+   "replaces": "6146ae8c-9392-4553-9795-f95210434d62"
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "send_foreign_item_404": {
+  "status": 404,
+  "body": {
+   "code": "link_not_found"
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-27",
+   "client_key": "9ae94eb8-cdd7-44bb-b72d-485b64176c5a",
+   "items": [
+    {
+     "job_item_id": "e77361cb-a42e-4c5c-8d46-255bc6103776",
+     "quantity": "1",
+     "crew_hours": "1"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ]
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ },
+ "unknown_key_400": {
+  "status": 400,
+  "body": {
+   "code": "invalid_report",
+   "detail": "The report has problems. Nothing was stored.",
+   "problems": [
+    {
+     "place": "report",
+     "field": "confirm_other_crew",
+     "code": "invalid",
+     "detail": "Not a field of this body."
+    }
+   ]
+  },
+  "sent": {
+   "job_id": "fdd45657-9319-4978-8057-353ed297fe6d",
+   "day": "2026-12-27",
+   "client_key": "ca22a1bb-01f8-44e2-b6a9-192079331e9b",
+   "items": [
+    {
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "quantity": "10",
+     "crew_hours": "8"
+    }
+   ],
+   "people": [
+    {
+     "person_id": "d350dd5a-cd2c-4c2d-8d46-63ed866c0208",
+     "hours": "8"
+    },
+    {
+     "person_id": "5d7a9bd2-8710-47c7-a03f-0e4b20a5c4bd",
+     "hours": "7.5"
+    }
+   ],
+   "machines": [
+    {
+     "machine_id": "041f64b3-7d51-46cf-9d54-1f6a19f1c9d3",
+     "job_item_id": "d97d8ea7-7d64-427a-9b0f-acd61ea60e73",
+     "hours": "4"
+    }
+   ],
+   "confirm_other_crew": true
+  },
+  "headers": {
+   "cache-control": "no-store",
+   "referrer-policy": "no-referrer",
+   "x-robots-tag": "noindex, nofollow"
+  }
+ }
+}
