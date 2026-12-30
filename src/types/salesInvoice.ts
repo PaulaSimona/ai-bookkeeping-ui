@@ -19,6 +19,8 @@ export interface SalesInvoiceLine {
   tax_treatment: TaxTreatment;
   tax_rate: string | null;
   tax_amount: string | null;
+  // INV-5 (AM-558 A 2): the line's amount, the server's own (absent on an older server).
+  amount?: string | null;
 }
 
 export interface SalesInvoicePayment {
@@ -57,6 +59,40 @@ export interface SalesInvoice {
   project_id?: string | null;
   project_name?: string | null;
   holdback_percent?: string | null;
+  // CON-7a: set at issue, 0 on every other document (absent on an older server).
+  holdback_amount?: string | null;
+  holdback_tax_deferred?: string | null;
+  holdback_tax_timing?: string | null;
+  // INV-5 (AM-558 A 2, B 4; inv5_report.md "FOR THE SCREENS"): the tax by its
+  // name for the totals ("GST 5%", "HST 13%", "Tax"), and a draft's figures.
+  // Absent on an older server.
+  tax_name?: string | null;
+  figures?: DraftFigures | null;
+}
+
+// INV-5 (AM-558 A 1, 2): what "Issue" would make now, or its refusal in its
+// own words. An object for a draft invoice with at least one line; null for
+// everything else.
+export interface DraftFigureLine {
+  id: string;
+  amount: string | null;
+  tax_rate: string | null;
+  tax_amount: string | null;
+}
+
+export interface DraftFigures {
+  issue_date: string | null;
+  currency: string | null;
+  lines: DraftFigureLine[];
+  subtotal: string | null;
+  holdback_percent: string | null;
+  holdback: string | null;
+  tax: string | null;
+  tax_on_holdback: string | null;
+  tax_waits: boolean;
+  total: string | null;
+  tax_name: string | null;
+  refused: { detail: string; error_code?: string | null } | null;
 }
 
 // Client-authored line input — the server computes all money. The client NEVER

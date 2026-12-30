@@ -94,6 +94,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
   const isIssuedLike = ['issued', 'sent', 'partial', 'paid'].includes(invoice.status);
   const canVoid = invoice.status === 'issued' || invoice.status === 'sent';
   const canPay = ['issued', 'sent', 'partial'].includes(invoice.status);
+  const sendIsMain = invoice.status === 'issued';
 
   const pdfLabel = isDraft ? 'Preview (draft)' : 'PDF';
 
@@ -137,7 +138,8 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
         )}
         {canWrite && isIssuedLike && (
           <>
-            <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('send')}>Send</button>
+            {/* INV-5U (AM-558 C 3): after "Issue" the blue button is "Send"; after "Send" there is none. */}
+            <button className={sendIsMain ? primaryBtn + PHONE_BTN + PHONE_MAIN : secondaryBtn + PHONE_BTN} onClick={() => openDialog('send')}>Send</button>
             {canPay && <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('payment')}>Record payment</button>}
             <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('credit')}>Credit note</button>
             {canVoid && <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('void')}>Void</button>}

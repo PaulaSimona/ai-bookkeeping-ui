@@ -37,3 +37,47 @@ export const quantityWords = (q: string | null | undefined): string => {
   if (!m) return q;
   return m[2] ? `${m[1]}.${m[2]}` : m[1];
 };
+
+// INV-5U (AM-558 C): the page of an invoice. Every number on it is the
+// server's: the words below only arrange the server's strings; nothing here
+// adds, subtracts or multiplies a number.
+export const DRAFT_NUMBER = 'The number is given when you issue it.';
+export const HOLDBACK_TAX_WAITS = 'Tax on the holdback is charged when the holdback is billed.';
+export const T_WORK = 'Work';
+export const T_DUE_NOW = 'Due now';
+export const T_SUBTOTAL = 'Subtotal';
+export const T_TOTAL = 'Total';
+export const T_TAX = 'Tax';
+export const T_AMOUNT = 'Amount';
+export const lessHoldback = (percentWords: string) => `Less holdback ${percentWords}`;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "2026-12-30" → "Dec 30, 2026" (AM-558 B 3, C 3). Read from the string alone:
+// no clock, no time zone. Anything else as it came; none is a dash.
+export const dateWords = (iso: string | null | undefined): string => {
+  if (iso == null || iso === '') return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const month = MONTHS[Number(m[2]) - 1];
+  const day = Number(m[3]);
+  if (!month || day < 1 || day > 31) return iso;
+  return `${month} ${day}, ${m[1]}`;
+};
+
+// A line's frozen rate, a fraction as the server keeps it ("0.0500"), in
+// percent words ("5%"): the decimal point moved two places in the string,
+// no arithmetic. Anything that is not such a string: null (the caller keeps
+// its words).
+export const rateWords = (rate: string | null | undefined): string | null => {
+  if (rate == null) return null;
+  const m = /^(\d+)(?:\.(\d*))?$/.exec(rate);
+  if (!m) return null;
+  const frac = (m[2] ?? '').padEnd(2, '0');
+  const whole = (m[1] + frac.slice(0, 2)).replace(/^0+(?=\d)/, '');
+  const rest = frac.slice(2).replace(/0+$/, '');
+  return `${whole}${rest ? `.${rest}` : ''}%`;
+};
+
+// A money string the server gave is 0 ("0", "0.00", "-0.00"): read, not computed.
+export const isZeroMoney = (v: string | null | undefined): boolean => v == null || /^-?0*(\.0*)?$/.test(v) || v === '';
