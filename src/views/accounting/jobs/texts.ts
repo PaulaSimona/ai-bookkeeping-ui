@@ -207,8 +207,10 @@ export const FOUND_WORDS: Record<string, string> = {
   documents: 'documents',
   bank_lines: 'bank lines',
   daily_reports: 'daily reports',
+  // AM-555 B 10: progress_invoices and sales_invoices are both "invoices", said once.
+  progress_invoices: 'invoices',
 };
-export const foundWords = (codes: string[]) => `Found: ${codes.map((c) => FOUND_WORDS[c] ?? c).join(', ')}.`;
+export const foundWords = (codes: string[]) => `Found: ${[...new Set(codes.map((c) => FOUND_WORDS[c] ?? c))].join(', ')}.`;
 export const T_CLOSE_INSTEAD = 'Close it instead';
 export const T_UNDONE = 'This acceptance was undone. The job keeps only its number.';
 export const T_OPEN_ESTIMATE = 'Open the estimate';
@@ -231,14 +233,17 @@ export const T_ROW_INVOICES = 'Invoices';
 export const T_ROW_CREW = "Crew and foreman's link";
 export const T_ROW_WORK = 'Work, prices and papers';
 export const T_ROW_COSTS = 'Costs in the books';
-export const reportsFact = (sent: number, missing: number) => `${sent} sent, ${missing} missing`;
+// AM-555 B 6: a part that is 0 is left out; nothing at all: "None yet".
+export const T_NONE_YET = 'None yet';
+const factParts = (parts: [number, string][]) => parts.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(', ') || T_NONE_YET;
+export const reportsFact = (sent: number, missing: number) => factParts([[sent, 'sent'], [missing, 'missing']]);
 export const itemsFact = (n: number, po: string) => `${n === 1 ? '1 item' : `${n} items`}${po ? `, PO ${po}` : ''}`;
 export const T_EDIT_PROJECT = 'Edit the project';
 
 // ── CON-7U commit 2: the row "Invoices" and "Make invoice" (AM-551 B–E) ──────
 export const workReady = (amount: string) => `Work ready to invoice: ${amount}`;
 export const T_MAKE_INVOICE = 'Make invoice';
-export const invoicesFact = (sent: number, drafts: number) => `${sent} sent, ${drafts} draft`;
+export const invoicesFact = (sent: number, drafts: number) => factParts([[sent, 'sent'], [drafts, 'draft']]);
 export const T_INVOICES_FAILED = 'Could not load the invoices of this job.';
 export const INVOICE_STATE: Record<string, string> = { draft: 'Draft', issued: 'Issued', sent: 'Sent', partial: 'Partly paid', paid: 'Paid', voided: 'Voided' };
 // "Progress invoice 2 · #1014 · Jan 31, 2027 · Sent · $16,771.86": a part the server does not give is left out.
@@ -282,3 +287,16 @@ export const T_DRAFT_READY = 'Your draft is ready. Check it, then press Issue.';
 export const daysWithoutTerm = (days: number) => `The job says ${days} days. Choose the due date on the invoice.`;
 export const T_CHANGE_ON_JOB = "Change the quantities on the job's page.";
 export const T_BOOKS_PROJECT = 'Project';
+
+// ── CON-7U commit 5 (AM-555 B) ───────────────────────────────────────────────
+// 1. A draft that waits, in "Needs you today".
+export const draftWaits = (number: number) => `Progress invoice ${number} is a draft. Check it and issue it.`;
+export const draftsWait = (n: number) => `${n} progress invoices are drafts.`;
+export const T_OPEN_DRAFT = 'Open';
+// 2. Make invoice: the items with nothing to propose, closed together.
+export const nothingNew = (n: number) => (n === 1 ? '1 item with nothing new reported' : `${n} items with nothing new reported`);
+// 7. Work, prices and papers.
+export const T_SHOW_COSTS = 'Show planned costs';
+export const T_HIDE_COSTS = 'Hide planned costs';
+export const quantityTimesPrice = (quantity: string, price: string) => `${quantity} × ${price}`;
+export const reportedLine = (quantity: string) => `Reported ${quantity}`;

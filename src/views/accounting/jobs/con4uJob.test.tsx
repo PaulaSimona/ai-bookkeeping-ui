@@ -193,12 +193,17 @@ describe('the head, the people, the items', () => {
     const job = accept();
     await openProject(job);
     openRow('Work, prices and papers'); // CON-7U: the part stands in this row
-    expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).toBeTruthy();
+    // CON-7U (AM-555 B 7): what the client sees first; the hours, the planned
+    // costs and the private line behind "Show planned costs".
     const row = within(within(part()).getByRole('table')).getAllByRole('row')[1];
     const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
     // CON-6O (AM-542 D 4): "Reported to date" after the quantity.
-    expect(cells.slice(0, 6)).toEqual([job.items[0].description, `400 ${job.items[0].unit}`, `0 ${job.items[0].unit}`, '$156.85', '$62,740.00', '80.00']);
-    expect(cells.slice(6)).toEqual(['$18,560.00', '$4,800.00', '$25,680.00', '$0.00', '$49,040.00']);
+    expect(cells).toEqual([job.items[0].description, `400 ${job.items[0].unit}`, `0 ${job.items[0].unit}`, '$156.85', '$62,740.00']);
+    expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).not.toBeVisible();
+    fireEvent.click(within(part()).getByRole('button', { name: 'Show planned costs' }));
+    expect(screen.getByText('Your costs stay with you. The foreman and the client never see them.')).toBeVisible();
+    const costs = within(within(part()).getAllByRole('table')[1]).getAllByRole('row')[1];
+    expect(within(costs).getAllByRole('cell').map((c) => c.textContent)).toEqual([job.items[0].description, '80.00', '$18,560.00', '$4,800.00', '$25,680.00', '$0.00', '$49,040.00']);
   });
 
   it('60 items and a name of 200 letters stand on the page', async () => {
@@ -486,6 +491,7 @@ describe('undo the acceptance', () => {
       'No e-mail goes out: Dave Miller is not told. Tell them yourself.',
     ]);
     const confirm = within(dialog).getByRole('button', { name: 'Undo the acceptance' });
+    const reads = sentOf('GET', /\/projects\/[^/]+\/report\//).length;
     act(() => {
       confirm.click();
       confirm.click();
@@ -497,7 +503,9 @@ describe('undo the acceptance', () => {
     openRow("Crew and foreman's link"); // CON-7U: Change and the e-mail stand in this row
     for (const name of ['Change', 'Send the job by e-mail']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(w.js.of('org-1').emails.filter((m) => m.kind !== 'opened')).toHaveLength(0);
-    await waitFor(() => expect(screen.getByText('Archived')).toBeTruthy());
+    // CON-7U (AM-555 B 7): the project's own block ("Archived") is left out on a
+    // job's page; the project is read again after the undo.
+    await waitFor(() => expect(sentOf('GET', /\/projects\/[^/]+\/report\//).length).toBe(reads + 1));
   });
 
   it('job_carries_something: the server\'s sentence, what was found in words, "Close it instead"', async () => {

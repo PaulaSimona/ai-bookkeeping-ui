@@ -58,6 +58,11 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   const [noteError, setNoteError] = useState<string | null>(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [fullOpen, setFullOpen] = useState(false);
+  const [quietOpen, setQuietOpen] = useState(false);
+  // AM-555 B 2: an item typed into leaves "nothing new reported" when its field
+  // is left (never under the typing hand: the field keeps its focus).
+  const [typing, setTyping] = useState<ReadonlySet<string>>(() => new Set());
+  const [typed, setTyped] = useState<ReadonlySet<string>>(() => new Set());
   const [top, setTop] = useState<string | null>(null);
   const [over, setOver] = useState<{ words: string; items: Record<string, string> } | null>(null);
   const [confirmAsk, setConfirmAsk] = useState(false);
@@ -182,24 +187,30 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
 
   const type = (id: string, raw: string) => {
     setFields((f) => ({ ...f, [id]: { raw, error: null } }));
+    setTyping((t) => (t.has(id) ? t : new Set(t).add(id)));
     setOver(null);
     setConfirmAsk(false);
     setTop(null);
   };
   // Leaving the field: what it shows is what is sent (C 6).
-  const leave = (id: string) =>
+  const leave = (id: string) => {
+    if (typing.has(id)) setTyped((t) => new Set(t).add(id));
     setFields((f) => {
       const read = readQuantity(f[id]?.raw ?? '');
       return { ...f, [id]: read.ok ? { raw: read.text, error: null } : { raw: f[id].raw, error: read.error } };
     });
+  };
 
   const focusFirstError = () =>
     setTimeout(() => {
       formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     }, 0);
 
+  // AM-555 B 5: "Make the draft" cannot be pressed while the server's work is
+  // 0.00: the figures shown are the answer for what is typed (none asked since).
+  const workZero = !!figures && isZero(figures.work) && !asking && bodyKey === lastAsked.current;
   const make = async (confirmOver: boolean) => {
-    if (busy || first.kind !== 'ready') return;
+    if (busy || first.kind !== 'ready' || workZero) return;
     // Every field read as it is sent; a wrong one stops here.
     let wrong = false;
     const read: Record<string, Field> = {};
@@ -307,7 +318,22 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   const shownItem = (id: string) => figures?.items.find((i) => i.job_item_id === id) ?? null;
   // Items with nothing left (the server's `left`), not typed into: closed together.
   const full = items.filter((i) => i.left != null && isZero(i.left) && isZero(readOk(fields[i.job_item_id]?.raw ?? '') ?? '1') && !over?.items[i.job_item_id]);
-  const open = items.filter((i) => !full.includes(i));
+  // AM-555 B 2: nothing to propose (proposed 0, field 0, something left, no
+  // refusal, not typed into): closed together under the others; when every
+  // other item is such an item, they stand open.
+  const quietAll = items.filter(
+    (i) =>
+      !full.includes(i) &&
+      isZero(i.proposed) &&
+      i.left != null &&
+      !isZero(i.left) &&
+      !typed.has(i.job_item_id) &&
+      (typing.has(i.job_item_id) || isZero(readOk(fields[i.job_item_id]?.raw ?? '') ?? '1')) &&
+      !fields[i.job_item_id]?.error &&
+      !over?.items[i.job_item_id],
+  );
+  const quiet = quietAll.length === items.length - full.length ? [] : quietAll;
+  const open = items.filter((i) => !full.includes(i) && !quiet.includes(i));
   const proposedSome = p0.items.some((i) => !isZero(i.this));
 
   const itemRow = (item: PreviewItem) => {
@@ -348,7 +374,8 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
             {error && (
               <p id={`${fid}-error`} className="mt-1 text-sm text-red-700">
                 {error}
-                {overLeft != null && ` ${T.leftWords(overLeft)}`}
+                {/* AM-555 B 4: "Left: 400" only when "All that is left (400)" does not stand under it. */}
+                {overLeft != null && !(item.left != null && !isZero(item.left)) && ` ${T.leftWords(overLeft)}`}
               </p>
             )}
             {item.left != null && !isZero(item.left) && (
@@ -390,6 +417,19 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
         }}
       >
         <ul className="space-y-2">{open.map(itemRow)}</ul>
+        {quiet.length > 0 && (
+          <div className="mt-2 rounded-xl border border-gray-200">
+            <button type="button" aria-expanded={quietOpen} className="flex min-h-12 w-full items-center justify-between px-3 text-left text-sm font-medium text-gray-800" onClick={() => setQuietOpen((o) => !o)}>
+              {T.nothingNew(quiet.length)}
+              <span aria-hidden="true" className={`text-gray-400 ${quietOpen ? 'rotate-90' : ''}`}>
+                ›
+              </span>
+            </button>
+            <ul hidden={!quietOpen} className="space-y-2 px-2 pb-2">
+              {quiet.map(itemRow)}
+            </ul>
+          </div>
+        )}
         {full.length > 0 && (
           <div className="mt-2 rounded-xl border border-gray-200">
             <button type="button" aria-expanded={fullOpen} className="flex min-h-12 w-full items-center justify-between px-3 text-left text-sm font-medium text-gray-800" onClick={() => setFullOpen((o) => !o)}>
@@ -485,7 +525,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
         )}
         <Banner text={top} className="mt-4" />
         <div className="mt-4">
-          <button type="submit" className={buttonCls} aria-disabled={busy || undefined}>
+          <button type="submit" className={buttonCls} aria-disabled={busy || workZero || undefined}>
             {busy ? T.T_MAKING_DRAFT : T.T_MAKE_DRAFT}
           </button>
         </div>

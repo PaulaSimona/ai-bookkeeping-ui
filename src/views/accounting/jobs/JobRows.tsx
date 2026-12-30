@@ -151,7 +151,8 @@ export const Figures: FC<{ job: Job; preview: PreviewState }> = ({ job, preview 
 };
 
 // ── Needs you today (AM-550 C 2) ─────────────────────────────────────────────
-// At most three lines, each with one button; nothing to do: no part.
+// At most four lines (AM-555 B 1: the draft that waits), each with one button;
+// nothing to do: no part.
 export type Line = { key: string; words: string; button: ReactNode };
 
 export const NeedsYou: FC<{ lines: Line[]; after?: ReactNode }> = ({ lines, after }) => {
@@ -163,7 +164,7 @@ export const NeedsYou: FC<{ lines: Line[]; after?: ReactNode }> = ({ lines, afte
         {T.T_NEEDS_YOU}
       </h2>
       <ul className="mt-1">
-        {lines.slice(0, 3).map((l) => (
+        {lines.slice(0, 4).map((l) => (
           // CON-7U walk: the button stays beside its words at every width.
           <li key={l.key} className="flex items-center justify-between gap-3 border-t border-amber-200 py-2 first:border-t-0">
             <span className="min-w-0 flex-1 break-words text-[15px] text-gray-900">{l.words}</span>
@@ -249,4 +250,10 @@ export const SecondButton: FC<{ words: string; busy?: boolean; onPress: () => vo
   <button type="button" className={button2Cls} aria-disabled={busy || undefined} onClick={() => !busy && onPress()}>
     {words}
   </button>
+);
+
+// AM-555 B 9: a part inside an open row has no frame and no shadow of its own
+// (no card inside a card); its words line up with the row's name.
+export const RowPart: FC<{ className?: string; children: ReactNode }> = ({ className = '', children }) => (
+  <div className={`mt-5 px-3 sm:px-1 ${className}`.trim()}>{children}</div>
 );

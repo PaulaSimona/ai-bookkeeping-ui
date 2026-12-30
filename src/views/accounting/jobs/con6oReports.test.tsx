@@ -406,7 +406,8 @@ describe('a closed job (D 6), another business, the items\' table (D 4), the wor
     // CON-7U: "Needs you today" now stands first in the job's section: the items' own cards.
     const items = within(part).getByRole('heading', { level: 3, name: 'Items' }).parentElement as HTMLElement;
     const card = within(items).getAllByRole('listitem')[0];
-    expect(card.textContent).toContain(`Reported to date12.5 ${job.items[0].unit}`);
+    // CON-7U (AM-555 B 7): on a phone, "400 m2 × $156.85", the total, "Reported 12.5 m2".
+    expect(card.textContent).toBe(`${job.items[0].description}400 ${job.items[0].unit} × $156.85$62,740.00Reported 12.5 ${job.items[0].unit}`);
   });
 
   it('the other word for a cost is nowhere: not on the screens, not in the files', async () => {

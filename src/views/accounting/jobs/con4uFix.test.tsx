@@ -434,6 +434,7 @@ describe('F-13: the words', () => {
     const mail = screen.getByRole('heading', { level: 3, name: 'The e-mail' }).closest('div') as HTMLElement;
     expect(within(mail.parentElement as HTMLElement).getByText('Sue Super gets a copy.')).toBeTruthy();
     openRow('Work, prices and papers'); // CON-7U: the items stand in this row
+    fireEvent.click(screen.getByRole('button', { name: 'Show planned costs' })); // CON-7U (AM-555 B 7): the costs are closed
     expect(screen.getByRole('columnheader', { name: 'All costs' })).toBeTruthy();
   });
 });

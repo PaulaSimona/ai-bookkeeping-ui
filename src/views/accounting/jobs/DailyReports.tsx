@@ -19,7 +19,6 @@
 // them in, so "Needs you today" and this row read them once; its "Fill in"
 // (`ask`) opens the form of that day here. Nothing else changes inside.
 import { useEffect, useId, useRef, useState, type FC } from 'react';
-import { Card } from '@/components/t2/Card';
 import { DAYS_AT_ONCE, useJobDays, useReport, type Day, type DayReport, type Report } from '@/hooks/useDailyReports';
 import type { Job } from '@/hooks/useJobs';
 import { button2Cls } from '@/views/accounting/construction/parts';
@@ -220,7 +219,8 @@ export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChang
 
   return (
     <section id={DAILY_REPORTS_ID} aria-labelledby={`${DAILY_REPORTS_ID}-title`} className="mt-4">
-      <Card padding>
+      {/* AM-555 B 9: no card inside the row's card. */}
+      <div className="px-3 sm:px-1">
         {/* CON-7U: the row's head already says "Daily reports"; the heading is for screen readers only. */}
         <h3 id={`${DAILY_REPORTS_ID}-title`} tabIndex={-1} className="sr-only">
           {R.T_DAILY_REPORTS}
@@ -269,7 +269,7 @@ export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChang
             {R.T_DAYS_FAILED}
           </p>
         )}
-      </Card>
+      </div>
     </section>
   );
 };

@@ -42,7 +42,7 @@
 // report in "Costs in the books". The head: the job's name, "Job … · client",
 // its state.
 import { createContext, useContext, useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { showPhone } from '@/hooks/useConstructionSetup';
@@ -81,8 +81,8 @@ import { DailyReports, useDailyDays, type Ask } from './DailyReports';
 import { ForemanLink } from './ForemanLink';
 import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, firstName } from './reportTexts';
 import { T_REPORTED } from './reportTexts';
-import { Figures, LinkSaid, NeedsYou, Row, SecondButton, missingLine, useLinkCopy, useRows, type Line } from './JobRows';
-import { isZero, useJobPreview } from '@/hooks/useProgressInvoice';
+import { Figures, LinkSaid, NeedsYou, Row, RowPart, SecondButton, missingLine, useLinkCopy, useRows, type Line } from './JobRows';
+import { invoicePath, isZero, useJobPreview } from '@/hooks/useProgressInvoice';
 import { JobInvoices, NEW_INVOICE, invoicesFact, useInvoiceParam } from './JobInvoices';
 import { MakeInvoice } from './MakeInvoice';
 
@@ -207,7 +207,9 @@ const fieldProblems = (res: Res, fields: string[]): { at: Record<string, string>
 // heading, details and Edit (row "Work, prices and papers", at the end), and
 // its report (row "Costs in the books", with its short fact).
 export interface ProjectParts {
-  project: ReactNode;
+  // AM-555 B 7: "Edit the project" and its form (the project's own block, which
+  // repeats the head, is left out on a job's page).
+  edit: ReactNode;
   costs: ReactNode;
   costsFact: string | null;
 }
@@ -267,6 +269,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   const preview = useJobPreview(job.id, !undone, previewRound);
   const link = useLinkCopy(job.foreman);
   const invoice = useInvoiceParam();
+  const navigate = useNavigate();
 
   const take = (next: Job) => {
     pj.setJob(next);
@@ -314,8 +317,32 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
       ),
     });
   }
+  // AM-555 B 1: a progress invoice of the job that is a draft (the server's
+  // list, a deleted one never in it). One: "Open" opens it in the books; two
+  // or more: "Open" opens the row "Invoices". "Open" is blue only when there
+  // is no "Make invoice".
+  const workReady = open && preview.kind === 'preview' && !isZero(preview.preview.proposed_total);
+  const drafts = open && preview.kind === 'preview' ? preview.preview.earlier.filter((e) => e.state === 'draft') : [];
+  if (drafts.length > 0) {
+    const one = drafts.length === 1 ? drafts[0] : null;
+    const press = () => {
+      if (one?.invoice_id) navigate(invoicePath(one.invoice_id));
+      else rows.open('invoices', false);
+    };
+    lines.push({
+      key: 'draft',
+      words: one ? T.draftWaits(one.number) : T.draftsWait(drafts.length),
+      button: workReady ? (
+        <SecondButton words={T.T_OPEN_DRAFT} onPress={press} />
+      ) : (
+        <button type="button" className={buttonCls} onClick={press}>
+          {T.T_OPEN_DRAFT}
+        </button>
+      ),
+    });
+  }
   // AM-550 C 2: the work proposed now, above 0 (the server's proposed_total).
-  if (open && preview.kind === 'preview' && !isZero(preview.preview.proposed_total)) {
+  if (workReady && preview.kind === 'preview') {
     lines.push({
       key: 'work',
       words: T.workReady(money(preview.preview.proposed_total)),
@@ -391,7 +418,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
             {open && <Email job={job} offer={offer} onOffer={setOffer} onJob={take} onState={onState} />}
           </Row>
           <Row k="work" rows={rows} title={T.T_ROW_WORK} fact={T.itemsFact(job.items.length, job.client_po)}>
-            <Card padding className="mt-4">
+            <RowPart>
               <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
                 <Detail term={T.T_CLIENT}>{job.client_name || T.T_NONE}</Detail>
                 <Detail term={T.T_SITE}>{job.site_address || T.T_NONE}</Detail>
@@ -421,28 +448,35 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
                   </Detail>
                 </dl>
               )}
-            </Card>
+            </RowPart>
             <Items job={job} />
             <PaperOfJob job={job} undone={undone} onJob={take} onState={onState} />
-            {!undone && (
-              <Closing
-                job={job}
-                pj={pj}
-                today={today}
-                onJob={take}
-                onClear={clear}
-                onAnnounce={announce}
-                onState={onState}
-                onChangePeople={() => {
-                  pj.setCloseOpen(false);
-                  setEditing(true);
-                  rows.open('crew', false);
-                  focusLater(() => peopleRef.current);
-                }}
-              />
-            )}
-            <JobUndo pj={pj} onProject={onProject} />
-            {parts?.project}
+            {/* AM-555 B 7: "Close the job", "Edit the project" and "Undo the
+                acceptance" in one place at the end, without a card of their own.
+                The same place for an undone job, so the undo's words stay. */}
+            <RowPart className={undone ? '' : 'border-t border-gray-200 pt-4'}>
+              <div className="flex flex-wrap items-center gap-3">
+                {!undone && (
+                  <Closing
+                    job={job}
+                    pj={pj}
+                    today={today}
+                    onJob={take}
+                    onClear={clear}
+                    onAnnounce={announce}
+                    onState={onState}
+                    onChangePeople={() => {
+                      pj.setCloseOpen(false);
+                      setEditing(true);
+                      rows.open('crew', false);
+                      focusLater(() => peopleRef.current);
+                    }}
+                  />
+                )}
+                {!undone && parts?.edit}
+                <JobUndo pj={pj} onProject={onProject} bare />
+              </div>
+            </RowPart>
           </Row>
           <Row k="costs" rows={rows} title={T.T_ROW_COSTS} fact={parts?.costsFact ?? null}>
             {parts?.costs}
@@ -505,7 +539,7 @@ const People: FC<{
 }> = ({ job, open, editing, onEditing, headingRef, onJob, onClear, onAnnounce, onState, onOffer }) => {
   const changeRef = useRef<HTMLButtonElement>(null);
   return (
-    <Card padding className="mt-4">
+    <RowPart>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
           {T.T_PEOPLE}
@@ -557,7 +591,7 @@ const People: FC<{
           <Detail term={T.T_FINISH}>{job.finish_date ? longDay(job.finish_date) : T.T_NONE}</Detail>
         </dl>
       )}
-    </Card>
+    </RowPart>
   );
 };
 
@@ -702,7 +736,7 @@ const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | nu
   };
 
   return (
-    <Card padding className="mt-4">
+    <RowPart>
       <h3 className="text-base font-semibold text-gray-900">{T.T_EMAIL}</h3>
       <div className="mt-2 space-y-1 text-sm text-gray-700">
         {words.map((w) => (
@@ -715,7 +749,8 @@ const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | nu
             {busy ? T.T_SENDING : T.sendTo(offer.full_name)}
           </button>
         )}
-        <button type="button" className={offer ? button2Cls : buttonCls} aria-disabled={busy} onClick={() => void send()}>
+        {/* AM-555 B 9: "Send the job by e-mail" is the second kind of button. */}
+        <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => void send()}>
           {busy && !offer ? T.T_SENDING : T.T_SEND_EMAIL}
         </button>
       </div>
@@ -724,7 +759,7 @@ const Email: FC<{ job: Job; offer: JobPerson | null; onOffer: (p: JobPerson | nu
           {answer.words}
         </p>
       )}
-    </Card>
+    </RowPart>
   );
 };
 
@@ -781,7 +816,7 @@ const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void; onS
   }, [paper]);
 
   return (
-    <Card padding className="mt-4">
+    <RowPart>
       <h3 className="text-base font-semibold text-gray-900">{T.T_PAPER}</h3>
       {file ? (
         <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -825,7 +860,7 @@ const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void; onS
           </button>
         </div>
       )}
-    </Card>
+    </RowPart>
   );
 };
 
@@ -833,73 +868,113 @@ const PaperOfJob: FC<{ job: Job; undone: boolean; onJob: (job: Job) => void; onS
 const COSTS = ['crew_cost', 'equipment_cost', 'material_cost', 'subcontractor_cost', 'item_cost'] as const;
 const qty = (q: string, unit: string) => `${Number(q).toLocaleString('en-CA', { maximumFractionDigits: 3 })} ${unit}`.trim();
 
-const Items: FC<{ job: Job }> = ({ job }) => (
-  <Card padding className="mt-4">
-    <h3 className="text-base font-semibold text-gray-900">{T.T_ITEMS}</h3>
-    <p className="mt-1 text-sm text-gray-700">{T.T_COSTS_PRIVATE}</p>
-    <div className="mt-3 hidden overflow-x-auto md:block">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-gray-200 text-left text-xs text-gray-600">
-            <th className="py-2 pr-3 font-medium">{T.T_ITEM}</th>
-            <th className="py-2 pr-3 text-right font-medium">{T.T_QUANTITY}</th>
-            <th className="py-2 pr-3 text-right font-medium">{T_REPORTED}</th>
-            <th className="py-2 pr-3 text-right font-medium">{T.T_UNIT_PRICE}</th>
-            <th className="py-2 pr-3 text-right font-medium">{T.T_TOTAL}</th>
-            <th className="py-2 pr-3 text-right font-medium">{T.T_CREW_HOURS}</th>
-            {COSTS.map((c) => (
-              <th key={c} className="py-2 pr-3 text-right font-medium">
-                {T.COST_WORDS[c]}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {job.items.map((i) => (
-            <tr key={i.position} className="border-b border-gray-100 align-top">
-              <td className="max-w-xs break-words py-2 pr-3 text-gray-900">{i.description}</td>
-              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{qty(i.quantity, i.unit)}</td>
-              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit)}</td>
-              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.unit_price)}</td>
-              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.item_total)}</td>
-              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.crew_hours}</td>
-              {COSTS.map((c) => (
-                <td key={c} className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">
-                  {money(i[c])}
-                </td>
-              ))}
+// AM-555 B 7: the items with what the client sees (Item, Quantity, Reported to
+// date, Unit price, Total); the hours and the planned costs behind "Show
+// planned costs", with the words that they stay with you. On a phone an item
+// is its name, "400 m2 × $156.85" with the total at the right, and "Reported 40 m2".
+const Items: FC<{ job: Job }> = ({ job }) => {
+  const [costsOpen, setCostsOpen] = useState(false);
+  const costsId = useId();
+  const reported = (i: Job['items'][number]) => (i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit));
+  return (
+    <RowPart>
+      <h3 className="text-base font-semibold text-gray-900">{T.T_ITEMS}</h3>
+      <div className="mt-3 hidden overflow-x-auto md:block">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-gray-200 text-left text-xs text-gray-600">
+              <th className="py-2 pr-3 font-medium">{T.T_ITEM}</th>
+              <th className="py-2 pr-3 text-right font-medium">{T.T_QUANTITY}</th>
+              <th className="py-2 pr-3 text-right font-medium">{T_REPORTED}</th>
+              <th className="py-2 pr-3 text-right font-medium">{T.T_UNIT_PRICE}</th>
+              <th className="py-2 pr-3 text-right font-medium">{T.T_TOTAL}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-    <ul className="mt-3 space-y-3 md:hidden">
-      {job.items.map((i) => (
-        <li key={i.position} className="rounded-lg border border-gray-200 p-3">
-          <p className="break-words text-sm font-medium text-gray-900">{i.description}</p>
-          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-            <dt className="text-gray-600">{T.T_QUANTITY}</dt>
-            <dd className="text-right tabular-nums">{qty(i.quantity, i.unit)}</dd>
-            <dt className="text-gray-600">{T_REPORTED}</dt>
-            <dd className="text-right tabular-nums">{i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit)}</dd>
-            <dt className="text-gray-600">{T.T_UNIT_PRICE}</dt>
-            <dd className="text-right tabular-nums">{money(i.unit_price)}</dd>
-            <dt className="text-gray-600">{T.T_TOTAL}</dt>
-            <dd className="text-right tabular-nums">{money(i.item_total)}</dd>
-            <dt className="text-gray-600">{T.T_CREW_HOURS}</dt>
-            <dd className="text-right tabular-nums">{i.crew_hours}</dd>
-            {COSTS.map((c) => (
-              <div key={c} className="contents">
-                <dt className="text-gray-600">{`${T.T_PLANNED_COST} · ${T.COST_WORDS[c]}`}</dt>
-                <dd className="text-right tabular-nums">{money(i[c])}</dd>
-              </div>
+          </thead>
+          <tbody>
+            {job.items.map((i) => (
+              <tr key={i.position} className="border-b border-gray-100 align-top">
+                <td className="max-w-xs break-words py-2 pr-3 text-gray-900">{i.description}</td>
+                <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{qty(i.quantity, i.unit)}</td>
+                <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{reported(i)}</td>
+                <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.unit_price)}</td>
+                <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.item_total)}</td>
+              </tr>
             ))}
-          </dl>
-        </li>
-      ))}
-    </ul>
-  </Card>
-);
+          </tbody>
+        </table>
+      </div>
+      <ul className="mt-2 divide-y divide-gray-100 md:hidden">
+        {job.items.map((i) => (
+          <li key={i.position} className="py-2.5">
+            <p className="break-words text-sm font-medium text-gray-900">{i.description}</p>
+            <p className="mt-0.5 flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 tabular-nums text-gray-700">{T.quantityTimesPrice(qty(i.quantity, i.unit), money(i.unit_price))}</span>
+              <span className="shrink-0 whitespace-nowrap font-medium tabular-nums text-gray-900">{money(i.item_total)}</span>
+            </p>
+            {i.reported_to_date !== undefined && <p className="mt-0.5 text-sm tabular-nums text-gray-600">{T.reportedLine(reported(i))}</p>}
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        aria-expanded={costsOpen}
+        aria-controls={costsId}
+        className="mt-3 min-h-11 text-sm font-medium text-[var(--color-primary)] underline underline-offset-2"
+        onClick={() => setCostsOpen((o) => !o)}
+      >
+        {costsOpen ? T.T_HIDE_COSTS : T.T_SHOW_COSTS}
+      </button>
+      <div id={costsId} hidden={!costsOpen}>
+        <p className="mt-1 text-sm text-gray-700">{T.T_COSTS_PRIVATE}</p>
+        <div className="mt-3 hidden overflow-x-auto md:block">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-200 text-left text-xs text-gray-600">
+                <th className="py-2 pr-3 font-medium">{T.T_ITEM}</th>
+                <th className="py-2 pr-3 text-right font-medium">{T.T_CREW_HOURS}</th>
+                {COSTS.map((c) => (
+                  <th key={c} className="py-2 pr-3 text-right font-medium">
+                    {T.COST_WORDS[c]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {job.items.map((i) => (
+                <tr key={i.position} className="border-b border-gray-100 align-top">
+                  <td className="max-w-xs break-words py-2 pr-3 text-gray-900">{i.description}</td>
+                  <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.crew_hours}</td>
+                  {COSTS.map((c) => (
+                    <td key={c} className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">
+                      {money(i[c])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <ul className="mt-2 divide-y divide-gray-100 md:hidden">
+          {job.items.map((i) => (
+            <li key={i.position} className="py-2.5">
+              <p className="break-words text-sm font-medium text-gray-900">{i.description}</p>
+              <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                <dt className="text-gray-600">{T.T_CREW_HOURS}</dt>
+                <dd className="text-right tabular-nums">{i.crew_hours}</dd>
+                {COSTS.map((c) => (
+                  <div key={c} className="contents">
+                    <dt className="text-gray-600">{`${T.T_PLANNED_COST} · ${T.COST_WORDS[c]}`}</dt>
+                    <dd className="text-right tabular-nums">{money(i[c])}</dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </RowPart>
+  );
+};
 
 // ── Close, closed, reopen ────────────────────────────────────────────────────
 export const CLOSE_PART_ID = 'job-close';
@@ -943,7 +1018,7 @@ const Closing: FC<{
       setReopenWords(after.kind === 'unread' ? T.T_ACTION_CHECK_FAILED : detailOf(after.res) ?? T.T_REOPEN_FAILED);
     };
     return (
-      <Card padding className="mt-4">
+      <div className="basis-full">
         <p className="text-sm font-medium text-gray-900">{T.closedWords(c?.reason ?? null, longDay(c?.closed_on ?? ''))}</p>
         {c?.note && <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-700">{c.note}</p>}
         <button type="button" className={`${button2Cls} mt-3`} aria-disabled={reopen.busy} onClick={() => void doReopen()}>
@@ -954,54 +1029,52 @@ const Closing: FC<{
             {reopenWords}
           </p>
         )}
-      </Card>
+      </div>
     );
   }
   // F-4: the close day runs from the start to today; a start after today
   // leaves no day, so the way on is said instead of a form.
   const startsLater = !!today && !!job.start_date && job.start_date > today;
   return (
-    <Card padding className="mt-4">
-      <div id={CLOSE_PART_ID} tabIndex={-1} className="focus:outline-none">
-        {pj.closeOpen && startsLater ? (
-          <StartsLater
-            day={longDay(job.start_date)}
-            onChange={onChangePeople}
-            onCancel={() => {
-              pj.setCloseOpen(false);
-              focusLater(() => openRef.current);
-            }}
-          />
-        ) : pj.closeOpen ? (
-          <CloseForm
-            job={job}
-            today={today}
-            onDone={(next, words) => {
-              pj.setCloseOpen(false);
-              if (next) onJob(next);
-              onAnnounce(words, !!words);
-            }}
-            onState={onState}
-            onCancel={() => {
-              pj.setCloseOpen(false);
-              focusLater(() => openRef.current);
-            }}
-          />
-        ) : (
-          <button
-            ref={openRef}
-            type="button"
-            className={button2Cls}
-            onClick={() => {
-              onClear();
-              pj.setCloseOpen(true);
-            }}
-          >
-            {T.T_CLOSE_JOB}
-          </button>
-        )}
-      </div>
-    </Card>
+    <div id={CLOSE_PART_ID} tabIndex={-1} className={`${pj.closeOpen ? 'basis-full ' : ''}focus:outline-none`}>
+      {pj.closeOpen && startsLater ? (
+        <StartsLater
+          day={longDay(job.start_date)}
+          onChange={onChangePeople}
+          onCancel={() => {
+            pj.setCloseOpen(false);
+            focusLater(() => openRef.current);
+          }}
+        />
+      ) : pj.closeOpen ? (
+        <CloseForm
+          job={job}
+          today={today}
+          onDone={(next, words) => {
+            pj.setCloseOpen(false);
+            if (next) onJob(next);
+            onAnnounce(words, !!words);
+          }}
+          onState={onState}
+          onCancel={() => {
+            pj.setCloseOpen(false);
+            focusLater(() => openRef.current);
+          }}
+        />
+      ) : (
+        <button
+          ref={openRef}
+          type="button"
+          className={button2Cls}
+          onClick={() => {
+            onClear();
+            pj.setCloseOpen(true);
+          }}
+        >
+          {T.T_CLOSE_JOB}
+        </button>
+      )}
+    </div>
   );
 };
 
@@ -1144,7 +1217,9 @@ const CloseForm: FC<{ job: Job; today: string | null; onDone: (job: Job | null, 
 };
 
 // ── Undo the acceptance (at the end of the page, quiet) ──────────────────────
-export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onProject }) => {
+// bare (AM-555 B 7, the job's page): no frame of its own; its button stands
+// beside "Close the job" and "Edit the project", its words on a line of their own.
+export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void; bare?: boolean }> = ({ pj, onProject, bare = false }) => {
   const job = pj.job;
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1157,7 +1232,7 @@ export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onP
   if (job.status !== 'open') {
     // Lost answers and refusals only: announced (F-5).
     return said ? (
-      <p ref={saidRef} tabIndex={-1} role="alert" className="mt-8 text-sm text-gray-800 focus:outline-none">
+      <p ref={saidRef} tabIndex={-1} role="alert" className={`${bare ? 'basis-full' : 'mt-8'} text-sm text-gray-800 focus:outline-none`}>
         {said}
       </p>
     ) : null;
@@ -1202,14 +1277,14 @@ export const JobUndo: FC<{ pj: ProjectJob; onProject: () => void }> = ({ pj, onP
   };
 
   return (
-    <div className="no-print mt-10 border-t border-gray-200 pt-4">
+    <div className={bare ? 'no-print contents' : 'no-print mt-10 border-t border-gray-200 pt-4'}>
       {said && (
-        <p ref={saidRef} tabIndex={-1} role="alert" className="mb-3 text-sm text-gray-800 focus:outline-none">
+        <p ref={saidRef} tabIndex={-1} role="alert" className={`${bare ? 'basis-full' : 'mb-3'} text-sm text-gray-800 focus:outline-none`}>
           {said}
         </p>
       )}
       {carries && (
-        <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div className={`${bare ? 'basis-full' : 'mb-3'} rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800`}>
           <div role="alert">
             <p>{carries.words}</p>
             {carries.found.length > 0 && <p className="mt-1">{T.foundWords(carries.found)}</p>}

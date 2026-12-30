@@ -513,7 +513,10 @@ describe('Make the draft', () => {
     leave('Slab on grade');
     fireEvent.click(screen.getByRole('button', { name: 'Make the draft' }));
     await waitFor(() => expect(field('Slab on grade')).toHaveAttribute('aria-invalid', 'true'));
-    expect(screen.getByText(`${PI_WORDS.over_contract} Left: 400`)).toBeTruthy();
+    // AM-555 B 4: no "Left: 400" when "All that is left (400)" stands under the words.
+    const words = screen.getByText(PI_WORDS.over_contract);
+    expect(words.textContent).toBe(PI_WORDS.over_contract);
+    expect(within(words.closest('li') as HTMLElement).getByRole('button', { name: 'All that is left (400)' })).toBeTruthy();
     expect(field('Paint')).not.toHaveAttribute('aria-invalid');
     expect(document.activeElement).toBe(field('Slab on grade'));
     expect(screen.queryByText(/credit note/)).toBeNull();
@@ -541,7 +544,9 @@ describe('Make the draft', () => {
   });
 
   const refusals: [string, () => void | Promise<void>, string][] = [
-    ['nothing_to_invoice', () => undefined, PI_WORDS.nothing_to_invoice],
+    // AM-555 B 5: with the server's work at 0.00 the press sends nothing; the
+    // server can still answer nothing_to_invoice (another tab invoiced meanwhile).
+    ['nothing_to_invoice', () => void w.answerNext('POST', (u) => u.endsWith('/progress-invoice/'), { status: 409, data: { code: 'nothing_to_invoice', detail: PI_WORDS.nothing_to_invoice } }), PI_WORDS.nothing_to_invoice],
     ['revenue_account_missing', () => void (w.ps.of('org-1').revenueAccounts = 0), PI_WORDS.revenue_account_missing],
     ['holdback_too_high', () => void w.answerNext('POST', (u) => u.endsWith('/progress-invoice/'), { status: 409, data: { code: 'holdback_too_high', detail: PI_WORDS.holdback_too_high } }), PI_WORDS.holdback_too_high],
     ['client_key_used', () => void w.answerNext('POST', (u) => u.endsWith('/progress-invoice/'), { status: 409, data: { code: 'client_key_used', detail: PI_WORDS.client_key_used } }), PI_WORDS.client_key_used],
@@ -551,6 +556,9 @@ describe('Make the draft', () => {
     it(`${name}: the server's words above the button; nothing made`, async () => {
       const job = accept();
       await openForm(job);
+      // CON-7U (AM-555 B 5): work above 0.00 first, or the press sends nothing.
+      type('Slab on grade', '10');
+      await quiet();
       await arrange();
       fireEvent.click(screen.getByRole('button', { name: 'Make the draft' }));
       expect(await screen.findByText(words)).toBeTruthy();

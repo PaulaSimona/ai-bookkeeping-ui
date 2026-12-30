@@ -76,12 +76,13 @@ describe('the head', () => {
     expect(screen.getByText('Job 26-001 · Harbourview Property Group')).toBeTruthy();
     expect(within(screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement).getByText('Open')).toBeTruthy();
     expect(rowNames()).toEqual(['Daily reports', 'Invoices', "Crew and foreman's link", 'Work, prices and papers', 'Costs in the books']);
-    expect(head('Invoices')).toHaveTextContent('0 sent, 0 draft');
+    // AM-555 B 6: a part that is 0 is left out; nothing at all: "None yet".
+    expect(head('Invoices').querySelector('span > span + span')?.textContent).toBe('None yet');
     for (const name of rowNames()) expect(expanded(name!)).toBe(false);
     expect(head("Crew and foreman's link")).toHaveTextContent('Dave Miller');
     expect(head('Work, prices and papers')).toHaveTextContent(`${job.items.length} items, PO PO-77`);
-    expect(head('Daily reports')).toHaveTextContent('0 sent, 0 missing');
-    expect(head('Costs in the books')).toHaveTextContent('$0.00');
+    expect(head('Daily reports').querySelector('span > span + span')?.textContent).toBe('None yet');
+    expect(head('Costs in the books').querySelector('span > span + span')?.textContent).toBe('None yet');
     expect(where()).toBe(`/accounting/projects/${job.project.id}`);
   });
 
