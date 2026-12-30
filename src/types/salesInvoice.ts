@@ -53,6 +53,10 @@ export interface SalesInvoice {
   lines: SalesInvoiceLine[];
   payments: SalesInvoicePayment[];
   is_overdue: boolean;
+  // CON-7a: the job's project and holdback on the books' read (absent on an older server).
+  project_id?: string | null;
+  project_name?: string | null;
+  holdback_percent?: string | null;
 }
 
 // Client-authored line input — the server computes all money. The client NEVER

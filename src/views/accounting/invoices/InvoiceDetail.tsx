@@ -30,6 +30,7 @@ import { InvoiceActionBar } from './InvoiceActions';
 import { BillFromBanner } from '@/components/accounting/BillFromBanner';
 import type { SalesInvoiceLine } from '@/types/salesInvoice';
 import { DRAFT_DUE_DATE, DRAFT_TOTALS, quantityWords, taxWords, termsWords } from './invoiceWords';
+import { DraftReady, ProgressDraftParts } from './ProgressDraft';
 
 // Under 768 px and on screen only: PageHeader's own row becomes a column (the
 // shared component is unchanged). The tables are shown from 768 px and on
@@ -116,6 +117,8 @@ export const InvoiceDetail: FC = () => {
         {/* O-S41-8: pre-flight bill-from warning — only for a draft (issued
             invoices are snapshot-frozen, so identity gaps no longer matter). */}
         {invoice.status === 'draft' && <BillFromBanner isOwner={role === 'owner'} />}
+        {/* CON-7U (AM-551 C 5, D): after "Make the draft" on the job's page. */}
+        <DraftReady isDraft={isDraft} />
 
         <Card padding className="mt-5">
           <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
@@ -125,6 +128,8 @@ export const InvoiceDetail: FC = () => {
             <Meta label="Terms" value={termsWords(invoice.payment_terms)} />
           </div>
         </Card>
+        {/* CON-7U (AM-551 F): a draft made from a job (the owner, construction on). */}
+        {isDraft && invoice.kind === 'invoice' && invoice.project_id && <ProgressDraftParts invoice={{ ...invoice, project_id: invoice.project_id }} />}
 
         <Card className="mt-4">
           <div className={WIDE_ONLY} data-testid="invoice-lines-table">

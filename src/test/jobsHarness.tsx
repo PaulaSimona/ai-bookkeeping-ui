@@ -22,6 +22,7 @@ import { EstimatesStub, seedMaple } from './estimatesStub';
 import { JobsStub } from './jobsStub';
 import { ReportsStub } from './reportsStub';
 import { ProgressStub } from './invoicesStub';
+import { InvoiceDetail } from '@/views/accounting/invoices/InvoiceDetail';
 import { constructionOrg, type ApiMock } from './estimatesHarness';
 
 export { DROPPED, CANCELLED, LOST };
@@ -157,7 +158,8 @@ const Where: FC = () => {
   );
 };
 
-export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; projectsOn?: boolean; path: string; history?: string[] }) => {
+// books: the books' real invoice page at /accounting/invoices/:id (CON-7U commit 3); else a stand-in.
+export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; projectsOn?: boolean; path: string; history?: string[]; books?: boolean }) => {
   const store = opts.store ?? makeTestStore();
   const control: ProjectsControl = {};
   const initial = projectsValue(opts.projectsOn ?? true, false);
@@ -171,7 +173,7 @@ export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; pro
               <Route path="/accounting/estimates/:estimateId" element={<EstimatesGate><EstimatePage /></EstimatesGate>} />
               <Route path="/accounting/projects" element={<ProjectsPage />} />
               <Route path="/accounting/projects/:projectId" element={<ProjectReportPage />} />
-              <Route path="/accounting/invoices/:invoiceId" element={<BooksInvoice />} />
+              <Route path="/accounting/invoices/:id" element={opts.books ? <InvoiceDetail /> : <BooksInvoice />} />
               <Route path="/dashboard" element={<p>dashboard</p>} />
               <Route path="/settings" element={<p>settings page</p>} />
             </Routes>

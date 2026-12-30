@@ -277,3 +277,8 @@ export const T_NO = 'No';
 export const T_MAKE_LOST = 'We did not hear back from the server. Press "Make the draft" again: it will not make a second invoice.';
 export const T_INVOICE_PREVIEW_FAILED = 'Could not work out the figures. Try again.';
 export const backToJob = (jobName: string) => `← ${jobName}`;
+// The books' invoice page after the draft (D, F).
+export const T_DRAFT_READY = 'Your draft is ready. Check it, then press Issue.';
+export const daysWithoutTerm = (days: number) => `The job says ${days} days. Choose the due date on the invoice.`;
+export const T_CHANGE_ON_JOB = "Change the quantities on the job's page.";
+export const T_BOOKS_PROJECT = 'Project';

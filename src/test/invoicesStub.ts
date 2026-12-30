@@ -363,6 +363,11 @@ export class ProgressStub {
       }
       return { status: 204, data: '' };
     }
+    // The user's role in the business (the books' page asks it for its buttons).
+    if (path === '/me/' && method === 'GET') {
+      const g = this.gate(['owner']);
+      return { status: 200, data: { role: 'status' in g ? 'accountant' : 'owner' } };
+    }
     // The accounts of the books (the revenue account picker, asked only after the server named `account`).
     if (path === '/accounts/' && method === 'GET') {
       this.calls.push([method, path, body]);
