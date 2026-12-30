@@ -54,20 +54,24 @@ export async function openToday(user: ReturnType<typeof userEvent.setup>, worked
 
 export const person = (name: string) => screen.getByRole('textbox', { name: `${name} ${W.h}` });
 export const quantity = (item: string, unit = 'm2') => screen.getByRole('textbox', { name: `${item} ${W.today} ${unit}` });
-/** The hours at an item: "Work hours", everybody's hours on it added up (AM-545 C 1). */
-export const workHours = (item: string) => screen.getByRole('textbox', { name: `${item} Work hours ${W.h}` });
+/** AM-556 A 2: an item's (or Other work's) "People" and "Hours each". */
+export const peopleOf = (item: string) => screen.getByRole('textbox', { name: `${item} ${W.people}` });
+export const hoursEach = (item: string) => screen.getByRole('textbox', { name: `${item} ${W.hoursEach} ${W.h}` });
 export const status = () => screen.getAllByRole('status').map((s) => s.textContent).join(' | ');
 
 export function posts(server: FakeServer): any[] {
   return server.calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body ?? 'null'));
 }
 
-/** Dave 8, Tomas 7.5; Slab on grade 10 m2 with 8 work hours; the Canary loader 4 h on the slab: the numbers of S.stored_201.sent. */
+/**
+ * Dave 8, Tomas 7.5; Slab on grade 10 m2, 2 people × 4 h (8 work hours, as
+ * S.stored_201: CON-6R sends the pair, AM-556 A 1); the Canary loader 4 h on the slab.
+ */
 export async function typeFirstReport(user: ReturnType<typeof userEvent.setup>) {
   await user.type(person('Dave Miller'), '8');
   await user.type(person('Tomas Reyes'), '7,5');
   await user.type(quantity('Slab on grade'), '10');
-  await user.type(workHours('Slab on grade'), '8');
+  await user.type(hoursEach('Slab on grade'), '4');
   await user.selectOptions(screen.getByLabelText(W.addEquipment), 'Canary loader');
   await user.type(screen.getByRole('textbox', { name: `Canary loader Hours ${W.h}` }), '4');
   await user.selectOptions(screen.getByLabelText(W.forWhat), 'Slab on grade');

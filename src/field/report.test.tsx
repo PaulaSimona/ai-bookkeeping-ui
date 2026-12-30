@@ -19,7 +19,8 @@ import {
   setHash,
   status,
   typeFirstReport,
-  workHours,
+  hoursEach,
+  peopleOf,
   world,
 } from './world.testkit';
 import { W } from './words';
@@ -205,9 +206,10 @@ describe('the report (B 4, B 5)', () => {
     const { user } = await openPage();
     await openToday(user);
     await typeFirstReport(user);
-    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1');
-    // every item and Other work: a visible "Work hours" at its field
-    expect(screen.getAllByText('Work hours', { selector: '.fp-label' })).toHaveLength(JOB.items.length + 1);
+    await user.type(hoursEach(W.otherWork), '0,5');
+    // CON-6R (AM-556 A 2): every item and Other work: a visible "People" and "Hours each" at its fields
+    expect(screen.getAllByText(W.people, { selector: '.fp-label' })).toHaveLength(JOB.items.length + 1);
+    expect(screen.getAllByText(W.hoursEach, { selector: '.fp-label' })).toHaveLength(JOB.items.length + 1);
     expect(document.body.textContent).not.toMatch(/crew hours/i);
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
@@ -240,9 +242,10 @@ describe('the report (B 4, B 5)', () => {
     expect(placed()).toBe('15.5 of 15.5 h placed.'); // one item: all the hours are its own (D 3)
     await user.type(quantity('Paint'), '5');
     expect(placed()).toBe('0 of 15.5 h placed.');
-    await user.type(workHours('Slab on grade'), '6');
+    // CON-6R (AM-556 A 2): People follows "Who worked" (2); 2 × 3 h
+    await user.type(hoursEach('Slab on grade'), '3');
     expect(placed()).toBe('6 of 15.5 h placed.');
-    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1,5');
+    await user.type(hoursEach(W.otherWork), '0,75');
     expect(placed()).toBe('7.5 of 15.5 h placed.');
     const line = document.querySelector('.fp-placed')!;
     expect(line.closest('[role="status"], [role="alert"]')).toBeNull();
@@ -253,7 +256,7 @@ describe('the report (B 4, B 5)', () => {
     expect(posts(server)).toHaveLength(1);
   });
 
-  it('exactly one item filled in, no Other work, its work hours empty: all the hours are its own, shown in grey and sent (AM-545 D 3)', async () => {
+  it('exactly one item filled in, no Other work, nothing in its pair: all the hours are its own, said in one quiet line and sent (AM-545 D 3, AM-556 A 2)', async () => {
     world(server);
     server.on('POST', '/api/field/reports/', reply('stored_201'));
     const { user } = await openPage();
@@ -261,8 +264,13 @@ describe('the report (B 4, B 5)', () => {
     await user.type(person('Dave Miller'), '8');
     await user.type(person('Tomas Reyes'), '7,5');
     await user.type(quantity('Slab on grade'), '10');
-    expect(workHours('Slab on grade')).toHaveValue('');
-    expect(workHours('Slab on grade')).toHaveAttribute('placeholder', '15.5');
+    // CON-6R (AM-556 A 2): the two fields stay empty, nothing is asked, one quiet line says it
+    expect(peopleOf('Slab on grade')).toHaveValue('');
+    expect(hoursEach('Slab on grade')).toHaveValue('');
+    expect(hoursEach('Slab on grade')).not.toHaveAttribute('placeholder');
+    const quiet = screen.getByText('All 15.5 h are on this item.');
+    expect(quiet.closest('[role="status"], [role="alert"]')).toBeNull();
+    expect(quiet).not.toHaveClass('fp-err');
     expect(screen.getByText('2 people, 15.5 h. 1 item, all 15.5 h.')).toBeInTheDocument();
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
@@ -270,9 +278,10 @@ describe('the report (B 4, B 5)', () => {
   });
 
   it.each([
-    ['he types a number at it', async (user: any) => user.type(workHours('Slab on grade'), '4'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '4' }], '2 people, 15.5 h. 1 item.'],
+    // CON-6R (AM-556 A 2): Hours each at it, People following "Who worked" (2): the pair is sent.
+    ['he types a number at it', async (user: any) => user.type(hoursEach('Slab on grade'), '2'), [{ job_item_id: ID.slab, quantity: '10', workers: 2, hours_each: '2' }], '2 people, 15.5 h. 1 item.'],
     ['he fills in a second item', async (user: any) => user.type(quantity('Paint'), '5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: ID.paint, quantity: '5', crew_hours: '0' }], '2 people, 15.5 h. 2 items.'],
-    ['he types Other work', async (user: any) => user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: null, quantity: '0', crew_hours: '1' }], '2 people, 15.5 h. 1 item, other work.'],
+    ['he types Other work', async (user: any) => user.type(hoursEach(W.otherWork), '0,5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: null, quantity: '0', workers: 2, hours_each: '0.5' }], '2 people, 15.5 h. 1 item, other work.'],
   ])('as soon as %s, only what he typed counts (AM-545 D 3)', async (_what, act2, items, line) => {
     world(server);
     server.on('POST', '/api/field/reports/', reply('stored_201'));
@@ -281,9 +290,9 @@ describe('the report (B 4, B 5)', () => {
     await user.type(person('Dave Miller'), '8');
     await user.type(person('Tomas Reyes'), '7,5');
     await user.type(quantity('Slab on grade'), '10');
-    expect(workHours('Slab on grade')).toHaveAttribute('placeholder', '15.5');
+    expect(screen.getByText('All 15.5 h are on this item.')).toBeInTheDocument();
     await act2(user);
-    expect(workHours('Slab on grade')).not.toHaveAttribute('placeholder');
+    expect(screen.queryByText('All 15.5 h are on this item.')).toBeNull();
     expect(screen.getByText(line)).toBeInTheDocument();
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
@@ -311,12 +320,12 @@ describe('the report (B 4, B 5)', () => {
     world(server, { ...JOB, items });
     const { user } = await openPage();
     await openToday(user);
-    // AM-545 D 1 (in the place of AM-544 4): one quiet line under "What was done", once, above the items and the list.
-    const help = screen.getAllByText("Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.");
-    expect(help).toHaveLength(1);
-    expect(screen.getByRole('region', { name: W.whatWasDone })).toContainElement(help[0]);
-    expect(help[0].compareDocumentPosition(quantity('Slab on grade')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(help[0].compareDocumentPosition(screen.getByLabelText(W.moreItems)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // CON-6R (AM-556 A 2): the help line about added-up hours goes; each item has Today, People and Hours each.
+    expect(screen.queryByText(/added up/)).toBeNull();
+    expect(screen.getByRole('region', { name: W.whatWasDone })).toContainElement(peopleOf('Slab on grade'));
+    expect(quantity('Slab on grade').compareDocumentPosition(peopleOf('Slab on grade')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(peopleOf('Slab on grade').compareDocumentPosition(hoursEach('Slab on grade')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hoursEach('Item 5').compareDocumentPosition(screen.getByLabelText(W.moreItems)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('5 of 400 m2 so far')).toBeInTheDocument();
     expect(quantity('Slab on grade')).toBeInTheDocument();
     expect(quantity('Item 5', 'm')).toBeInTheDocument();
@@ -334,12 +343,15 @@ describe('the report (B 4, B 5)', () => {
     const { user } = await openPage();
     await openToday(user);
     await typeFirstReport(user);
-    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '.5');
+    await user.type(hoursEach(W.otherWork), '.25');
     await user.type(screen.getByRole('textbox', { name: W.note }), 'Rebar delivered.');
     for (const el of screen.getAllByRole('textbox')) expect(el).toHaveAccessibleName();
     for (const el of screen.getAllByRole('combobox')) expect(el).toHaveAccessibleName();
     for (const name of ['Dave Miller', 'Tomas Reyes']) expect(person(name)).toHaveAttribute('inputmode', 'decimal');
-    expect(screen.getAllByText("Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.")).toHaveLength(1); // AM-545 D 1, also without a list to choose from
+    // CON-6R (AM-556 A 2): Hours each takes decimals, People whole numbers; the help line is gone
+    for (const name of ['Slab on grade', W.otherWork]) expect(hoursEach(name)).toHaveAttribute('inputmode', 'decimal');
+    for (const name of ['Slab on grade', W.otherWork]) expect(peopleOf(name)).toHaveAttribute('inputmode', 'numeric');
+    expect(screen.queryByText(/added up/)).toBeNull();
     expect(screen.getByText('2 people, 15.5 h. 1 item, other work. Equipment 4 h.')).toBeInTheDocument(); // AM-552 B 5
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
@@ -354,8 +366,8 @@ describe('the report (B 4, B 5)', () => {
           { person_id: ID.tomas, hours: '7.5' },
         ],
         items: [
-          { job_item_id: ID.slab, quantity: '10', crew_hours: '8' },
-          { job_item_id: null, quantity: '0', crew_hours: '0.5' },
+          { job_item_id: ID.slab, quantity: '10', workers: 2, hours_each: '4' },
+          { job_item_id: null, quantity: '0', workers: 2, hours_each: '0.25' },
         ],
         machines: [{ machine_id: ID.loader, job_item_id: ID.slab, hours: '4' }],
       },
@@ -555,13 +567,13 @@ describe('the answers (B 6), with the server\'s real bodies', () => {
         code: 'invalid_report',
         detail: S.invalid_hours.body.detail,
         problems: [
-          { place: 'item 1', field: 'crew_hours', code: 'max_digits', detail: 'Too many digits.' },
+          { place: 'item 1', field: 'hours_each', code: 'max_digits', detail: 'Too many digits.' },
           { place: 'equipment 1', field: 'machine_id', code: 'retired', detail: 'This equipment is retired.' },
         ],
       },
     });
     await screen.findByText(S.invalid_hours.body.detail);
-    expect(workHours('Slab on grade')).toHaveAccessibleDescription('Too many digits.');
+    expect(hoursEach('Slab on grade')).toHaveAccessibleDescription('Too many digits.');
     expect(screen.getByRole('textbox', { name: `Canary loader Hours ${W.h}` })).toHaveAccessibleDescription('This equipment is retired.');
   });
 

@@ -57,6 +57,16 @@ describe('the shipped page', () => {
     },
   );
 
+  // CON-6R: the foreman's page holds no word of money (React's own "frame rates" is not the page's word).
+  it('the page holds no word of money: no "$" before a number, no cost, price, rate, amount, invoice or labour', () => {
+    const { html, js, css } = shipped();
+    for (const text of [html, read(js!).replace(/forcing frame rates/g, ''), read(css!)]) {
+      expect(text).not.toMatch(/\$\s?\d/);
+      expect(text).not.toMatch(/\b(cost|costs|price|prices|rate|rates|amount|amounts|invoice|invoices|labour|money|dollars?|contract|wages?)\b/i);
+    }
+    expect(read(js!)).toContain('Hours each');
+  });
+
   it('the daily report says "Work hours", never "crew hours" (AM-545 C 1)', () => {
     const { html, js, css } = shipped();
     for (const text of [html, read(js!), read(css!)]) expect(text).not.toMatch(/crew\s+hours/i);

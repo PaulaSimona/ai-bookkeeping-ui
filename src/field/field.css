@@ -308,6 +308,21 @@ textarea {
   min-width: 28px;
 }
 
+/* AM-556 A 2: People, a whole number of two digits. */
+.fp-num-small input {
+  width: 72px;
+}
+
+/* "Total 28 h", "4 people, 33 h", "All 33 h are on this item." */
+.fp-total {
+  margin: 6px 0 0;
+}
+
+/* A line of its own inside a row of the report sent (AM-556 A 3). */
+.fp-block-line {
+  display: block;
+}
+
 .fp-err {
   flex-basis: 100%;
   display: block;
