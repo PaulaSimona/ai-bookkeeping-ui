@@ -176,7 +176,7 @@ describe('one box, one button (AM-487 B 4)', () => {
     await press(user, add);
     await waitFor(() => expect(describedText(within(add).getByLabelText('Cost per hour'))).toContain('A valid number is required.'));
     expect(lineOf(add)).toBe('Excavator 5 t is saved. The cost is not saved yet.');
-    expect(within(add).getByLabelText('Cost per hour')).toHaveFocus();
+    await waitFor(() => expect(within(add).getByLabelText('Cost per hour')).toHaveFocus());
     await press(user, add);
     await within(add).findByText('Excavator 5 t is added.');
     expect(writes()).toEqual([...CHAIN, 'POST /machines/:id/rates/']);

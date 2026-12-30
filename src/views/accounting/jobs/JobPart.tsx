@@ -68,6 +68,9 @@ import { Banner, ConfirmDialog, Field, button2Cls, buttonCls, fieldCls, linkCls,
 import { PeopleFields, emailWords, useJobLists, type PeopleValues } from './PeopleFields';
 import { PaperPicker, usePaper } from './PaperParts';
 import * as T from './texts';
+import { DailyReports } from './DailyReports';
+import { ForemanLink } from './ForemanLink';
+import { T_REPORTED } from './reportTexts';
 
 // ── Finding the job and holding it ───────────────────────────────────────────
 type JobState = { kind: 'loading' } | { kind: 'none' } | { kind: 'failed' } | { kind: 'job'; job: Job };
@@ -226,6 +229,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   const titleRef = useRef<HTMLHeadingElement>(null);
   const peopleRef = useRef<HTMLHeadingElement>(null);
   const differs = job.items_total !== job.contract_amount;
+  const orgRef = useOrgNow();
 
   const take = (next: Job) => {
     pj.setJob(next);
@@ -238,6 +242,14 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
     focusLater(() => (words ? saidRef.current : titleRef.current));
   };
   const clear = () => setSaid(null);
+  // CON-6O: after a daily report is saved, the job is read again (reported to
+  // date, the counts); an answer for another business does nothing.
+  const rereadJob = async () => {
+    const org = orgRef.current;
+    const again: Res = await readJob(job.id);
+    if (again === null || orgRef.current !== org) return;
+    if (again?.status === 200 && isJob(again.data)) take(again.data as Job);
+  };
   // F-3: the job is not in the state the screen showed: shown as the server
   // holds it now, with the server's words.
   const onState = (next: Job | null, words: string) => {
@@ -334,6 +346,8 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
           />
         )}
       </section>
+      {/* CON-6O (AM-542 D): the daily reports, below the job (not an undone one). */}
+      {!undone && <DailyReports job={job} onJobChanged={() => void rereadJob()} />}
     </Answered.Provider>
   );
 };
@@ -429,6 +443,8 @@ const People: FC<{
           <Detail term={T.T_CREW}>{job.crew?.name ?? T.T_NONE}</Detail>
           <Detail term={T.T_FOREMAN}>
             <PersonLine person={job.foreman} />
+            {/* CON-6O (AM-542 D 5): the foreman's link, at his name, for an open job. */}
+            {open && job.foreman && <ForemanLink person={job.foreman} />}
           </Detail>
           <Detail term={T.T_SUPERINTENDENT}>
             <PersonLine person={job.superintendent} none={T.T_YOU} />
@@ -726,6 +742,7 @@ const Items: FC<{ job: Job }> = ({ job }) => (
           <tr className="border-b border-gray-200 text-left text-xs text-gray-600">
             <th className="py-2 pr-3 font-medium">{T.T_ITEM}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_QUANTITY}</th>
+            <th className="py-2 pr-3 text-right font-medium">{T_REPORTED}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_UNIT_PRICE}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_TOTAL}</th>
             <th className="py-2 pr-3 text-right font-medium">{T.T_CREW_HOURS}</th>
@@ -741,6 +758,7 @@ const Items: FC<{ job: Job }> = ({ job }) => (
             <tr key={i.position} className="border-b border-gray-100 align-top">
               <td className="max-w-xs break-words py-2 pr-3 text-gray-900">{i.description}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{qty(i.quantity, i.unit)}</td>
+              <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.unit_price)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(i.item_total)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{i.crew_hours}</td>
@@ -761,6 +779,8 @@ const Items: FC<{ job: Job }> = ({ job }) => (
           <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
             <dt className="text-gray-600">{T.T_QUANTITY}</dt>
             <dd className="text-right tabular-nums">{qty(i.quantity, i.unit)}</dd>
+            <dt className="text-gray-600">{T_REPORTED}</dt>
+            <dd className="text-right tabular-nums">{i.reported_to_date === undefined ? '' : qty(i.reported_to_date, i.unit)}</dd>
             <dt className="text-gray-600">{T.T_UNIT_PRICE}</dt>
             <dd className="text-right tabular-nums">{money(i.unit_price)}</dd>
             <dt className="text-gray-600">{T.T_TOTAL}</dt>

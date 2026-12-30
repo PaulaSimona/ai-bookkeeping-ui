@@ -53,6 +53,9 @@ export interface JobPerson {
   phone: string;
 }
 export interface JobItem {
+  // AM-543 (CON-4b): the job item's id, the value a daily report's
+  // job_item_id takes. Absent before CON-4b: the item takes no quantity.
+  id?: string;
   position: number;
   source: string;
   description: string;
@@ -67,6 +70,8 @@ export interface JobItem {
   material_cost: string;
   subcontractor_cost: string;
   item_cost: string;
+  // CON-6 (AM-532 H), the owner's answer: the quantity of the current daily reports.
+  reported_to_date?: string;
 }
 export interface JobFile {
   id: string;
@@ -119,6 +124,8 @@ export interface Job {
   acceptance_file: JobFile | null;
   acceptance_files_count: number;
   items: JobItem[];
+  // CON-6 (AM-532 H), the owner's answer: the days sent, without work and missing.
+  reports?: { sent: number; no_work: number; missing: number };
 }
 // job_serializers.owner_row: one row of jobs/.
 export interface JobRow {
