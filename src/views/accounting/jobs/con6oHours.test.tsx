@@ -9,7 +9,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { findJobHeading, openRow, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, rowFact, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 
@@ -105,15 +105,18 @@ describe('1. Work hours: everybody\'s hours on it, added up (AM-545 C, E)', () =
     expect(r.textContent).not.toMatch(/crew hours/i);
   });
 
-  it('Fill in: "Work hours" at each item and at other work, the hint once; "crew hours" nowhere', async () => {
+  // CON-6R (AM-556 A 2): "Work hours" became "People" and "Hours each"; the hint goes.
+  it('Fill in: "People" and "Hours each" at each item and at other work; the hint gone; "crew hours" nowhere', async () => {
     const job = accept();
     await openProject(job);
     const f = await fillIn('Monday, Dec 28');
     const first = job.items.find((i) => i.id)!;
-    expect(within(itemCard(String(first.description))).getByLabelText('Work hours')).toBeTruthy();
-    expect(within(itemCard('Other work (travel, waiting)')).getByLabelText('Work hours')).toBeTruthy();
-    expect(within(f).getAllByText(HINT)).toHaveLength(1);
-    expect(within(f).getByRole('group', { name: 'What was done' }).textContent).toContain(HINT);
+    for (const card of [itemCard(String(first.description)), itemCard('Other work (travel, waiting)')]) {
+      expect(within(card).getByLabelText('People')).toBeTruthy();
+      expect(within(card).getByLabelText('Hours each')).toBeTruthy();
+      expect(within(card).queryByLabelText('Work hours')).toBeNull();
+    }
+    expect(f.textContent).not.toContain(HINT);
     expect(f.textContent).not.toMatch(/crew hours/i);
   });
 
@@ -125,22 +128,23 @@ describe('1. Work hours: everybody\'s hours on it, added up (AM-545 C, E)', () =
     type('Dave Miller', '8');
     expect(placed()).toBeNull();
     type(`Quantity (${a.unit})`, '12', itemCard(String(a.description)));
-    type('Work hours', '3', itemCard(String(a.description)));
+    type('Hours each', '3', itemCard(String(a.description)));
     type(`Quantity (${b.unit})`, '2', itemCard(String(b.description)));
+    expect((within(itemCard(String(a.description))).getByLabelText('People') as HTMLInputElement).value).toBe('1');
     expect(placed()).toBe('3 of 8 h placed.');
-    type('Work hours', '1.5', itemCard('Other work (travel, waiting)'));
+    type('Hours each', '1.5', itemCard('Other work (travel, waiting)'));
     expect(placed()).toBe('4.5 of 8 h placed.');
     expect(within(f).getByText('4.5 of 8 h placed.')).not.toHaveAttribute('role');
     save();
     await within(days()).findByRole('status');
     expect(lastBody().items).toEqual([
-      { job_item_id: String(a.id), quantity: '12', crew_hours: '3' },
+      { job_item_id: String(a.id), quantity: '12', workers: 1, hours_each: '3' },
       { job_item_id: String(b.id), quantity: '2', crew_hours: '0' },
-      { job_item_id: null, quantity: '0', crew_hours: '1.5' },
+      { job_item_id: null, quantity: '0', workers: 1, hours_each: '1.5' },
     ]);
   });
 
-  it('one item, no other work, its work hours empty: all the hours are its, shown in grey and sent', async () => {
+  it('one item, no other work, its two fields empty: all the hours are its, said in a quiet line and sent', async () => {
     const job = accept();
     const { tomas } = crewOfThree();
     await openProject(job);
@@ -149,9 +153,10 @@ describe('1. Work hours: everybody\'s hours on it, added up (AM-545 C, E)', () =
     type('Dave Miller', '8');
     type('Tomas Reyes', '7,5');
     type(`Quantity (${a.unit})`, '12', itemCard(String(a.description)));
-    const hours = within(itemCard(String(a.description))).getByLabelText('Work hours') as HTMLInputElement;
-    expect(hours.value).toBe('');
-    expect(hours.placeholder).toBe('15.5');
+    const card = itemCard(String(a.description));
+    expect((within(card).getByLabelText('People') as HTMLInputElement).value).toBe('');
+    expect((within(card).getByLabelText('Hours each') as HTMLInputElement).value).toBe('');
+    expect(within(card).getByText('All 15.5 h are on this item.')).not.toHaveAttribute('role');
     expect(within(f).getByText('2 people, 15.5 h. 1 item, all 15.5 h.')).toBeTruthy();
     expect(placed()).toBe('15.5 of 15.5 h placed.');
     save();
@@ -168,19 +173,21 @@ describe('1. Work hours: everybody\'s hours on it, added up (AM-545 C, E)', () =
     const card = itemCard(String(a.description));
     type('Dave Miller', '8');
     type(`Quantity (${a.unit})`, '12', card);
-    expect((within(card).getByLabelText('Work hours') as HTMLInputElement).placeholder).toBe('8');
-    type('Work hours', '5', card);
-    expect((within(card).getByLabelText('Work hours') as HTMLInputElement).placeholder).toBe('');
+    expect(within(card).getByText('All 8 h are on this item.')).toBeTruthy();
+    type('Hours each', '5', card);
+    expect(within(card).queryByText(/are on this item\.$/)).toBeNull();
+    expect(within(card).getByText('Total 5 h')).toBeTruthy();
     expect(within(f).getByText('1 person, 8 h. 1 item.')).toBeTruthy();
     expect(placed()).toBe('5 of 8 h placed.');
-    type('Work hours', '', card);
+    type('Hours each', '', card);
+    expect(within(card).getByText('All 8 h are on this item.')).toBeTruthy();
     expect(within(f).getByText('1 person, 8 h. 1 item, all 8 h.')).toBeTruthy();
-    type('Work hours', '1', itemCard('Other work (travel, waiting)'));
-    expect((within(card).getByLabelText('Work hours') as HTMLInputElement).placeholder).toBe('');
-    expect(within(f).getByText('1 person, 8 h. 1 item.')).toBeTruthy();
-    type('Work hours', '', itemCard('Other work (travel, waiting)'));
+    type('Hours each', '1', itemCard('Other work (travel, waiting)'));
+    expect(within(card).queryByText(/are on this item\.$/)).toBeNull();
+    expect(within(f).getByText('1 person, 8 h. 1 item, other work.')).toBeTruthy(); // AM-557 6
+    type('Hours each', '', itemCard('Other work (travel, waiting)'));
     type(`Quantity (${b.unit})`, '2', itemCard(String(b.description)));
-    expect((within(card).getByLabelText('Work hours') as HTMLInputElement).placeholder).toBe('');
+    expect(within(card).queryByText(/are on this item\.$/)).toBeNull();
     expect(within(f).getByText('1 person, 8 h. 2 items.')).toBeTruthy();
     save();
     await within(days()).findByRole('status');
@@ -231,7 +238,7 @@ describe('2. Who worked: the crew first, then "Add a person" (AM-546 2)', () => 
     fireEvent.click(within(dayRow('Monday, Dec 28')).getByRole('button', { name: /^Correct / }));
     const f = await screen.findByRole('form', { name: /^Correct the report of Monday, Dec 28/ });
     await waitFor(() => expect(who(f)).toEqual(['Dave Miller', 'Tomas Reyes', 'Ben Clarke', 'Pat Manager']));
-    expect((within(f).getByLabelText('Pat Manager') as HTMLInputElement).value).toBe('3.00');
+    expect((within(f).getByLabelText('Pat Manager') as HTMLInputElement).value).toBe('3'); // AM-557 3
     expect([...addPerson(f).options].map((o) => o.text)).toEqual(['Choose a person', 'Sue Super']);
   });
 
@@ -262,7 +269,8 @@ describe('3. Today without a report: "Not yet" (AM-546 3)', () => {
     expect(words.className).toContain('text-gray-500');
     expect(within(today).getByRole('button', { name: 'Fill in Tuesday, Dec 29, 2026' })).toBeTruthy();
     expect(dayRow('Monday, Dec 28').textContent).toBe('Monday, Dec 28, 2026MissingFill in');
-    expect(within(days()).getByText('Sent 0 · No work 0 · Missing 20')).toBeTruthy();
+    expect(rowFact('Daily reports')).toBe('20 missing'); // AM-557 4
+    expect(within(days()).queryByText(/^Sent \d+ · No work \d+ · Missing \d+$/)).toBeNull();
   });
 });
 

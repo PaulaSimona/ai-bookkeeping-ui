@@ -41,7 +41,9 @@ describe('kept on this phone', () => {
     const raw = drafts()[NAME];
     const saved = JSON.parse(raw);
     expect(saved.people).toEqual({ [ID.dave]: '88', [ID.tomas]: '7,5' });
-    expect(saved.items[ID.slab]).toEqual({ q: '10', h: '8' });
+    // CON-6R (AM-556 A 2): Hours each 4, People not typed (it follows "Who worked"), a draft of the new kind
+    expect(saved.items[ID.slab]).toEqual({ q: '10', h: '', e: '4' });
+    expect(saved.pairs).toBe(1);
     expect(saved.machines).toEqual([expect.objectContaining({ id: ID.loader, item: ID.slab, h: '4' })]);
     expect(saved.note).toBe('Rebar delivered.');
     expect(saved.key).toMatch(/^[0-9a-f-]{36}$/);

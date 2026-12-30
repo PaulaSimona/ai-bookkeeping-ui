@@ -142,6 +142,7 @@ describe('Needs you today', () => {
   for (const link of ['none', 'new'] as const) {
     it(`the link "${link}": "Send Dave the link"; nothing asked before the press; Copy link asks it at the press (none yet: made)`, async () => {
       const job = accept({}, link);
+      maple.o.persons.find((p) => p.id === maple.dave!.id)!.email = ''; // CON-6R (AM-556 C 2): Copy link when he has no address
       await openProject(job);
       expect(needLines()).toEqual(['Send Dave the linkCopy link']);
       expect(linkCalls()).toEqual([]);
@@ -155,7 +156,7 @@ describe('Needs you today', () => {
   it('both together: the missing day first, then the link', async () => {
     const job = accept({ start_date: '2026-12-29' }, 'none');
     await openProject(job);
-    expect(needLines()).toEqual(['No daily report for Tuesday, Dec 29, 2026Fill in', 'Send Dave the linkCopy link']);
+    expect(needLines()).toEqual(['No daily report for Tuesday, Dec 29, 2026Fill in', 'Send Dave the linkE-mail the link']); // CON-6R (AM-556 C 2): he has an address
   });
 
   it('a closed job: no part, even with a day missing and no link', async () => {
@@ -215,6 +216,8 @@ describe('the figures: the server\'s numbers', () => {
   it('refused (a closed job: 409 job_not_open): the contract alone', async () => {
     const job = accept();
     Object.assign(job, { status: 'closed', close_reason: 'finished', closed_on: '2026-12-30' });
+    // CON-6R: the server before AM-556 E (a closed job's preview answers 200 since; con6rInvoice.test.tsx).
+    w.answerNext('POST', (u) => u.endsWith('/progress-invoice/preview/'), { status: 409, data: { code: 'job_not_open', detail: 'Only an open job is invoiced. Reopen it first.' } } as never);
     await openProject(job);
     expect(previewCalls(job)).toHaveLength(1);
     expect(figure('Contract')).toBeTruthy();

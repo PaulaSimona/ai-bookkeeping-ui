@@ -13,6 +13,10 @@ export type Rule = { decimals: 2 | 3; wholeDigits: number; maxUnits?: number; ma
 export const DAY_HOURS: Rule = { decimals: 2, wholeDigits: 2, maxUnits: 2400, maxWords: W.errOver24 };
 /** An item's work hours (the server's crew_hours): up to 9999.99 (max_digits 6, 2 decimals). */
 export const CREW_HOURS: Rule = { decimals: 2, wholeDigits: 4 };
+/** AM-556 A 1: an item's "Hours each": 0.01 to 24.00, two decimals (0 is nothing, as an empty field). */
+export const HOURS_EACH: Rule = DAY_HOURS;
+/** AM-556 A 1: the most people of one item's row (workers 1 to 60). */
+export const MAX_PEOPLE = 60;
 /** A quantity: up to 999999999.999 (max_digits 12, 3 decimals); "1,234" is a thousand (AM-552 B 1). */
 export const QUANTITY: Rule = { decimals: 3, wholeDigits: 9, thousands: true };
 
@@ -74,4 +78,24 @@ export function shown(server: string | null | undefined): string {
 export function serverUnits(server: string | null | undefined, decimals: 2 | 3): number {
   const p = parse(shown(server) || '0', { decimals, wholeDigits: 12 });
   return p.kind === 'ok' ? p.units : NaN;
+}
+
+/** AM-556 A 1: an item's "People": a whole number from 1 to 60, typed with digits only. */
+export function parsePeople(raw: string): Parsed {
+  const t = raw.trim();
+  if (t === '') return { kind: 'empty' };
+  const n = /^\d{1,3}$/.test(t) ? Number(t) : NaN;
+  if (!(n >= 1 && n <= MAX_PEOPLE)) return { kind: 'error', error: W.errPeople };
+  return { kind: 'ok', text: String(n), units: n };
+}
+
+/**
+ * AM-556 A 2, a report sent before (or a draft of the old kind): its total, in
+ * hundredths, divided by its people, when that is exact to the hundredth and at
+ * most 24 h each; else null (the total then stands as it is).
+ */
+export function splitTotal(units: number, people: number): number | null {
+  if (!(units > 0) || !(people >= 1) || people > MAX_PEOPLE || units % people !== 0) return null;
+  const each = units / people;
+  return each <= (DAY_HOURS.maxUnits ?? 0) ? each : null;
 }

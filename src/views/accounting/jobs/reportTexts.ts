@@ -3,11 +3,10 @@
 // link's note) are never copied here: the screens show what the server sends.
 // The cost is "the cost by your rates", never the other word (AM-524 4).
 import { longDay } from '@/views/accounting/estimates/format';
-import type { Counts, DayState, Filled, NoWorkReason } from '@/hooks/useDailyReports';
+import type { DayState, Filled, NoWorkReason } from '@/hooks/useDailyReports';
 
 // ── The days (D 1) ───────────────────────────────────────────────────────────
 export const T_DAILY_REPORTS = 'Daily reports';
-export const countsLine = (c: Counts) => `Sent ${c.sent} · No work ${c.no_work} · Missing ${c.missing}`;
 export const STATE_WORDS: Record<Exclude<DayState, null>, string> = { sent: 'Sent', no_work: 'No work', missing: 'Missing' };
 // AM-546 3: today without a report is not missing yet (the server's count leaves today out too).
 export const T_NOT_YET = 'Not yet';
@@ -75,6 +74,26 @@ const names = (list: string[]) => (list.length < 2 ? list.join('') : `${list.sli
 export const rateMissing = (list: string[]) => `No rate on this day for ${names(list)}. Add it in Settings → Construction, then correct the report.`;
 export const T_OLDER = 'Older versions';
 export const T_NOT_COUNTING = 'An older version. It no longer counts.';
+// AM-556 A 3: the report opened, under an item's work hours; the row without an item.
+export const peopleTimes = (n: number, hours: string) => `${people(n)} × ${hours} h`;
+export const T_OTHER_WORK_ROW = 'Other work';
+// AM-556 A 4: the days, "Misc Crew · 4 people · 33 h · by Dave Miller, 12:04 pm".
+export const dayPeople = (n: number, hours: string) => `${people(n)} · ${plainNumber(hours)} h`;
+// A server number as a person reads it: "33.00" → "33", "7.50" → "7.5" (no sum, no rounding).
+export const plainNumber = (n: string | null | undefined): string => {
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(n ?? '');
+  if (!m) return n ?? '';
+  const frac = (m[2] ?? '').replace(/0+$/, '');
+  return frac ? `${m[1]}.${frac}` : m[1];
+};
+// AM-556 B: an older version opened under its own line.
+export const olderTitle = (time: string) => `Older version, ${time}. It no longer counts.`;
+export const T_WHAT_CHANGED = 'What changed';
+export const changedLine = (label: string, from: string, to: string) => `${label}: ${from} → ${to}`;
+export const T_NOTE_CHANGED = 'Note changed';
+export const T_WHY_CHANGED = 'Why changed';
+export const T_NO_WORK_TO_WORKED = 'No work → worked';
+export const T_WORKED_TO_NO_WORK = 'Worked → no work';
 export const T_SHOW_CURRENT = 'Show the report that counts';
 
 // ── The items' table (D 4) ───────────────────────────────────────────────────
@@ -85,6 +104,10 @@ export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?
 // AM-546 4: the same words for a woman or a man.
 export const T_LINK_LABEL = 'Link for daily reports';
 export const T_COPY_LINK = 'Copy link';
+// AM-556 C 2.
+export const T_EMAIL_LINK = 'E-mail the link';
+export const emailed = (first: string) => `E-mailed to ${first}.`;
+export const copiedFor = (first: string) => `Link copied. Paste it into a message to ${first}.`;
 export const T_TEXT_LINK = 'Text the link';
 export const T_MORE = 'More';
 export const T_NEW_LINK = 'New link';
@@ -94,7 +117,6 @@ export const oldStops = (first: string) => `${first}'s old link will stop workin
 export const T_STOP_TITLE = 'Stop this link?';
 export const linkStops = (first: string) => `${first}'s link will stop working.`;
 export const smsBody = (first: string, link: string) => `Hi ${first}, here is your link for daily reports: ${link}`;
-export const T_COPIED = 'Link copied.';
 export const T_NEW_COPIED = 'New link copied. The old one no longer works.';
 export const T_COPY_BY_HAND = 'Copy the link from this field.';
 export const T_LINK_FIELD = "The foreman's link";
@@ -116,14 +138,25 @@ export const T_PEOPLE_LOADING = 'Loading the people…';
 export const T_ADD_PERSON = 'Add a person';
 export const T_CHOOSE_PERSON = 'Choose a person';
 export const T_EIGHT_FOR_ALL = '8 h for everybody';
-// AM-545 D 1, D 2 (E: the office the same way).
-export const T_WORK_HINT = "Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.";
+// AM-545 D 2 (E: the office the same way); AM-556 A 2: the help line about added-up hours goes.
 export const placedLine = (placed: string, total: string) => `${placed} of ${total} h placed.`;
 export const soFar = (toDate: string, quantity: string, unit: string) =>
   `${Number(toDate).toLocaleString('en-CA', { maximumFractionDigits: 3 })} of ${Number(quantity).toLocaleString('en-CA', { maximumFractionDigits: 3 })} ${unit} so far`.trim();
 export const T_ADD_ITEM = 'Add an item';
 export const T_CHOOSE_ITEM = 'Choose an item';
 export const T_OTHER_WORK = 'Other work (travel, waiting)';
+// AM-556 A 2: each item and Other work: People and Hours each, the total under them.
+export const T_HOURS_EACH = 'Hours each';
+export const rowTotal = (hours: string) => `Total ${hours} h`;
+export const allOnItem = (hours: string) => `All ${hours} h are on this item.`;
+const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+export const peopleTotal = (n: number, hours: string) => `${people(n)}, ${hours} h`;
+// A wrong number at its field (the phone's words).
+export const T_PEOPLE_WRONG = 'Type a whole number from 1 to 60.';
+export const T_PEOPLE_MISSING = 'Type how many people.';
+export const T_NOT_A_NUMBER = 'Type a number, like 7.5.';
+export const T_DECIMALS_2 = 'At most 2 decimals.';
+export const T_OVER_24 = 'At most 24 h.';
 export const T_ADD_EQUIPMENT = 'Add equipment';
 export const T_CHOOSE_EQUIPMENT = 'Choose equipment';
 export const T_ON = 'On';
@@ -131,8 +164,9 @@ export const T_WHOLE_JOB = 'The whole job';
 export const T_REMOVE = 'Remove';
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 // AM-545 D 3: one item alone takes all the hours: "1 item, all 16 h.".
-export const summary = (people: number, hours: string, items: number, allHours?: string) =>
-  `${plural(people, 'person', 'people')}, ${hours} h. ${plural(items, 'item', 'items')}${allHours ? `, all ${allHours} h` : ''}.`;
+// AM-557 6: ", other work" as the phone says it (AM-552 B 5): "3 items, other work." · "Other work."
+export const summary = (people: number, hours: string, items: number, allHours?: string, other = false) =>
+  `${plural(people, 'person', 'people')}, ${hours} h. ${items === 0 && other ? 'Other work' : `${plural(items, 'item', 'items')}${allHours ? `, all ${allHours} h` : ''}${other ? ', other work' : ''}`}.`;
 export const T_NOTHING = 'Fill in the people, the work or a note.';
 export const T_SAVE = 'Save';
 export const T_SAVING = 'Saving…';

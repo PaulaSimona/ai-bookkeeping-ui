@@ -10,6 +10,14 @@
 // link_views.py / link_service.py (the link's answer, 503
 // links_not_configured, 404 no_link, 409 person_inactive).
 //
+// CON-6R: AM-556 A 1 (CON-7C, built in another tab; its report wins where a key
+// differs): a row of `items` carries `workers` (whole, 1 to 60) and
+// `hours_each` (0.01 to 24.00), or `crew_hours`; both kinds in one row, or one
+// of the pair alone: 400 at that row, "Send people and hours each, or the
+// total."; crew_hours = workers × hours_each, made here. The answers give each
+// row's workers and hours_each (null when not sent); the days give each
+// report's people_count and people_hours. C 1: POST persons/<id>/link/email/.
+//
 // It shares the businesses with ConstructionStub (people, rates, crews,
 // equipment) and the jobs with JobsStub. Amounts are computed here only so
 // the screens have the server's strings to show; the screens never compute.
@@ -41,7 +49,8 @@ export const LINK_WORDS = {
 } as const;
 export const LINK_ADDRESS = 'https://www.ai-bookkeeping.ai/f';
 const REPORT_KEYS = ['job_id', 'day', 'client_key', 'replaces', 'no_work', 'no_work_reason', 'no_work_note', 'note', 'confirm_more', 'confirm_other_crew', 'items', 'people', 'machines'];
-const ITEM_KEYS = ['job_item_id', 'quantity', 'crew_hours'];
+const ITEM_KEYS = ['job_item_id', 'quantity', 'crew_hours', 'workers', 'hours_each'];
+export const PAIR_WORDS = { pair: 'Send people and hours each, or the total.' } as const;
 const PERSON_KEYS = ['person_id', 'hours'];
 const MACHINE_KEYS = ['machine_id', 'job_item_id', 'hours'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -62,7 +71,7 @@ export interface StubReport {
   filled_by_person: string | null;
   for_person: string | null;
   sent_at: string;
-  items: { job_item_id: string | null; quantity: string; crew_hours: string }[];
+  items: { job_item_id: string | null; quantity: string; crew_hours: string; workers?: number | null; hours_each?: string | null }[];
   people: { person_id: string; name: string; hours: string; rate: string | null }[];
   machines: { machine_id: string; name: string; ownership: string; job_item_id: string | null; hours: string; rate: string | null }[];
 }
@@ -246,6 +255,7 @@ export class ReportsStub {
       overtime_numbers: { ot_multiplier: '1.50', dt_multiplier: '2.00', ot_after_day_hours: '8.00', dt_after_day_hours: '12.00', ot_after_week_hours: '40.00' },
       items: [...entries.entries()].map(([key, e]) => ({
         job_item_id: key, description: desc(key), quantity: f3(e.row ? Number(e.row.quantity) : 0), crew_hours: f2(e.row ? Number(e.row.crew_hours) : 0),
+        workers: e.row?.workers ?? null, hours_each: e.row?.hours_each != null ? f2(Number(e.row.hours_each)) : null,
         labour_cost_by_rates: f2(e.labour), equipment_cost_by_rates: f2(e.equipment),
       })),
       people: people.map(({ amount: _a, ...p }) => p),
@@ -261,7 +271,10 @@ export class ReportsStub {
     const o = this.js.cs.orgs[orgId];
     return {
       day, weekday: WEEKDAYS[weekdayOf(day)], state,
-      reports: reports.map((r) => ({ id: r.id, crew: { id: r.crew_id, label: this.crewLabel(o, r.crew_id) }, no_work: r.no_work, more_than_job: r.more_than_job, corrected: r.replaces !== null, ...this.filled(r) })),
+      reports: reports.map((r) => ({
+        id: r.id, crew: { id: r.crew_id, label: this.crewLabel(o, r.crew_id) }, no_work: r.no_work, more_than_job: r.more_than_job, corrected: r.replaces !== null, ...this.filled(r),
+        people_count: r.people.filter((p) => Number(p.hours) > 0).length, people_hours: f2(r.people.reduce((s, p) => s + Number(p.hours), 0)),
+      })),
     };
   }
 
@@ -329,6 +342,10 @@ export class ReportsStub {
       log();
       return this.link(method, m[1]);
     }
+    if ((m = path.match(/^\/construction\/persons\/([^/]+)\/link\/email\/$/))) {
+      log();
+      return this.linkEmail(method, m[1], body);
+    }
     return null;
   }
 
@@ -352,10 +369,17 @@ export class ReportsStub {
       if (list.length > max) prob('report', key, 'max_length', 'Too long.');
       list.forEach((row, k) => {
         for (const x of Object.keys(row)) if (!keys.includes(x)) prob(`${place} ${k + 1}`, x, 'invalid', 'This field is not part of the body.');
-        for (const x of ['quantity', 'crew_hours', 'hours']) {
+        for (const x of ['quantity', 'crew_hours', 'hours', 'hours_each']) {
           if (!keys.includes(x) || row[x] === undefined) continue;
           if (typeof row[x] !== 'string' || !DEC.test(row[x] as string)) prob(`${place} ${k + 1}`, x, 'invalid', 'Not valid.');
-          else if (x === 'hours' && Number(row[x]) > 24) prob(`${place} ${k + 1}`, x, 'max_value', 'Too large.');
+          else if ((x === 'hours' || x === 'hours_each') && Number(row[x]) > 24) prob(`${place} ${k + 1}`, x, 'max_value', 'Too large.');
+          else if (x === 'hours_each' && (Number(row[x]) < 0.01 || !/^\d+(\.\d{1,2})?$/.test(row[x] as string))) prob(`${place} ${k + 1}`, x, 'invalid', 'Not valid.');
+        }
+        if (key === 'items') {
+          const hasW = row.workers !== undefined && row.workers !== null;
+          const hasE = row.hours_each !== undefined && row.hours_each !== null;
+          if (hasW && (!Number.isInteger(row.workers) || (row.workers as number) < 1 || (row.workers as number) > 60)) prob(`${place} ${k + 1}`, 'workers', 'invalid', 'Not valid.');
+          if (hasW !== hasE || ((hasW || hasE) && row.crew_hours !== undefined)) prob(`${place} ${k + 1}`, 'crew_hours', 'pair', PAIR_WORDS.pair);
         }
       });
     };
@@ -407,7 +431,10 @@ export class ReportsStub {
       if (itemId !== null && !jobItems.has(itemId)) return void out.push({ place: `item ${k + 1}`, field: 'job_item_id', code: 'not_found', detail: PROBLEM_WORDS.not_found });
       if (seenItems.has(itemId)) return void out.push({ place: `item ${k + 1}`, field: 'job_item_id', code: 'twice', detail: PROBLEM_WORDS.twice });
       seenItems.add(itemId);
-      items.push({ job_item_id: itemId, quantity: String(row.quantity ?? '0'), crew_hours: String(row.crew_hours ?? '0') });
+      // AM-556 A 1: crew_hours = workers × hours_each, made here, exact (hundredths).
+      const pair = row.workers != null ? { workers: row.workers as number, hours_each: String(row.hours_each) } : null;
+      const crew = pair ? f2((pair.workers * Math.round(Number(pair.hours_each) * 100)) / 100) : String(row.crew_hours ?? '0');
+      items.push({ job_item_id: itemId, quantity: String(row.quantity ?? '0'), crew_hours: crew, workers: pair?.workers ?? null, hours_each: pair?.hours_each ?? null });
     });
     const people: StubReport['people'] = [];
     const seenPeople = new Set<string>();
@@ -485,6 +512,32 @@ export class ReportsStub {
       return { status: 201, data: { ...answer(l), replaced: !!live } };
     }
     return { status: 405, data: { detail: 'Method not allowed.' } };
+  }
+  // AM-556 C 1: POST persons/<id>/link/email/. The live link, or a first one
+  // (never a new one in place of a live one); to the person's stored address
+  // only (an unknown key is refused); 10 an hour for the user, 5 a day for one
+  // person; 202 without the link.
+  mails: { person_id: string; to: string; link: string }[] = [];
+  linkEmail(method: string, personId: string, body: unknown): Answer {
+    if (method !== 'POST') return { status: 405, data: { detail: 'Method not allowed.' } };
+    const g = this.gate();
+    if ('status' in g) return g;
+    if (!this.linksOn) return refusal(503, 'links_not_configured', LINK_WORDS.links_not_configured);
+    const person = g.org.persons.find((p) => p.id === personId);
+    if (!person) return notFound();
+    const keys = Object.keys((body ?? {}) as object);
+    if (keys.length) return refusal(400, 'unknown_field', `Unknown field: ${keys[0]}.`);
+    if (!person.active) return refusal(409, 'person_inactive', LINK_WORDS.person_inactive);
+    if (!person.email) return refusal(400, 'person_has_no_email', `${person.full_name} has no e-mail address. Add it in Settings, Construction.`);
+    if (this.mails.length >= 10 || this.mails.filter((x) => x.person_id === personId).length >= 5) return { status: 429, data: { detail: 'Request was throttled. Expected available in 3600 seconds.' } };
+    const d = this.of(g.id);
+    let live = d.links.find((l) => l.person_id === personId && !l.cancelled);
+    if (!live) {
+      live = { id: rid('link'), person_id: personId, secret: this.nextSecret(), created_at: this.now, cancelled: false };
+      d.links.push(live);
+    }
+    this.mails.push({ person_id: personId, to: person.email, link: `${LINK_ADDRESS}#${live.secret}` });
+    return { status: 202, data: { status: 'sending', detail: 'The e-mail is on its way.' } };
   }
   // 22 characters of base64url; a test may set the next one (a canary).
   secrets: string[] = [];

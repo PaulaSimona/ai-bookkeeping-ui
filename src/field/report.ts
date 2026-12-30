@@ -1,8 +1,8 @@
 // CON-6P — the report as the server knows it (construction/report_serializers:
 // field_job, field_report, ReportInput) and as the page builds it from a draft
 // (AM-542 B 4, 5, 7). Nothing here renders; FieldApp and ReportForm do.
-import type { Draft, MachineRow } from './draft';
-import { CREW_HOURS, DAY_HOURS, QUANTITY, parse, serverUnits, unitsText, type Rule } from './numbers';
+import type { Draft, ItemTyped, MachineRow, PairTyped } from './draft';
+import { CREW_HOURS, DAY_HOURS, HOURS_EACH, QUANTITY, parse, parsePeople, serverUnits, splitTotal, unitsText, type Rule } from './numbers';
 import { W } from './words';
 
 export type Person = { id: string; name: string };
@@ -32,7 +32,8 @@ export type StoredReport = {
   no_work_note: string;
   note: string;
   may_correct: boolean;
-  items: { job_item_id: string | null; description: string; quantity: string; crew_hours: string }[];
+  // AM-556 A 1: workers and hours_each of a row sent with them, else null.
+  items: { job_item_id: string | null; description: string; quantity: string; crew_hours: string; workers: number | null; hours_each: string | null }[];
   people: { person_id: string; name: string; hours: string }[];
   machines: { machine_id: string; name: string; job_item_id: string | null; hours: string }[];
 };
@@ -92,7 +93,14 @@ export function asStored(v: unknown): StoredReport | null {
   if (!isObj(v) || !isText(v.id) || !isDay(v.day) || typeof v.no_work !== 'boolean') return null;
   const items = listOf(v.items, (i) =>
     (i.job_item_id === null || isText(i.job_item_id)) && isText(i.quantity) && isText(i.crew_hours)
-      ? { job_item_id: i.job_item_id as string | null, description: isText(i.description) ? i.description : '', quantity: i.quantity, crew_hours: i.crew_hours }
+      ? {
+          job_item_id: i.job_item_id as string | null,
+          description: isText(i.description) ? i.description : '',
+          quantity: i.quantity,
+          crew_hours: i.crew_hours,
+          workers: Number.isInteger(i.workers) ? (i.workers as number) : null,
+          hours_each: isText(i.hours_each) ? i.hours_each : null,
+        }
       : null,
   );
   const people = listOf(v.people, (p) =>
@@ -146,7 +154,41 @@ export function emptyDraft(link: string, job: string, day: string, now: number):
     opened: [],
     other: '',
     machines: [],
+    pairs: 1,
   };
+}
+
+/** AM-556 A 2: a total (hundredths) of a report sent before: the pair when it divides by its people, else the total kept. */
+function fromTotal(units: number, people: number): { h: string; w?: string; e?: string } {
+  const each = splitTotal(units, people);
+  if (each !== null) return { h: '', w: String(people), e: unitsText(each, 2) };
+  return { h: units > 0 ? unitsText(units, 2) : '' };
+}
+const withOther = (d: Draft, t: { h: string; w?: string; e?: string }) => {
+  d.other = t.h;
+  if (t.w !== undefined) d.otherPair = { w: t.w, e: t.e };
+};
+
+/** The people with hours above 0 in "Who worked", as the page reads them. */
+export function peopleWithHours(d: Draft, job: JobDetail): number {
+  return job.people.filter((p) => {
+    const r = parse(d.people[p.id] ?? '', DAY_HOURS);
+    return r.kind === 'ok' && r.units > 0;
+  }).length;
+}
+
+/** A draft of the old kind (its `h` and `other` are totals) read as a report sent before (AM-556 A 2); a new draft as it is. */
+export function readOldDraft(d: Draft, job: JobDetail): Draft {
+  if (d.pairs === 1) return d;
+  const people = peopleWithHours(d, job);
+  const total = (raw: string) => {
+    const r = parse(raw, CREW_HOURS);
+    return r.kind === 'ok' ? r.units : 0;
+  };
+  const out: Draft = { ...d, items: {}, other: '', pairs: 1 };
+  for (const [id, x] of Object.entries(d.items)) out.items[id] = { q: x.q, ...fromTotal(total(x.h), people) };
+  withOther(out, fromTotal(total(d.other), people));
+  return out;
 }
 
 /** The form opened with a stored report's numbers (B 9), as a correction with a new key. */
@@ -159,14 +201,28 @@ export function draftFromStored(stored: StoredReport, job: JobDetail, link: stri
   d.note = stored.note;
   for (const p of stored.people) d.people[p.person_id] = unitsText(serverUnits(p.hours, 2), 2);
   const firstFive = new Set(job.items.slice(0, OPEN_ITEMS).map((i) => i.id));
+  // AM-556 A 2: a row sent with People and Hours each opens with them; a total of
+  // a report sent before is split by its people when it divides, else it stands.
+  // One item alone, no other work, all the people's hours on it: opened as one
+  // item alone is typed (nothing asked; its hours follow "Who worked").
+  const people = stored.people.filter((p) => serverUnits(p.hours, 2) > 0);
+  const peopleUnits = people.reduce((n, p) => n + serverUnits(p.hours, 2), 0);
+  const rows = stored.items.filter((i) => serverUnits(i.quantity, 3) > 0 || serverUnits(i.crew_hours, 2) > 0);
+  const alone = rows.length === 1 && rows[0].job_item_id !== null && rows[0].workers === null && peopleUnits > 0 && serverUnits(rows[0].crew_hours, 2) === peopleUnits;
   for (const i of stored.items) {
     const q = serverUnits(i.quantity, 3);
     const h = serverUnits(i.crew_hours, 2);
+    const typed =
+      i.workers !== null && i.hours_each !== null
+        ? { h: '', w: String(i.workers), e: unitsText(serverUnits(i.hours_each, 2), 2) }
+        : alone && i === rows[0]
+          ? { h: '' }
+          : fromTotal(h, people.length);
     if (i.job_item_id === null) {
-      d.other = h ? unitsText(h, 2) : '';
+      withOther(d, typed);
       continue;
     }
-    d.items[i.job_item_id] = { q: q ? unitsText(q, 3) : '', h: h ? unitsText(h, 2) : '' };
+    d.items[i.job_item_id] = { q: q ? unitsText(q, 3) : '', ...typed };
     if (!firstFive.has(i.job_item_id)) d.opened.push(i.job_item_id);
   }
   d.machines = stored.machines.map((m, n) => ({ row: `s${n}`, id: m.machine_id, item: m.job_item_id, h: unitsText(serverUnits(m.hours, 2), 2) }));
@@ -184,14 +240,26 @@ export type Body = {
   note?: string;
   confirm_more?: true;
   confirm_other_crew?: true;
-  items?: { job_item_id: string | null; quantity: string; crew_hours: string }[];
+  // AM-556 A 1: People × Hours each, or the total (crew_hours) as before; never both.
+  items?: BodyItem[];
   people?: { person_id: string; hours: string }[];
   machines?: { machine_id: string; job_item_id: string | null; hours: string }[];
+};
+export type BodyItem = { job_item_id: string | null; quantity: string } & ({ workers: number; hours_each: string } | { crew_hours: string });
+
+/** What a row of "What was done" shows (AM-556 A 2), by item id or 'other'. */
+export type RowShown = {
+  /** The text "People" shows: as typed, or the people of "Who worked" while it follows them. */
+  people: string;
+  /** True while People follows "Who worked" (nothing typed into it). */
+  following: boolean;
+  /** "Total 28 h": People × Hours each once both are there, or the total kept. */
+  total: number | null;
 };
 
 export type Built = {
   body: Body;
-  /** Errors by field key: p:<person>, iq:<item>, ih:<item>, ih:other, mh:<row>, mi:<row>, reason. */
+  /** Errors by field key: p:<person>, iq:<item>, iw:<item>, ie:<item>, iw:other, ie:other, mh:<row>, mi:<row>, reason. */
   errors: Record<string, string>;
   /** A server problem's place ("person 2", "item 1", "equipment 1") → its field keys. */
   places: Record<string, { main: string; byField: Record<string, string> }>;
@@ -202,8 +270,9 @@ export type Built = {
   machineUnits: number;
   /** AM-545 D 2: the hours at the items and at Other work, added up (with D 3's hours). */
   placedUnits: number;
-  /** AM-545 D 3: the one item that holds all the people's hours, when that is so. */
+  /** AM-545 D 3, AM-556 A 2: the one item that holds all the people's hours, when that is so. */
   allHours: string | null;
+  rows: Record<string, RowShown>;
 };
 
 export type Confirm = { more: boolean; otherCrew: boolean };
@@ -224,7 +293,7 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
   if (d.replaces) body.replaces = d.replaces;
   if (confirm.more) body.confirm_more = true;
   if (confirm.otherCrew) body.confirm_other_crew = true;
-  const out: Built = { body, errors, places, empty: false, people: 0, peopleUnits: 0, items: 0, machineUnits: 0, placedUnits: 0, allHours: null };
+  const out: Built = { body, errors, places, empty: false, people: 0, peopleUnits: 0, items: 0, machineUnits: 0, placedUnits: 0, allHours: null, rows: {} };
 
   if (d.worked === 'no') {
     body.no_work = true;
@@ -248,31 +317,65 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
       out.peopleUnits += units;
     }
   }
-  const items: NonNullable<Body['items']> = [];
+  const peopleCount = people.length;
+  const items: BodyItem[] = [];
   const itemIds = new Set(job.items.map((i) => i.id));
-  let typedHours = false;
+  const kept = (raw: string | undefined) => {
+    const r = parse(raw ?? '', CREW_HOURS);
+    return r.kind === 'ok' ? r.units : 0;
+  };
+  // A pair typed into (or a total kept) anywhere: the one-item rule is off.
+  const touched = (x: PairTyped & { h?: string }) => x.w !== undefined || (x.e ?? '').trim() !== '' || kept(x.h) > 0;
+  const typedOf = (id: string): ItemTyped => d.items[id] ?? { q: '', h: '' };
+  const otherTyped = { ...(d.otherPair ?? {}), h: d.other };
+  const withQuantity = job.items.filter((i) => {
+    const r = parse(typedOf(i.id).q, QUANTITY);
+    return r.kind === 'ok' && r.units > 0;
+  });
+  // AM-545 D 3, AM-556 A 2: one item only, no other work, nothing typed in a pair: its
+  // two fields stay empty and all the people's hours are its own (sent as crew_hours).
+  const alone = withQuantity.length === 1 && out.peopleUnits > 0 && !touched(otherTyped) && !job.items.some((i) => touched(typedOf(i.id))) ? withQuantity[0].id : null;
+  // One row's People × Hours each, or its total kept (sent again until he types into the pair).
+  const hoursOf = (row: string, x: PairTyped & { h: string }) => {
+    const keyW = `iw:${row}`;
+    const each = read(x.e ?? '', HOURS_EACH, `ie:${row}`, errors);
+    const keptUnits = x.w === undefined && !(x.e ?? '').trim() ? kept(x.h) : 0;
+    let w = 0;
+    let shown = '';
+    const following = x.w === undefined;
+    if (!following) {
+      const p = parsePeople(x.w!);
+      if (p.kind === 'error') errors[keyW] = p.error;
+      w = p.kind === 'ok' ? p.units : 0;
+      shown = x.w!;
+    } else if (!alone && !keptUnits && peopleCount > 0) {
+      w = peopleCount;
+      shown = String(peopleCount);
+    }
+    if (each > 0 && w === 0 && !errors[keyW]) errors[keyW] = W.errPeopleMissing;
+    const pair = each > 0 && w > 0 ? { workers: w, hours_each: unitsText(each, 2) } : null;
+    const units = pair ? w * each : keptUnits;
+    out.rows[row] = { people: shown, following, total: pair || keptUnits ? units : null };
+    return { pair, units };
+  };
   for (const i of job.items) {
-    const typed = d.items[i.id] ?? { q: '', h: '' };
+    const typed = typedOf(i.id);
     const q = read(typed.q, QUANTITY, `iq:${i.id}`, errors);
-    const h = read(typed.h, CREW_HOURS, `ih:${i.id}`, errors);
-    if (typed.h.trim()) typedHours = true;
-    if (q > 0 || h > 0) {
-      items.push({ job_item_id: i.id, quantity: unitsText(q, 3), crew_hours: unitsText(h, 2) });
-      places[`item ${items.length}`] = { main: `iq:${i.id}`, byField: { crew_hours: `ih:${i.id}` } };
-      out.placedUnits += h;
+    const { pair, units: own } = hoursOf(i.id, typed);
+    const units = !pair && !own && alone === i.id ? out.peopleUnits : own;
+    if (q > 0 || units > 0) {
+      const quantity = unitsText(q, 3);
+      items.push(pair ? { job_item_id: i.id, quantity, ...pair } : { job_item_id: i.id, quantity, crew_hours: unitsText(units, 2) });
+      places[`item ${items.length}`] = { main: `iq:${i.id}`, byField: { workers: `iw:${i.id}`, hours_each: `ie:${i.id}`, crew_hours: `ie:${i.id}` } };
+      out.placedUnits += units;
+      if (alone === i.id) out.allHours = i.id;
     }
   }
-  // AM-545 D 3: exactly one item filled in, no Other work, its work hours empty: all the people's hours are its own.
-  if (items.length === 1 && !typedHours && !d.other.trim() && out.peopleUnits > 0) {
-    items[0].crew_hours = unitsText(out.peopleUnits, 2);
-    out.placedUnits = out.peopleUnits;
-    out.allHours = items[0].job_item_id;
-  }
-  const other = read(d.other, CREW_HOURS, 'ih:other', errors);
-  out.placedUnits += other;
-  if (other > 0) {
-    items.push({ job_item_id: null, quantity: '0', crew_hours: unitsText(other, 2) });
-    places[`item ${items.length}`] = { main: 'ih:other', byField: {} };
+  const other = hoursOf('other', otherTyped);
+  out.placedUnits += other.units;
+  if (other.units > 0) {
+    items.push(other.pair ? { job_item_id: null, quantity: '0', ...other.pair } : { job_item_id: null, quantity: '0', crew_hours: unitsText(other.units, 2) });
+    places[`item ${items.length}`] = { main: 'ie:other', byField: { workers: 'iw:other', hours_each: 'ie:other', crew_hours: 'ie:other' } };
   }
   const machines: NonNullable<Body['machines']> = [];
   const machineIds = new Set(job.equipment.map((m) => m.id));
@@ -317,12 +420,18 @@ export function sameAsSent(stored: StoredReport, body: Body): boolean {
   const key = (...parts: (string | number | null)[]) => parts.map((p) => (p === null ? '-' : String(p))).join('|');
   const a = [
     ...stored.people.map((p) => key('p', p.person_id, serverUnits(p.hours, 2))),
-    ...stored.items.map((i) => key('i', i.job_item_id, serverUnits(i.quantity, 3), serverUnits(i.crew_hours, 2))),
+    // AM-556 A 1: the total the server made; the pair too when the server gives it back.
+    ...stored.items.map((i) => key('i', i.job_item_id, serverUnits(i.quantity, 3), serverUnits(i.crew_hours, 2), i.workers === null ? '' : i.workers, i.workers === null ? '' : serverUnits(i.hours_each, 2))),
     ...stored.machines.map((m) => key('m', m.machine_id, m.job_item_id, serverUnits(m.hours, 2))),
   ].sort();
   const b = [
     ...(body.people ?? []).map((p) => key('p', p.person_id, serverUnits(p.hours, 2))),
-    ...(body.items ?? []).map((i) => key('i', i.job_item_id, serverUnits(i.quantity, 3), serverUnits(i.crew_hours, 2))),
+    ...(body.items ?? []).map((i) => {
+      const back = stored.items.find((x) => x.job_item_id === i.job_item_id);
+      const pairBack = !!back && back.workers !== null;
+      if ('workers' in i) return key('i', i.job_item_id, serverUnits(i.quantity, 3), i.workers * serverUnits(i.hours_each, 2), pairBack ? i.workers : '', pairBack ? serverUnits(i.hours_each, 2) : '');
+      return key('i', i.job_item_id, serverUnits(i.quantity, 3), serverUnits(i.crew_hours, 2), pairBack ? 'pair' : '', '');
+    }),
     ...(body.machines ?? []).map((m) => key('m', m.machine_id, m.job_item_id, serverUnits(m.hours, 2))),
   ].sort();
   return a.length === b.length && a.every((x, n) => x === b[n]);

@@ -236,7 +236,8 @@ export const T_ROW_COSTS = 'Costs in the books';
 // AM-555 B 6: a part that is 0 is left out; nothing at all: "None yet".
 export const T_NONE_YET = 'None yet';
 const factParts = (parts: [number, string][]) => parts.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(', ') || T_NONE_YET;
-export const reportsFact = (sent: number, missing: number) => factParts([[sent, 'sent'], [missing, 'missing']]);
+// AM-557 4: the row's fact says it all ("1 sent, 1 no work, 2 missing"); no line of counts inside.
+export const reportsFact = (sent: number, noWork: number, missing: number) => factParts([[sent, 'sent'], [noWork, 'no work'], [missing, 'missing']]);
 export const itemsFact = (n: number, po: string) => `${n === 1 ? '1 item' : `${n} items`}${po ? `, PO ${po}` : ''}`;
 export const T_EDIT_PROJECT = 'Edit the project';
 
@@ -252,6 +253,8 @@ export const invoiceLine = (number: number, books: number | null, day: string | 
 export const byHandLine = (count: number, amount: string) =>
   count === 1 ? `1 other invoice of this project, ${amount}, is not counted here.` : `${count} other invoices of this project, ${amount}, are not counted here.`;
 export const T_CHANGE_QUANTITIES = 'Change quantities';
+// AM-556 E: a closed job's draft waits; nothing is made or changed on it.
+export const T_CLOSED_DRAFT = 'This job is closed. Reopen it to change this draft.';
 export const T_DELETE_DRAFT = 'Delete this draft';
 export const T_DELETE_DRAFT_TITLE = 'Delete this draft?';
 export const T_DELETE_DRAFT_SENT = 'Nothing was sent.';
@@ -282,6 +285,9 @@ export const T_NO = 'No';
 export const T_MAKE_LOST = 'We did not hear back from the server. Press "Make the draft" again: it will not make a second invoice.';
 export const T_INVOICE_PREVIEW_FAILED = 'Could not work out the figures. Try again.';
 export const backToJob = (jobName: string) => `← ${jobName}`;
+// CON-6R (con7u_review F-6; AM-556 F).
+export const T_DRAFT_GONE = 'This draft was deleted in the books.';
+export const T_ITEM_OVER = 'This is more than the contract has left.';
 // The books' invoice page after the draft (D, F).
 export const T_DRAFT_READY = 'Your draft is ready. Check it, then press Issue.';
 export const daysWithoutTerm = (days: number) => `The job says ${days} days. Choose the due date on the invoice.`;

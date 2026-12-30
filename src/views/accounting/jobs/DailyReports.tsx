@@ -2,7 +2,7 @@
 // while construction is on (AM-542 D 1, 2, 3, 6). Its own section, so the
 // job's part keeps its own table and lists.
 //
-// Commit 1: "Sent 12 · No work 1 · Missing 3"; the days newest first, 14 at
+// Commit 1 (the counts now stand in the row's fact, AM-557 4): the days newest first, 14 at
 // once and "Show more" (the server answers 60 days a page; the next page is
 // read when the 14 more need it): the day in words; Sent · No work · Missing;
 // a weekend without a report only the day, quiet; per report the crew, "by
@@ -67,7 +67,8 @@ const ReportLine: FC<{ r: DayReport; dayId: string; opened: Opened; canWrite: bo
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
       <span id={lineId} className="min-w-0 break-words text-sm text-gray-800">
-        {[r.crew.label, R.byWords(r)].filter(Boolean).join(' · ')}
+        {/* AM-556 A 4: "Misc Crew · 4 people · 33 h · by Dave Miller, 12:04 pm" (the server's people_count and people_hours). */}
+        {[r.crew.label, r.people_count ? R.dayPeople(r.people_count, r.people_hours ?? '0') : null, R.byWords(r)].filter(Boolean).join(' · ')}
       </span>
       {r.corrected && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{R.T_CORRECTED}</span>}
       {r.more_than_job && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">{R.T_MORE_THAN_JOB}</span>}
@@ -184,7 +185,6 @@ export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChang
 
   const days = value.kind === 'days' ? value.pages.flatMap((p) => p.days) : [];
   const last = value.kind === 'days' ? value.pages[value.pages.length - 1] : null;
-  const counts = last?.reports ?? job.reports ?? null;
   const moreOnServer = !!last && last.page < last.pages;
   const visible = days.slice(0, shown);
 
@@ -225,7 +225,6 @@ export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChang
         <h3 id={`${DAILY_REPORTS_ID}-title`} tabIndex={-1} className="sr-only">
           {R.T_DAILY_REPORTS}
         </h3>
-        {counts && <p className="mt-1 text-sm text-gray-800">{R.countsLine(counts)}</p>}
         {value.kind === 'loading' && <p className="mt-3 text-sm text-gray-500">{R.T_DAYS_LOADING}</p>}
         {value.kind === 'failed' && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
