@@ -21,6 +21,12 @@ import {
 import { ADDED_BY_MISTAKE, LAST_DAY_TOO_LATE } from './CrewsSection';
 import { NEW_NUMBER_NOTE } from './PeopleSection';
 
+// CON-1D (AM-549 B): a crew stands as a closed row at first; its row opens it.
+const openCrew = async (name: string) => {
+  const card = await screen.findByRole('listitem', { name });
+  await userEvent.click(within(card).getByRole('button', { expanded: false }));
+};
+
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 const h = vi.hoisted(() => ({ org: { activeOrgId: 'org-1' as string | null, activeRole: 'owner' as string | null } }));
 vi.mock('@/context/OrgContext', () => ({ useOrgContext: () => h.org, useOptionalOrgContext: () => h.org }));
@@ -98,6 +104,7 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
     renderSetup();
     await ready();
     const before = crewReads();
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     const end = form('Take out of the crew Sam Lee');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -117,6 +124,7 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     const end = form('Take out of the crew Sam Lee');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -131,6 +139,7 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     const end = form('Take out of the crew Sam Lee');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -148,6 +157,7 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready(4, 'Night');
+    await openCrew('Night');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Lee Park' }));
     const end = form('Take out of the crew Lee Park');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -167,6 +177,7 @@ describe('R-2, R-13: the last day counts (AM-482 B 1)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     const end = form('Take out of the crew Sam Lee');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -186,6 +197,7 @@ describe('R-10: after a person joined, the box is empty (AM-482 B 2)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
+    await openCrew('Grading');
     const add = form('Add a person');
     await user.type(within(add).getByLabelText('Name'), 'Ari Cole');
     await user.selectOptions(within(add).getByLabelText('Crew'), 'Grading');
@@ -217,6 +229,7 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
+    await openCrew('Paving');
     expect(within(crewCard('Paving')).getByText('$93.30')).toBeInTheDocument();
     const before = crewReads();
     await user.click(screen.getByRole('button', { name: 'Edit Sam Lee' }));
@@ -242,6 +255,7 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
     expect(within(rateForm).queryByText('The new cost counts from')).toBeNull();
     await user.type(within(rateForm).getByLabelText('Cost per hour'), '40.00');
     await user.click(within(rateForm).getByRole('button', { name: 'Save' }));
+    await openCrew('Night');
     await waitFor(() => expect(within(crewCard('Night')).getByText('$78.00')).toBeInTheDocument());
     await settle();
     expect(crewReads()).toBe(before + 1);
@@ -257,6 +271,7 @@ describe('R-3: the crews are read again, once (AM-482 B 3)', () => {
     await user.clear(within(details).getByLabelText('Name'));
     await user.type(within(details).getByLabelText('Name'), 'Samuel Lee');
     await user.click(within(details).getByRole('button', { name: 'Save' }));
+    await openCrew('Paving');
     await waitFor(() => expect(within(crewCard('Paving')).getByText('Samuel Lee')).toBeInTheDocument());
     await settle();
     expect(crewReads()).toBe(before + 1);
@@ -330,6 +345,7 @@ describe('AM-475: the words, phones, lines and the new person', () => {
     await ready();
     expect(screen.queryByText('End the place')).toBeNull();
     w.answerNext('PATCH', (url) => url.includes('/members/'), { status: 500, data: '<html>Server Error</html>' });
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     const end = form('Take out of the crew Sam Lee');
     await user.click(within(end).getByRole('button', { name: 'Take out of the crew' }));
@@ -481,6 +497,7 @@ describe('R-11 restated by AM-489 B 3: one cost read per person without `rate` i
     expect(w.sent().filter((s) => !s.includes('/rates/')).sort()).toEqual([...LIST_READS].sort());
     expect(w.sent().filter((s) => s.includes('/rates/')).sort()).toEqual(people.map((p) => `GET /persons/${p.id}/rates/`).sort());
     // Crew 01 holds Worker 004 (i = 3), who has no rate.
+    await openCrew('Crew 01');
     expect(within(crewCard('Crew 01')).getByRole('button', { name: 'Add the cost of Worker 004' })).toBeInTheDocument();
     expect(within(document.getElementById(`person-${people[3].id}`)!).getByText('No cost yet')).toBeInTheDocument();
   });
@@ -492,6 +509,7 @@ describe('R-11 restated by AM-489 B 3: one cost read per person without `rate` i
     await ready(120);
     await settle();
     expect(w.sent().sort()).toEqual([...LIST_READS].sort());
+    await openCrew('Crew 01');
     expect(within(crewCard('Crew 01')).getByRole('button', { name: 'Add the cost of Worker 004' })).toBeInTheDocument();
     expect(within(document.getElementById(`person-${people[0].id}`)!).getByText('$40.00 an hour')).toBeInTheDocument();
   });
@@ -508,6 +526,7 @@ describe('R-11 restated by AM-489 B 3: one cost read per person without `rate` i
     expect(within(leeRow).queryByText('No cost yet')).toBeNull();
     expect(screen.getByText('Costs: not known for everybody (a cost could not be loaded)')).toBeInTheDocument();
     const night = crewCard('Night');
+    await openCrew('Night');
     expect(within(night).getByText('Could not load the cost of everybody in this crew.')).toBeInTheDocument();
     await user.click(within(night).getByRole('button', { name: 'Try again the costs of this crew' }));
     expect(await within(night).findByRole('button', { name: 'Add the cost of Lee Park' })).toBeInTheDocument();
@@ -521,6 +540,7 @@ describe('R-11 restated by AM-489 B 3: one cost read per person without `rate` i
     await ready(4, 'Solo');
     await settle();
     const solo = crewCard('Solo');
+    await openCrew('Solo');
     expect(within(solo).getByText('No cost yet:')).toBeInTheDocument();
     expect(within(solo).getByRole('button', { name: 'Add the cost of Lee Park' })).toBeInTheDocument();
     expect(within(solo).queryByRole('button', { name: /Who has no rate/ })).toBeNull();
@@ -541,6 +561,7 @@ describe('R-4: no aria-label carries a name (AM-482 B 4)', () => {
     await user.click(within(form('Edit CAT 320 excavator')).getByRole('button', { name: 'More' }));
     expect(screen.getByRole('list', { name: 'Other names of CAT 320 excavator' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove the other name 320' })).toBeInTheDocument();
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     await user.click(screen.getByRole('button', { name: 'Rename Paving' }));
     expect(screen.getByRole('form', { name: 'Rename Paving' })).toBeInTheDocument();

@@ -40,7 +40,7 @@ export const LINK_WORDS = {
   person_inactive: 'This person is not active. Only an active person gets a link.',
 } as const;
 export const LINK_ADDRESS = 'https://www.ai-bookkeeping.ai/f';
-const REPORT_KEYS = ['job_id', 'day', 'client_key', 'replaces', 'no_work', 'no_work_reason', 'no_work_note', 'note', 'confirm_more', 'items', 'people', 'machines'];
+const REPORT_KEYS = ['job_id', 'day', 'client_key', 'replaces', 'no_work', 'no_work_reason', 'no_work_note', 'note', 'confirm_more', 'confirm_other_crew', 'items', 'people', 'machines'];
 const ITEM_KEYS = ['job_item_id', 'quantity', 'crew_hours'];
 const PERSON_KEYS = ['person_id', 'hours'];
 const MACHINE_KEYS = ['machine_id', 'job_item_id', 'hours'];

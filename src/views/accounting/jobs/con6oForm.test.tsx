@@ -334,7 +334,7 @@ describe('Correct (D 3)', () => {
     expect(body.replaces).toBe(stored.id);
     expect(body.client_key).not.toBe(stored.client_key);
     expect(body.people).toEqual([{ person_id: dave().id, hours: '9.5' }]);
-    expect(body.items).toEqual([{ job_item_id: item, quantity: '10.000', crew_hours: '8.00' }]);
+    expect(body.items).toEqual([{ job_item_id: item, quantity: '10', crew_hours: '8.00' }]); // AM-552 B 1: the number as read
     expect(body.machines).toEqual([{ machine_id: loader.id, job_item_id: item, hours: '4.00' }]);
     await waitFor(() => expect(within(dayRow('Tuesday, Dec 29')).getByText('Corrected')).toBeTruthy());
   });

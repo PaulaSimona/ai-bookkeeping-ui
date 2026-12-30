@@ -5,9 +5,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { callerFor, type Answer, type Caller } from './api';
 import { dayWords } from './days';
-import { draftDays, linkTag, loadDraft, type Draft } from './draft';
+import { draftsOf, linkTag, loadDraft, removeDraft, saveDraft, type Draft } from './draft';
 import { MessageLine, ReportForm, ReportView, type Reread } from './ReportForm';
-import { asJobDetail, asStored, draftFromStored, emptyDraft, type DayRow, type JobDetail, type StoredReport } from './report';
+import { asJobDetail, asStored, draftFromStored, emptyDraft, newKey, type DayRow, type JobDetail, type StoredReport } from './report';
 import { secretOf } from './link';
 import { W } from './words';
 
@@ -87,6 +87,8 @@ function Session({ secret }: { secret: string }) {
   const [job, setJob] = useState<JobDetail | null>(null);
   const [view, setView] = useState<View>({ name: 'job' });
   const [formGone, setFormGone] = useState(false);
+  // AM-552 B 3: said above "My jobs" when one of his jobs no longer opens.
+  const [notice, setNotice] = useState<string | null>(null);
   const lastRead = useRef(0);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -125,6 +127,28 @@ function Session({ secret }: { secret: string }) {
     return rows as JobRow[];
   }, [call]);
 
+  // AM-552 B 3 (F-P3): one job that no longer opens: his jobs are read once more.
+  // They open and the job is not among them: "This job is not on your list any
+  // more." and My jobs. They do not: the words of before (the link no longer works).
+  const jobGone = useCallback(
+    async (id: string, linkGone: () => void): Promise<'moved' | 'gone'> => {
+      const list = await readList();
+      if (!alive.current) return 'gone';
+      const rows = list.every((r) => !('kind' in r)) ? (list as JobRow[]) : null;
+      if (!rows || rows.some((r) => r.id === id)) {
+        linkGone();
+        return 'gone';
+      }
+      setJob(null);
+      setView({ name: 'job' });
+      setFormGone(false);
+      setNotice(W.jobNotOnList);
+      setLoad({ state: 'ready' });
+      return 'moved';
+    },
+    [readList],
+  );
+
   const start = useCallback(async () => {
     setLoad({ state: 'loading' });
     const [a, list] = await Promise.all([call('GET', '/api/field/me/'), readList()]);
@@ -140,11 +164,13 @@ function Session({ secret }: { secret: string }) {
     const rows = list as JobRow[];
     if (rows.length === 1) {
       const kind = await readJob(rows[0].id);
-      if (alive.current) setLoad(toLoad(kind));
+      if (!alive.current) return;
+      if (kind === 'gone') await jobGone(rows[0].id, () => setLoad({ state: 'gone' }));
+      else setLoad(toLoad(kind));
       return;
     }
     setLoad({ state: 'ready' });
-  }, [call, readList, readJob]);
+  }, [call, readList, readJob, jobGone]);
 
   useEffect(() => {
     void start();
@@ -164,8 +190,7 @@ function Session({ secret }: { secret: string }) {
       }
       void readJob(current.id).then((kind) => {
         if (!alive.current || kind !== 'gone') return;
-        if (viewRef.current.name === 'report') setFormGone(true);
-        else setLoad({ state: 'gone' });
+        void jobGone(current.id, () => (viewRef.current.name === 'report' ? setFormGone(true) : setLoad({ state: 'gone' })));
       });
     };
     document.addEventListener('visibilitychange', onShow);
@@ -176,23 +201,28 @@ function Session({ secret }: { secret: string }) {
       window.removeEventListener('pageshow', onShow);
       window.removeEventListener('focus', onShow);
     };
-  }, [readJob, readList]);
+  }, [readJob, readList, jobGone]);
 
   const open = async (id: string) => {
     setLoad({ state: 'loading' });
+    setNotice(null);
     const kind = await readJob(id);
-    if (alive.current) {
-      setView({ name: 'job' });
-      setLoad(toLoad(kind));
+    if (!alive.current) return;
+    if (kind === 'gone') {
+      await jobGone(id, () => setLoad({ state: 'gone' }));
+      return;
     }
+    setView({ name: 'job' });
+    setLoad(toLoad(kind));
   };
 
   const backToJob = () => {
     setView({ name: 'job' });
     setFormGone(false);
-    if (jobRef.current) {
-      void readJob(jobRef.current.id).then((kind) => {
-        if (alive.current && kind === 'gone') setLoad({ state: 'gone' });
+    const current = jobRef.current;
+    if (current) {
+      void readJob(current.id).then((kind) => {
+        if (alive.current && kind === 'gone') void jobGone(current.id, () => setLoad({ state: 'gone' }));
       });
     }
   };
@@ -201,7 +231,8 @@ function Session({ secret }: { secret: string }) {
     const current = jobRef.current;
     if (!current) return 'offline';
     const kind = await readJob(current.id);
-    return kind === 'ok' ? 'ok' : kind === 'gone' ? 'gone' : 'offline';
+    if (kind === 'gone') return jobGone(current.id, () => {});
+    return kind === 'ok' ? 'ok' : 'offline';
   };
 
   if (load.state === 'loading') {
@@ -231,7 +262,7 @@ function Session({ secret }: { secret: string }) {
 
   let body: ReactNode;
   if (!job) {
-    body = <JobList jobs={jobs} onOpen={(id) => void open(id)} />;
+    body = <JobList jobs={jobs} notice={notice} onOpen={(id) => void open(id)} />;
   } else if (view.name === 'report') {
     body = (
       <ReportForm
@@ -251,9 +282,16 @@ function Session({ secret }: { secret: string }) {
         reportId={view.reportId}
         job={job}
         call={call}
-        onGone={() => setLoad({ state: 'gone' })}
+        tag={tag}
+        onGone={() => void jobGone(job.id, () => setLoad({ state: 'gone' }))}
         onBack={backToJob}
         onCorrect={(stored) => setView({ name: 'report', draft: draftFromStored(stored, job, tag, Date.now()) })}
+        onCorrectMine={(stored, mine) => {
+          // AM-552 B 4: his numbers, as a correction of the report that counts (a new key); kept on the phone.
+          const draft: Draft = { ...mine, replaces: stored.id, key: newKey(), saved: Date.now() };
+          saveDraft(draft);
+          setView({ name: 'report', draft });
+        }}
       />
     );
   } else {
@@ -286,9 +324,10 @@ function Header({ me, clock }: { me: Me; clock: Clock }) {
   );
 }
 
-function JobList({ jobs, onOpen }: { jobs: JobRow[]; onOpen: (id: string) => void }) {
+function JobList({ jobs, notice, onOpen }: { jobs: JobRow[]; notice: string | null; onOpen: (id: string) => void }) {
   return (
     <section>
+      {notice && <Status text={notice} tone="err" />}
       <h2>{W.myJobs}</h2>
       <ul className="fp-list">
         {jobs.map((j) => (
@@ -327,13 +366,19 @@ function JobScreen(props: {
   onRead: (reportId: string) => void;
 }) {
   const { job, tag, onList, onDay, onRead } = props;
-  const drafts = useMemo(() => draftDays(tag, job.id, Date.now()), [tag, job]);
+  const drafts = useMemo(() => draftsOf(tag, job.id, Date.now()), [tag, job]);
+  // AM-552 B 4 (N-P2): a report of his crew stored for a day he also typed (the
+  // office's): the day says what is stored; his draft waits only when it corrects that report.
+  const waits = (row: DayRow) => {
+    const d = drafts.get(row.day);
+    return !!d && (row.reports.length === 0 || (d.replaces !== null && row.reports.includes(d.replaces)));
+  };
   const offer: DayRow = job.days.find((d) => d.day === job.offer_day) ?? { day: job.offer_day, state: 'missing', reports: [] };
   const go = (row: DayRow, look: DayLook) => {
     if (look.open === 'read' && look.report) onRead(look.report);
     else if (look.open === 'form') onDay(row.day);
   };
-  const offerLook = lookOf(offer, drafts.has(offer.day));
+  const offerLook = lookOf(offer, waits(offer));
   const offerTitle = job.offer_day === job.today ? W.todaysReport : W.yesterdaysReport;
   // AM-544 1: the day to report is not over: its button never says "Missing" (the days before it do).
   const offerWord = offerLook.word === W.missing ? '' : offerLook.word;
@@ -369,7 +414,7 @@ function JobScreen(props: {
         {job.days
           .filter((d) => d.day !== job.offer_day)
           .map((row) => {
-            const look = lookOf(row, drafts.has(row.day));
+            const look = lookOf(row, waits(row));
             const inside = (
               <>
                 <span className="fp-row-main">{dayWords(row.day)}</span>
@@ -402,11 +447,14 @@ function ReadReport(props: {
   reportId: string;
   job: JobDetail;
   call: Caller;
+  tag: string;
   onGone: () => void;
   onBack: () => void;
   onCorrect: (stored: StoredReport) => void;
+  onCorrectMine: (stored: StoredReport, mine: Draft) => void;
 }) {
-  const { reportId, job, call, onGone, onBack, onCorrect } = props;
+  const { reportId, job, call, tag, onGone, onBack, onCorrect, onCorrectMine } = props;
+  const [mine, setMine] = useState<Draft | null>(null);
   const [state, setState] = useState<{ report: StoredReport | null; failed: Answer['kind'] | null }>({ report: null, failed: null });
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -415,8 +463,13 @@ function ReadReport(props: {
     void call('GET', `/api/field/reports/${encodeURIComponent(reportId)}/`).then((a) => {
       if (!live) return;
       const stored = a.kind === 'ok' ? asStored(a.body) : null;
-      if (a.kind === 'gone') onGone();
-      else setState({ report: stored, failed: stored ? null : a.kind === 'ok' ? 'offline' : a.kind });
+      if (a.kind === 'gone') return onGone();
+      // AM-552 B 4: his draft of this day, which waits no more: he may correct the
+      // report with his numbers, or, when he may not, the draft is taken away.
+      const draft = stored ? loadDraft(tag, job.id, stored.day, Date.now()) : null;
+      if (stored && draft && !stored.may_correct) removeDraft(tag, job.id, stored.day);
+      setMine(stored && draft && stored.may_correct && draft.replaces !== stored.id ? draft : null);
+      setState({ report: stored, failed: stored ? null : a.kind === 'ok' ? 'offline' : a.kind });
     });
     return () => {
       live = false;
@@ -436,7 +489,12 @@ function ReadReport(props: {
           </p>
           <MessageLine message={null} />
           <ReportView report={state.report} job={job} />
-          {state.report.may_correct && (
+          {state.report.may_correct && mine && (
+            <button type="button" className="fp-primary" onClick={() => onCorrectMine(state.report!, mine)}>
+              {W.correctWithMine}
+            </button>
+          )}
+          {state.report.may_correct && !mine && (
             <button type="button" className="fp-primary" onClick={() => onCorrect(state.report!)}>
               {W.correct}
             </button>
