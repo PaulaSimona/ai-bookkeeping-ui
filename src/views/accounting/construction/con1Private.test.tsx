@@ -13,6 +13,12 @@ import api from '@/utils/api';
 import { renderSetup, wireApi, type ApiMock, type Wired } from '@/test/constructionHarness';
 import { emptyOrg, seedCrew, seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 
+// CON-1D (AM-549 B): a crew stands as a closed row at first; its row opens it.
+const openCrew = async (name: string) => {
+  const card = await screen.findByRole('listitem', { name });
+  await userEvent.click(within(card).getByRole('button', { expanded: false }));
+};
+
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock('@sentry/react', () => ({
   captureException: vi.fn(),
@@ -90,6 +96,7 @@ describe('PRIVATE: a rate, a phone and an e-mail go nowhere but the page', () =>
     await screen.findByRole('heading', { level: 2, name: 'Construction' });
 
     // The crew's cost (68.37 + 41.20), a machine's rate, a person's rate and contact.
+    await openCrew('Paving');
     expect(await screen.findByText('$109.57')).toBeInTheDocument();
     // CON-1c (AM-489 B): the row shows the cost with no press.
     const danaId = w.stub.orgs['org-1'].persons[0].id;
