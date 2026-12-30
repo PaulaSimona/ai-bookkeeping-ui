@@ -4,7 +4,7 @@
 // the tax by its name / Due now, dates in words, and after "Issue" the blue
 // button is "Send". Every number is the server's: a forged answer is shown as
 // it came. The server's keys are inv5_report.md "FOR THE SCREENS" (INV-5).
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import api from '@/utils/api';
@@ -23,6 +23,7 @@ vi.mock('@/components/accounting/BillFromBanner', () => ({ BillFromBanner: () =>
 vi.mock('./ProgressDraft', async (orig) => ({ ...(await orig<typeof import('./ProgressDraft')>()), ProgressDraftParts: () => null }));
 
 const get = api.get as unknown as Mock<(url: string, config?: unknown) => Promise<unknown>>;
+const post = api.post as unknown as Mock<(url: string, body?: unknown) => Promise<unknown>>;
 
 const DRAFT_TOTALS = 'The tax and the totals are added when you issue the invoice.';
 const DRAFT_NUMBER = 'The number is given when you issue it.';
@@ -435,5 +436,62 @@ describe('the words, read from strings only', () => {
   it('isZeroMoney', () => {
     for (const z of ['0', '0.00', '-0.00', '', null, undefined]) expect(isZeroMoney(z)).toBe(true);
     for (const n of ['0.01', '65.20', '-1.00', '10']) expect(isZeroMoney(n)).toBe(false);
+  });
+});
+
+// AM-562 1 and 3: a credit note never says "Due now"; a refused draft keeps "Issue".
+describe('AM-562: a credit note has nothing due; a refused draft can still be issued', () => {
+  // The server's credit note of a progress invoice (create_credit_note): its
+  // own work, less its holdback, the tax charged now, and its total; the tax
+  // on its holdback waits as on the invoice.
+  const CREDIT_HELD = base({
+    id: 'inv-cn', kind: 'credit_note', invoice_number: 14, related_invoice: 'inv-progress', payment_terms: '', due_date: null,
+    subtotal: '1000.00', tax_total: '45.00', total: '945.00', tax_name: 'GST 5%',
+    project_id: 'prj-1', project_name: 'Maple St warehouse floor', holdback_percent: '10.00',
+    holdback_amount: '100.00', holdback_tax_deferred: '5.00',
+    lines: [line(1, { description: 'Concrete slab not poured', unit_price: '1000.00', tax_rate: '0.0500', tax_amount: '50.00', amount: '1000.00' })],
+  });
+
+  it('a credit note with a holdback: Work, Less holdback 10%, GST 5%, and Total as its last line, never "Due now"', async () => {
+    const { container } = await open(CREDIT_HELD);
+    expect(totals()).toEqual([
+      ['Work', '$1,000.00'],
+      ['Less holdback 10%', '-$100.00'],
+      ['GST 5%', '$45.00'],
+      ['Total', '$945.00'],
+    ]);
+    expect(container.textContent).not.toContain('Due now');
+    expect(screen.getByText(WAITS)).toBeTruthy();
+  });
+
+  it('a credit note whose holdback tax is charged on it: Total as its last line, no waiting line', async () => {
+    const { container } = await open({ ...CREDIT_HELD, holdback_tax_deferred: '0.00', tax_total: '50.00', total: '950.00' });
+    expect(totals().at(-1)).toEqual(['Total', '$950.00']);
+    expect(totals()[1]).toEqual(['Less holdback 10%', '-$100.00']);
+    expect(container.textContent).not.toContain('Due now');
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('an invoice with the same holdback still ends on "Due now"', async () => {
+    await open({ ...CREDIT_HELD, kind: 'invoice', related_invoice: null });
+    expect(totals().at(-1)).toEqual(['Due now', '$945.00']);
+  });
+
+  it('a refused draft: its words where the totals would be, "Issue" stays the blue button; the server refuses it in the same words', async () => {
+    const words = 'No tax rate for this line on Dec 30, 2026: set up GST/HST in Taxes first.';
+    post.mockReset();
+    post.mockResolvedValue({ status: 400, data: { detail: words, error_code: 'no_tax_rate' } });
+    await open({ ...PLAIN_DRAFT, tax_name: null, figures: REFUSED(words, 'no_tax_rate') });
+    expect(screen.getByRole('alert').textContent).toBe(words);
+    expect(blue()).toEqual(['Issue']);
+    const issue = screen.getByRole('button', { name: 'Issue' }) as HTMLButtonElement;
+    expect(issue.disabled).toBe(false);
+    fireEvent.click(issue);
+    const both = screen.getAllByRole('button', { name: 'Issue' });
+    expect(both).toHaveLength(2);
+    fireEvent.click(both[1]);
+    await waitFor(() => expect(screen.getAllByText(words)).toHaveLength(2));
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-plain/issue/', {}]]);
+    expect(screen.getAllByRole('button', { name: 'Issue' })).toHaveLength(2);
   });
 });

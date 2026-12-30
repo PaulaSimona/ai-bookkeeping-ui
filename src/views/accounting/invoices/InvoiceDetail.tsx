@@ -87,7 +87,7 @@ export const InvoiceDetail: FC = () => {
   const navigate = useNavigate();
   const { role } = useOrgMe();
   const canWrite = role === 'owner' || role === 'accountant';
-  const { invoice, isLoading, error, refetch } = useSalesInvoice(id);
+  const { invoice, isLoading, error, refetch, reread } = useSalesInvoice(id);
   const { byId } = useCounterpartyOptions();
   const pageRef = useRef<HTMLDivElement>(null);
   const shownId = invoice?.id;
@@ -146,7 +146,7 @@ export const InvoiceDetail: FC = () => {
           <PageHeader
             title={`${isCredit ? 'Credit note' : 'Invoice'} ${invoiceNumberLabel(invoice)}`}
             subtitle={cp?.name}
-            right={<InvoiceActionBar invoice={invoice} canWrite={canWrite} counterpartyEmail={cp?.email} owner={role === 'owner'} onChanged={refetch} />}
+            right={<InvoiceActionBar invoice={invoice} canWrite={canWrite} counterpartyEmail={cp?.email} owner={role === 'owner'} onChanged={refetch} onSent={reread} />}
           />
         </div>
 
@@ -223,7 +223,7 @@ export const InvoiceDetail: FC = () => {
           ) : noTotalsYet ? (
             <p className="border-t border-gray-100 px-4 py-4 text-sm text-gray-500">{DRAFT_TOTALS}</p>
           ) : (
-            <Totals sums={documentSums(invoice)} cur={cur} />
+            <Totals sums={documentSums(invoice)} cur={cur} credit={isCredit} />
           )}
         </Card>
 
@@ -316,8 +316,9 @@ const draftSums = (f: DraftFigures): Sums => ({
 // holdback (an amount or a waiting tax above 0): Work, Less holdback, the
 // tax by its name, Due now, and the waiting tax's line; without: Subtotal,
 // the tax by its name, Total. The holdback is written with a minus in front
-// of the server's amount; nothing is worked out.
-const Totals: FC<{ sums: Sums; cur: string; note?: string }> = ({ sums, cur, note }) => {
+// of the server's amount; nothing is worked out. AM-562 1: a credit note
+// never says "Due now": its last line is "Total", as on its paper.
+const Totals: FC<{ sums: Sums; cur: string; note?: string; credit?: boolean }> = ({ sums, cur, note, credit = false }) => {
   const { waits } = sums;
   const held = !isZeroMoney(sums.holdback) || waits;
   const taxLabel = sums.taxName || T_TAX;
@@ -328,7 +329,7 @@ const Totals: FC<{ sums: Sums; cur: string; note?: string }> = ({ sums, cur, not
         {held && <Total label={lessHoldback(percentWords(sums.percent))} value={`-${fmtMoney(sums.holdback, cur)}`} />}
         <Total label={taxLabel} value={fmtMoney(sums.tax, cur)} />
         <div className="border-t border-gray-100 pt-1" />
-        <Total label={held ? T_DUE_NOW : T_TOTAL} value={fmtMoney(sums.total, cur)} bold />
+        <Total label={held && !credit ? T_DUE_NOW : T_TOTAL} value={fmtMoney(sums.total, cur)} bold />
         {waits && <p className="pt-2 text-xs text-gray-500">{HOLDBACK_TAX_WAITS}</p>}
         {note && <p className="pt-2 text-xs text-gray-500">{note}</p>}
       </div>

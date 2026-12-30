@@ -273,3 +273,83 @@ describe('the keyboard and the focus', () => {
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
   });
 });
+
+// AM-562 2: after the server took "Send" (202), the page says where it went,
+// and "Send" is the second kind from then on, also while the server still
+// says Issued (its mail thread marks it a moment later). A failed read
+// changes nothing.
+describe('AM-562 2: after "Send" was taken', () => {
+  const BLUE = 'bg-[var(--color-primary)]';
+  const isBlue = (b: HTMLElement) => b.className.split(' ').includes(BLUE);
+  const reads = () => get.mock.calls.filter(([url]) => url === '/api/accounting/sales-invoices/inv-1/').length;
+
+  it('"The invoice is on its way to <address>." in place of "Send queued."; Send is the second kind while the server still says Issued', async () => {
+    post.mockResolvedValue({ status: 202, data: { detail: 'Invoice send queued.', send_id: 's-1' } });
+    await open();
+    expect(isBlue(sendButton())).toBe(true);
+    const before = reads();
+    openSend();
+    fireEvent.click(confirm());
+    await screen.findByText('The invoice is on its way to ap@harbour.test.');
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.queryByText('Send queued.')).toBeNull();
+    expect(screen.queryByText(/send queued/i)).toBeNull();
+    // The reread still says Issued: Send stays the second kind, and the page never left.
+    expect(shown.status).toBe('issued');
+    expect(isBlue(sendButton())).toBe(false);
+    expect(sendButton().className.split(' ')).not.toContain('not-print:max-md:order-first');
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByText('The invoice is on its way to ap@harbour.test.')).toBeTruthy();
+  });
+
+  it('another address typed: the words name the address it went to', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
+    await open();
+    openSend();
+    fireEvent.change(field(), { target: { value: '  site@harbour.test ' } });
+    fireEvent.click(confirm());
+    await screen.findByText('The invoice is on its way to site@harbour.test.');
+    expect(screen.queryByText(/on its way to ap@harbour\.test/)).toBeNull();
+  });
+
+  it('a failed read after the 202 changes nothing: the page, the words, Send the second kind', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
+    await open();
+    const ok = get.getMockImplementation()!;
+    get.mockImplementation((url, config) => (url === '/api/accounting/sales-invoices/inv-1/' ? Promise.reject(new Error('network')) : ok(url, config)));
+    const before = reads();
+    openSend();
+    fireEvent.click(confirm());
+    await screen.findByText('The invoice is on its way to ap@harbour.test.');
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText('Failed to load invoice')).toBeNull();
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Invoice INV-00001');
+    expect(isBlue(sendButton())).toBe(false);
+    expect(screen.getByText('The invoice is on its way to ap@harbour.test.')).toBeTruthy();
+  });
+
+  it('a read answering "sent": the page shows it; still no blue button', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
+    await open();
+    openSend();
+    shown = { ...shown, status: 'sent' };
+    fireEvent.click(confirm());
+    await screen.findByText('The invoice is on its way to ap@harbour.test.');
+    await waitFor(() => expect(screen.getAllByText('Sent').length).toBeGreaterThan(0));
+    expect(isBlue(sendButton())).toBe(false);
+  });
+
+  it('a refused send: Send stays the blue button, no "on its way"', async () => {
+    post.mockResolvedValue({ status: 400, data: { detail: 'Only an issued invoice can be sent.' } });
+    await open();
+    openSend();
+    fireEvent.click(confirm());
+    await screen.findByText('Only an issued invoice can be sent.');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(isBlue(sendButton())).toBe(true);
+    expect(screen.queryByText(/on its way/)).toBeNull();
+  });
+
+});

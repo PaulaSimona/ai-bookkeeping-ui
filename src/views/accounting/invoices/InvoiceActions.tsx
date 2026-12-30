@@ -28,6 +28,7 @@ import type { InvoiceLineInput, SalesInvoice, TaxTreatment } from '@/types/sales
 import { LINE_ROW, PHONE_FIELD, PHONE_FULL, PHONE_LABEL, PHONE_LABELLED } from './InvoiceForm';
 import {
   SEND_ANSWER_ACCOUNTANT,
+  onItsWay,
   SEND_ANSWER_OWNER,
   SEND_HINT,
   SEND_NO_ADDRESS,
@@ -54,6 +55,8 @@ interface Props {
   // AM-559 B: the owner's answer line, or the accountant's.
   owner?: boolean;
   onChanged: () => void;
+  // AM-562 2: the read after a send, which keeps the page (a failed one changes nothing).
+  onSent?: () => void;
 }
 
 const detailOf = (res: any, fallback = 'That action could not be completed.'): string =>
@@ -82,7 +85,7 @@ export const LocalToast: FC<{ toast: ToastFeedback | null }> = ({ toast }) => {
 const InlineError: FC<{ error?: string | null }> = ({ error }) =>
   error ? <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null;
 
-export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEmail, owner = false, onChanged }) => {
+export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEmail, owner = false, onChanged, onSent }) => {
   const navigate = useNavigate();
   const { openPdf, isOpening } = useInvoicePdf();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -93,6 +96,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
   // INV-5U (AM-558 C 4): one send at a time; the focus back on "Send" when its dialog closes.
   const sending = useRef(false);
   const sendButton = useRef<HTMLButtonElement>(null);
+  const [sentId, setSentId] = useState<string | null>(null);
   const lastDialog = useRef<Dialog>(null);
   useEffect(() => {
     if (lastDialog.current === 'send' && dialog === null) sendButton.current?.focus();
@@ -113,7 +117,9 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
   const isIssuedLike = ['issued', 'sent', 'partial', 'paid'].includes(invoice.status);
   const canVoid = invoice.status === 'issued' || invoice.status === 'sent';
   const canPay = ['issued', 'sent', 'partial'].includes(invoice.status);
-  const sendIsMain = invoice.status === 'issued';
+  // AM-562 2: once the server took "Send" (202), "Send" is the second kind,
+  // also while the server still says Issued (its mail thread marks it a moment later).
+  const sendIsMain = invoice.status === 'issued' && sentId !== invoice.id;
 
   const pdfLabel = isDraft ? 'Preview (draft)' : 'PDF';
 
@@ -143,7 +149,10 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
     if (sending.current) return;
     sending.current = true;
     try {
-      await run(() => sendInvoice(invoice.id, recipient), 'Send queued.');
+      await run(() => sendInvoice(invoice.id, recipient), onItsWay(recipient), () => {
+        setSentId(invoice.id);
+        (onSent ?? onChanged)();
+      });
     } finally {
       sending.current = false;
     }

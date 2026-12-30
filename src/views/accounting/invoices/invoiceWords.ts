@@ -91,3 +91,5 @@ export const SEND_NO_ADDRESS = 'This client has no e-mail address yet. Type one.
 export const sendOnlyThisTime = (clientAddress: string) => `Only for this time. The client's address stays ${clientAddress}.`;
 export const SEND_ANSWER_OWNER = "Your client's answer goes to your e-mail address.";
 export const SEND_ANSWER_ACCOUNTANT = "Your client's answer goes to the business owner's e-mail address.";
+// AM-562 2: in place of "Send queued.", once the server took the send (202).
+export const onItsWay = (address: string) => `The invoice is on its way to ${address}.`;
