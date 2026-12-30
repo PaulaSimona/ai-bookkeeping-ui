@@ -272,7 +272,7 @@ describe('the report (B 4, B 5)', () => {
   it.each([
     ['he types a number at it', async (user: any) => user.type(workHours('Slab on grade'), '4'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '4' }], '2 people, 15.5 h. 1 item.'],
     ['he fills in a second item', async (user: any) => user.type(quantity('Paint'), '5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: ID.paint, quantity: '5', crew_hours: '0' }], '2 people, 15.5 h. 2 items.'],
-    ['he types Other work', async (user: any) => user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: null, quantity: '0', crew_hours: '1' }], '2 people, 15.5 h. 2 items.'],
+    ['he types Other work', async (user: any) => user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: null, quantity: '0', crew_hours: '1' }], '2 people, 15.5 h. 1 item, other work.'],
   ])('as soon as %s, only what he typed counts (AM-545 D 3)', async (_what, act2, items, line) => {
     world(server);
     server.on('POST', '/api/field/reports/', reply('stored_201'));
@@ -340,7 +340,7 @@ describe('the report (B 4, B 5)', () => {
     for (const el of screen.getAllByRole('combobox')) expect(el).toHaveAccessibleName();
     for (const name of ['Dave Miller', 'Tomas Reyes']) expect(person(name)).toHaveAttribute('inputmode', 'decimal');
     expect(screen.getAllByText("Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.")).toHaveLength(1); // AM-545 D 1, also without a list to choose from
-    expect(screen.getByText('2 people, 15.5 h. 2 items. Equipment 4 h.')).toBeInTheDocument();
+    expect(screen.getByText('2 people, 15.5 h. 1 item, other work. Equipment 4 h.')).toBeInTheDocument(); // AM-552 B 5
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
     expect(posts(server)).toEqual([
@@ -448,7 +448,7 @@ describe('the report (B 4, B 5)', () => {
     await user.type(quantity('Slab on grade'), '12,345');
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
-    expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '12.345', crew_hours: '0' }]);
+    expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '12345', crew_hours: '0' }]); // AM-552 B 1: a thousand
   });
 });
 

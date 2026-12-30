@@ -400,3 +400,18 @@ input::placeholder {
 .fp-gone textarea {
   border-style: dashed;
 }
+
+/* AM-552 B 2 (F-P1): a print carries no address. No page margin leaves the
+   browser no room for its header and footer (the address with the secret);
+   the page keeps its own room inside, on every printed sheet. */
+@media print {
+  @page {
+    margin: 0;
+  }
+  .fp-page {
+    max-width: none;
+    padding: 14mm 16mm;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+}

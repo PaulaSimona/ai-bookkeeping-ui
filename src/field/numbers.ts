@@ -7,18 +7,41 @@ import { W } from './words';
 
 export type Parsed = { kind: 'empty' } | { kind: 'error'; error: string } | { kind: 'ok'; text: string; units: number };
 
-export type Rule = { decimals: 2 | 3; wholeDigits: number; maxUnits?: number; maxWords?: string };
+export type Rule = { decimals: 2 | 3; wholeDigits: number; maxUnits?: number; maxWords?: string; thousands?: boolean };
 
 /** A person's or a machine's hours of a day: 0 to 24 (MAX_REPORT_HOURS). */
 export const DAY_HOURS: Rule = { decimals: 2, wholeDigits: 2, maxUnits: 2400, maxWords: W.errOver24 };
 /** An item's work hours (the server's crew_hours): up to 9999.99 (max_digits 6, 2 decimals). */
 export const CREW_HOURS: Rule = { decimals: 2, wholeDigits: 4 };
-/** A quantity: up to 999999999.999 (max_digits 12, 3 decimals). */
-export const QUANTITY: Rule = { decimals: 3, wholeDigits: 9 };
+/** A quantity: up to 999999999.999 (max_digits 12, 3 decimals); "1,234" is a thousand (AM-552 B 1). */
+export const QUANTITY: Rule = { decimals: 3, wholeDigits: 9, thousands: true };
+
+/**
+ * AM-552 B 1, a quantity's commas (the office's ReportForm has the same rule,
+ * written again: this page imports nothing of the app). One comma, then
+ * exactly three digits at the end or before a dot, and something other than 0
+ * before it: a thousand ("1,234" = 1234, "1,234.5" = 1234.5). Every other
+ * single comma is the decimal mark ("7,5", "1,23", "0,250"). Two commas or more
+ * are thousands when the groups are right ("1,234,567"), else refused (null).
+ * A dot is always the decimal mark.
+ */
+export function quantityCommas(t: string): string | null {
+  const commas = t.split(',').length - 1;
+  if (commas === 0) return t;
+  if (commas === 1) {
+    const m = /^(\d*),(\d{3})(\.\d*)?$/.exec(t);
+    return m && /[1-9]/.test(m[1]) ? `${m[1]}${m[2]}${m[3] ?? ''}` : t.replace(',', '.');
+  }
+  const m = /^([1-9]\d{0,2})((?:,\d{3})+)(\.\d*)?$/.exec(t);
+  return m ? `${m[1]}${m[2].replace(/,/g, '')}${m[3] ?? ''}` : null;
+}
 
 export function parse(raw: string, rule: Rule): Parsed {
-  const t = raw.trim().replace(',', '.');
-  if (t === '') return { kind: 'empty' };
+  const trimmed = raw.trim();
+  if (trimmed === '') return { kind: 'empty' };
+  // Hours as before (AM-552 B 1): the first comma is the decimal mark.
+  const t = rule.thousands ? quantityCommas(trimmed) : trimmed.replace(',', '.');
+  if (t === null) return { kind: 'error', error: W.errNumber };
   const m = /^(\d*)(?:\.(\d*))?$/.exec(t);
   if (!m || (m[1] === '' && (m[2] ?? '') === '')) return { kind: 'error', error: W.errNumber };
   const whole = m[1].replace(/^0+(?=\d)/, '') || '0';

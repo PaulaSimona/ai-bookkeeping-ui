@@ -300,7 +300,9 @@ export function summary(b: Built, d: Draft): string {
   if (b.empty) return W.fillSomething;
   const parts: string[] = [];
   if (b.people) parts.push(W.summaryPeople(b.people, unitsText(b.peopleUnits, 2)));
-  if (b.items) parts.push(b.allHours ? W.summaryAllHours(unitsText(b.peopleUnits, 2)) : W.summaryItems(b.items));
+  // AM-552 B 5: the job's items are counted; other work is said as "other work".
+  const rows = b.body.items ?? [];
+  if (b.items) parts.push(b.allHours ? W.summaryAllHours(unitsText(b.peopleUnits, 2)) : W.summaryWork(rows.filter((i) => i.job_item_id !== null).length, rows.some((i) => i.job_item_id === null)));
   if (b.machineUnits) parts.push(W.summaryEquipment(unitsText(b.machineUnits, 2)));
   if (!parts.length) parts.push(W.summaryNote);
   return parts.join(' ');

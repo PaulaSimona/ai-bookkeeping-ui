@@ -155,7 +155,7 @@ export interface LinkAnswer {
 
 // ── The body: its own fixed list of keys (ReportInput) ───────────────────────
 export const REPORT_KEYS = [
-  'job_id', 'day', 'client_key', 'replaces', 'no_work', 'no_work_reason', 'no_work_note', 'note', 'confirm_more', 'items', 'people', 'machines',
+  'job_id', 'day', 'client_key', 'replaces', 'no_work', 'no_work_reason', 'no_work_note', 'note', 'confirm_more', 'confirm_other_crew', 'items', 'people', 'machines',
 ] as const;
 export interface ReportBody {
   job_id: string;
@@ -167,6 +167,7 @@ export interface ReportBody {
   no_work_note?: string;
   note?: string;
   confirm_more?: boolean;
+  confirm_other_crew?: boolean;
   items?: { job_item_id: string | null; quantity: string; crew_hours: string }[];
   people?: { person_id: string; hours: string }[];
   machines?: { machine_id: string; job_item_id: string | null; hours: string }[];

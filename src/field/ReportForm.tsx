@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Answer, Caller } from './api';
 import { dayWords } from './days';
 import { removeDraft, saveDraft, type Draft } from './draft';
-import { CREW_HOURS, DAY_HOURS, QUANTITY, shown, unitsText, type Rule } from './numbers';
+import { CREW_HOURS, DAY_HOURS, QUANTITY, parse, shown, unitsText, type Rule } from './numbers';
 import {
   OPEN_ITEMS,
   REASONS,
@@ -22,7 +22,8 @@ import {
 } from './report';
 import { W } from './words';
 
-export type Reread = () => Promise<'ok' | 'gone' | 'offline'>;
+// 'moved': the job is no longer on his list; the page shows My jobs (AM-552 B 3).
+export type Reread = () => Promise<'ok' | 'gone' | 'moved' | 'offline'>;
 
 type OverItem = { description: string; unit: string; quantity: string; to_date: string; today: string };
 type Panel =
@@ -144,7 +145,13 @@ export function ReportForm(props: {
         setPanel({ kind: 'otherCrew' });
         setMessage({ text: W.otherCrewSent, tone: 'err' });
       } else if (code === 'report_exists' || code === 'report_changed') {
-        setPanel({ kind: 'exists', report: asStored(body.report) });
+        const stored = asStored(body.report);
+        // AM-552 B 4 (N-P2): a report he may not correct (the office's): his draft can never be sent, it is taken away.
+        if (stored && !stored.may_correct) {
+          removeDraft(d.link, d.job, d.day);
+          changed.current = false;
+        }
+        setPanel({ kind: 'exists', report: stored });
         setMessage({ text: W.alreadySent, tone: 'err' });
       } else if (code === 'invalid_report' && Array.isArray(body.problems)) {
         const atPlaces: Record<string, string> = {};
@@ -175,7 +182,7 @@ export function ReportForm(props: {
     if (a.kind === 'gone') {
       // The one answer at Send (B 6): read the job once more.
       const r = await reread();
-      if (!alive.current) return;
+      if (!alive.current || r === 'moved') return;
       if (r === 'ok') setMessage({ text: W.officeChanged, tone: 'err' });
       else if (r === 'gone') {
         setGoneHere(true);
@@ -224,9 +231,14 @@ export function ReportForm(props: {
     );
   }
 
-  const field = (key: string, raw: string, _rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string) => {
+  const field = (key: string, raw: string, rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string) => {
     const err = errorOf(key);
     const id = `${ids}-${key.replace(/[^\w-]/g, '_')}`;
+    // A quantity, on leaving the field: the number as it is read, "1,234" → "1234" (AM-552 B 1). Hours: as typed.
+    const asRead = () => {
+      const p = parse(raw, rule);
+      if (p.kind === 'ok' && p.text !== raw) set(p.text);
+    };
     return (
       <span className="fp-num">
         <input
@@ -242,6 +254,7 @@ export function ReportForm(props: {
           aria-invalid={err ? true : undefined}
           aria-describedby={err ? `${id}-e` : undefined}
           onChange={(e) => set(e.target.value)}
+          onBlur={rule.thousands ? asRead : undefined}
         />
         <span id={`${id}-u`} className="fp-unit">
           {suffix}
