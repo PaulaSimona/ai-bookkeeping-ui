@@ -146,7 +146,7 @@ export const InvoiceDetail: FC = () => {
           <PageHeader
             title={`${isCredit ? 'Credit note' : 'Invoice'} ${invoiceNumberLabel(invoice)}`}
             subtitle={cp?.name}
-            right={<InvoiceActionBar invoice={invoice} canWrite={canWrite} counterpartyEmail={cp?.email} onChanged={refetch} />}
+            right={<InvoiceActionBar invoice={invoice} canWrite={canWrite} counterpartyEmail={cp?.email} owner={role === 'owner'} onChanged={refetch} />}
           />
         </div>
 

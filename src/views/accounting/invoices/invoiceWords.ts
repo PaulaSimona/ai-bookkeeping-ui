@@ -81,3 +81,13 @@ export const rateWords = (rate: string | null | undefined): string | null => {
 
 // A money string the server gave is 0 ("0", "0.00", "-0.00"): read, not computed.
 export const isZeroMoney = (v: string | null | undefined): boolean => v == null || /^-?0*(\.0*)?$/.test(v) || v === '';
+
+// INV-5U (AM-558 C 4, AM-559 B): "Send invoice" says where the invoice goes,
+// and where the client's answer goes.
+export const SEND_TITLE = 'Send invoice';
+export const SEND_TO = 'Send to';
+export const SEND_HINT = 'We e-mail the PDF to this address.';
+export const SEND_NO_ADDRESS = 'This client has no e-mail address yet. Type one.';
+export const sendOnlyThisTime = (clientAddress: string) => `Only for this time. The client's address stays ${clientAddress}.`;
+export const SEND_ANSWER_OWNER = "Your client's answer goes to your e-mail address.";
+export const SEND_ANSWER_ACCOUNTANT = "Your client's answer goes to the business owner's e-mail address.";
