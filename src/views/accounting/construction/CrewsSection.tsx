@@ -8,7 +8,12 @@
 // in the person's box; a crew is made there or (CON-14c, AM-518 B) by
 // "New crew" here, with a name, since a crew with nobody in it has no
 // foreman to be called by.
+// CON-1D (AM-549): a crew is one row, closed when the page opens: the name,
+// the foreman, how many, what an hour costs, and an arrow; the whole row
+// opens and closes it, and the box above stands in it when open. "New crew"
+// is the card's blue main button, at the right of its heading.
 import { useId, useRef, useState, type FC, type FormEvent } from 'react';
+import { Card } from '@/components/t2/Card';
 import { StatusBadge } from '@/components/t2/StatusBadge';
 import {
   createCrew,
@@ -33,7 +38,6 @@ import {
   linkCls,
   money,
   readSetupRefusal,
-  SetupSection,
   TryAgainList,
   useFocusFirstError,
   useOneWrite,
@@ -63,7 +67,14 @@ export const EMPTY_CREW = 'Nobody in this crew yet.';
 export const EMPTY_CREW_HOW = "To add people, choose this crew in a person's box.";
 export const GO_TO_PEOPLE = 'Go to People';
 
-const peopleWord = (n: number) => (n === 1 ? '1 person' : `${n} people`);
+// CON-1D (AM-549 B): the words of the closed row.
+export const NO_FOREMAN_YET = 'No foreman yet';
+export const foremanWords = (fullName: string) => `Foreman: ${fullName}`;
+export const AN_HOUR = 'an hour';
+// The words used today in the box when the hour has no sum.
+export const NO_CREW_COST_YET = 'No cost per hour for this crew yet: somebody in it has no rate.';
+
+export const peopleWord = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 
 // ── What an hour of the crew costs ───────────────────────────────────────────
 // The cost is the crews list's `rate`. When it is null, the people's costs
@@ -104,7 +115,7 @@ const CrewCost: FC<{
   const checking = states.some((x) => x.cost.state === 'loading');
   return (
     <div className="text-sm text-gray-700">
-      <p>No cost per hour for this crew yet: somebody in it has no rate.</p>
+      <p>{NO_CREW_COST_YET}</p>
       {missing.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span>{`${NO_COST_YET}:`}</span>
@@ -155,7 +166,15 @@ const AddCostButton: FC<{ member: CrewMember; onAddCost: (personId: string) => v
 // who joined today, yesterday gives a place of no day (active_to =
 // active_from), and a line under the field says so. "Today" is the
 // company's day (D-1).
-const MemberRow: FC<{ crew: Crew; member: CrewMember; today: string; onChanged: () => void }> = ({ crew, member, today, onChanged }) => {
+// CON-1D (AM-549 E): every answer to a take-out opens the crew's row, if it
+// was closed while the write was out.
+const MemberRow: FC<{ crew: Crew; member: CrewMember; today: string; onChanged: () => void; reveal: () => void }> = ({
+  crew,
+  member,
+  today,
+  onChanged,
+  reveal,
+}) => {
   const [ending, setEnding] = useState(false);
   const [lastDay, setLastDay] = useState('');
   const [fieldError, setFieldError] = useState<string | undefined>();
@@ -177,6 +196,7 @@ const MemberRow: FC<{ crew: Crew; member: CrewMember; today: string; onChanged: 
     }
     const res = await run(() => updateCrewMember(crew.id, member.id, { active_to: addDays(lastDay, 1) }));
     if (res === 'busy') return;
+    reveal();
     if (res?.status === 200) {
       setEnding(false);
       onChanged();
@@ -243,14 +263,28 @@ const MemberRow: FC<{ crew: Crew; member: CrewMember; today: string; onChanged: 
   );
 };
 
-// ── A crew card ──────────────────────────────────────────────────────────────
-const CrewCard: FC<{
+// ── A crew: one row that opens (CON-1D, AM-549 B, C, E) ──────────────────────
+// Closed: the name, "Foreman: <name>" or "No foreman yet", how many, what an
+// hour costs (or, in amber, the words of the box when it has no sum), and an
+// arrow. The whole row is the button; its name is said from the visible
+// parts (R-4: no aria-label). Open: the box of today, unchanged. On a phone
+// the row takes two lines: the name with how many, then the foreman with the
+// hour; a long name wraps onto more lines, never cut.
+// The box is drawn the first time the row opens and is kept (hidden) when it
+// closes, so a write under way, a form being filled or a message are not
+// lost; an answer that comes while it is closed opens it again.
+const CrewRow: FC<{
   crew: Crew;
   costs: RowCosts;
   today: string;
+  open: boolean;
+  onToggle: () => void;
+  reveal: () => void;
   onChanged: () => void;
   onAddCost: (personId: string) => void;
-}> = ({ crew, costs, today, onChanged, onAddCost }) => {
+}> = ({ crew, costs, today, open, onToggle, reveal, onChanged, onAddCost }) => {
+  const [kept, setKept] = useState(open);
+  if (open && !kept) setKept(true);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(crew.name);
   const [nameError, setNameError] = useState<string | undefined>();
@@ -258,6 +292,11 @@ const CrewCard: FC<{
   const { busy, run } = useOneWrite();
   const foreman = crew.members.find((m) => m.role === 'foreman') ?? null;
   const crewNameId = useId();
+  const archivedId = useId();
+  const foremanId = useId();
+  const countId = useId();
+  const costId = useId();
+  const bodyId = useId();
   const peopleInId = useId();
   const renameId = useId();
   const renameFormId = useId();
@@ -268,6 +307,7 @@ const CrewCard: FC<{
     setBanner(null);
     const res = await run(() => updateCrew(crew.id, body));
     if (res === 'busy') return;
+    reveal();
     if (res?.status === 200) {
       done();
       onChanged();
@@ -278,74 +318,133 @@ const CrewCard: FC<{
     setBanner(refusal.banner);
   };
 
+  const hasRate = crew.rate !== null && crew.rate !== undefined;
+  const noSum = !hasRate && crew.members.length > 0;
+  const labelledBy = [crewNameId, crew.active ? null : archivedId, foremanId, countId, hasRate || noSum ? costId : null]
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <li className="rounded-lg border border-gray-100 p-4" aria-labelledby={crewNameId}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="flex flex-wrap items-center gap-2 break-words text-base font-semibold text-gray-900">
-          <span id={crewNameId}>{crew.display_name}</span>
-          {!crew.active && <StatusBadge>Archived</StatusBadge>}
-        </h3>
-        <p className="text-sm text-gray-600">{peopleWord(crew.people_count)}</p>
-      </div>
-      <p className="mt-1 text-sm text-gray-700">{foreman ? `Foreman: ${foreman.full_name}` : 'No foreman yet'}</p>
+    <li className="rounded-lg border border-gray-100" aria-labelledby={crewNameId}>
+      <h3 className="text-base">
+        {/* A phone (a narrow list), two lines: the name, how many and the
+            arrow; then, the whole width, the foreman and the hour (or the
+            amber words), which wrap when they must. A wide list: one line,
+            the name, the foreman, how many, the hour, the arrow. */}
+        <button
+          type="button"
+          className="grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg px-4 py-3 text-left hover:bg-gray-50 @xl:flex @xl:gap-4"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-labelledby={labelledBy}
+          onClick={onToggle}
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-2 @xl:order-1 @xl:flex-1">
+            <span id={crewNameId} className="min-w-0 font-semibold text-gray-900 [overflow-wrap:anywhere]">
+              {crew.display_name}
+            </span>
+            {!crew.active && (
+              <span id={archivedId}>
+                <StatusBadge>Archived</StatusBadge>
+              </span>
+            )}
+          </span>
+          <span id={countId} className="whitespace-nowrap text-sm text-gray-700 @xl:order-3">
+            {peopleWord(crew.people_count)}
+          </span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className={`h-5 w-5 shrink-0 text-gray-500 transition-transform @xl:order-5 ${open ? 'rotate-180' : ''}`}
+          >
+            <path
+              fillRule="evenodd"
+              d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 111.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span className="col-span-3 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm text-gray-700 @xl:contents">
+            <span id={foremanId} className="min-w-0 [overflow-wrap:anywhere] @xl:order-2">
+              {foreman ? foremanWords(foreman.full_name) : NO_FOREMAN_YET}
+            </span>
+            {hasRate && (
+              <span id={costId} className="whitespace-nowrap font-semibold tabular-nums text-gray-900 @xl:order-4">
+                {`${money(crew.rate)} ${AN_HOUR}`}
+              </span>
+            )}
+            {noSum && (
+              <span id={costId} className="min-w-0 text-amber-700 [overflow-wrap:anywhere] @xl:order-4">
+                {NO_CREW_COST_YET}
+              </span>
+            )}
+          </span>
+        </button>
+      </h3>
 
-      <Hidden id={peopleInId}>People in</Hidden>
-      {crew.members.length > 0 && (
-        <ul aria-labelledby={`${peopleInId} ${crewNameId}`} className="mt-2 divide-y divide-gray-50">
-          {crew.members.map((member) => (
-            <MemberRow key={member.id} crew={crew} member={member} today={today} onChanged={onChanged} />
-          ))}
-        </ul>
-      )}
+      <div id={bodyId} hidden={!open} className="border-t border-gray-100 px-4 pb-4">
+        {kept && (
+          <>
+            <Hidden id={peopleInId}>People in</Hidden>
+            {crew.members.length > 0 && (
+              <ul aria-labelledby={`${peopleInId} ${crewNameId}`} className="mt-2 divide-y divide-gray-50">
+                {crew.members.map((member) => (
+                  <MemberRow key={member.id} crew={crew} member={member} today={today} onChanged={onChanged} reveal={reveal} />
+                ))}
+              </ul>
+            )}
 
-      <div className="mt-3 rounded-lg bg-gray-50 px-4 py-3">
-        <CrewCost crew={crew} costs={costs} onAddCost={onAddCost} />
-      </div>
-
-      <Banner text={banner} />
-
-      {crew.active && (
-        <div className="mt-4 space-y-4">
-          {renaming ? (
-            <form
-              className="flex flex-wrap items-end gap-2"
-              aria-labelledby={`${renameFormId} ${crewNameId}`}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (busy || name.trim() === crew.name) return;
-                void write({ name: name.trim() }, 'Could not rename this crew.', () => setRenaming(false));
-              }}
-            >
-              <Hidden id={renameFormId}>Rename</Hidden>
-              <Field label="Crew name" error={nameError} hint="Leave it empty to use the foreman's name.">
-                {(p) => <input {...p} type="text" className={fieldCls} value={name} readOnly={busy} onChange={(e) => setName(e.target.value)} />}
-              </Field>
-              <button type="submit" className={buttonCls} aria-disabled={busy || name.trim() === crew.name}>
-                Save the name
-              </button>
-              <button type="button" className={button2Cls} onClick={() => !busy && setRenaming(false)}>
-                Cancel
-              </button>
-            </form>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <button id={renameId} type="button" className={button2Cls} aria-labelledby={`${renameId} ${crewNameId}`} onClick={() => setRenaming(true)}>
-                Rename
-              </button>
-              <button
-                id={archiveId}
-                type="button"
-                className={button2Cls}
-                aria-labelledby={`${archiveId} ${crewNameId}`}
-                aria-disabled={busy}
-                onClick={() => !busy && void write({ active: false }, 'Could not archive this crew.', () => {})}
-              >
-                Archive
-              </button>
+            <div className="mt-3 rounded-lg bg-gray-50 px-4 py-3">
+              <CrewCost crew={crew} costs={costs} onAddCost={onAddCost} />
             </div>
-          )}
-        </div>
-      )}
+
+            <Banner text={banner} />
+
+            {crew.active && (
+              <div className="mt-4 space-y-4">
+                {renaming ? (
+                  <form
+                    className="flex flex-wrap items-end gap-2"
+                    aria-labelledby={`${renameFormId} ${crewNameId}`}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (busy || name.trim() === crew.name) return;
+                      void write({ name: name.trim() }, 'Could not rename this crew.', () => setRenaming(false));
+                    }}
+                  >
+                    <Hidden id={renameFormId}>Rename</Hidden>
+                    <Field label="Crew name" error={nameError} hint="Leave it empty to use the foreman's name.">
+                      {(p) => <input {...p} type="text" className={fieldCls} value={name} readOnly={busy} onChange={(e) => setName(e.target.value)} />}
+                    </Field>
+                    <button type="submit" className={buttonCls} aria-disabled={busy || name.trim() === crew.name}>
+                      Save the name
+                    </button>
+                    <button type="button" className={button2Cls} onClick={() => !busy && setRenaming(false)}>
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <button id={renameId} type="button" className={button2Cls} aria-labelledby={`${renameId} ${crewNameId}`} onClick={() => setRenaming(true)}>
+                      Rename
+                    </button>
+                    <button
+                      id={archiveId}
+                      type="button"
+                      className={button2Cls}
+                      aria-labelledby={`${archiveId} ${crewNameId}`}
+                      aria-disabled={busy}
+                      onClick={() => !busy && void write({ active: false }, 'Could not archive this crew.', () => {})}
+                    >
+                      Archive
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </li>
   );
 };
@@ -355,8 +454,13 @@ const CrewCard: FC<{
 // checked by a read of the crews before anything is sent again, as the
 // person's box does: found by its name, the crew stands; not found, the next
 // press sends again; the read failed, the next press reads only.
-const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) => {
-  const [open, setOpen] = useState(false);
+// CON-1D (AM-549 D): the button stands at the right of the card's heading;
+// the form opens under the heading. `onCreated` gets the name as sent too,
+// so a crew saved without one in the answer is opened when it is read.
+const NewCrewForm: FC<{ onCreated: (crew: Crew | null, sentName: string) => void; onClose: () => void }> = ({
+  onCreated,
+  onClose,
+}) => {
   const [name, setName] = useState('');
   // AM-520 B F-2: a new object at each refusal, so the field in error takes the
   // focus each time (useFocusFirstError, as the other setup forms).
@@ -367,21 +471,10 @@ const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) 
   const [banner, setBanner] = useState<string | null>(null);
   const { busy, run } = useOneWrite();
   // The name as sent, and whether the next press only reads (a lost answer
-  // whose read failed).
+  // whose read failed). Both go with the form when it closes.
   const sent = useRef<string | null>(null);
   const checkOnly = useRef(false);
-  const openRef = useRef<HTMLButtonElement>(null);
   const formWordsId = useId();
-
-  const close = () => {
-    setOpen(false);
-    setName('');
-    setFieldError(undefined);
-    setBanner(null);
-    sent.current = null;
-    checkOnly.current = false;
-    window.setTimeout(() => openRef.current?.focus(), 0);
-  };
 
   // The crew of the name as sent, if the server has it.
   const findSent = async (): Promise<Crew | null | 'failed'> => {
@@ -405,7 +498,7 @@ const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) 
         sent.current = typed;
         const res: Res = await createCrew({ name: typed });
         if (res === null) return null;
-        // Saved. The card stands from the answer; without a crew in it, from the next read.
+        // Saved. The row stands from the answer; without a crew in it, from the next read.
         if (res?.status === 201) return { crew: res.data && typeof res.data.id === 'string' ? (res.data as Crew) : null };
         if (!lostAnswer(res)) {
           const refusal = readSetupRefusal(res, 'Could not add the crew.', ['name']);
@@ -424,28 +517,14 @@ const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) 
     });
     if (outcome === 'busy' || outcome === null) return;
     if ('crew' in outcome) {
-      onCreated(outcome.crew);
-      close();
+      onCreated(outcome.crew, sent.current ?? typed);
+      onClose();
       return;
     }
     setFieldError(outcome.field);
     setBanner(outcome.banner);
   };
 
-  if (!open) {
-    return (
-      <button
-        ref={openRef}
-        type="button"
-        className={button2Cls}
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        {NEW_CREW_BUTTON}
-      </button>
-    );
-  }
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-wrap items-end gap-2" aria-labelledby={formWordsId}>
       <Hidden id={formWordsId}>{NEW_CREW_BUTTON}</Hidden>
@@ -468,7 +547,7 @@ const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) 
       <button type="submit" className={buttonCls} aria-disabled={busy}>
         Save
       </button>
-      <button type="button" className={button2Cls} onClick={() => !busy && close()}>
+      <button type="button" className={button2Cls} onClick={() => !busy && onClose()}>
         Cancel
       </button>
       <Banner text={banner} className="w-full" />
@@ -477,6 +556,9 @@ const NewCrew: FC<{ onCreated: (crew: Crew | null) => void }> = ({ onCreated }) 
 };
 
 // ── The section ──────────────────────────────────────────────────────────────
+// The card is drawn here, not by SetupSection, for the button in its heading;
+// the same id, heading id and focus target, so the progress links still land
+// on its heading.
 export const CrewsSection: FC<{
   crews: ListState<Crew>;
   costs: RowCosts;
@@ -490,32 +572,93 @@ export const CrewsSection: FC<{
   const madeNow = made.items === crews.items ? made.crews : [];
   const listed = [...crews.items, ...madeNow.filter((m) => !crews.items.some((c) => c.id === m.id))];
   const shown = listed.sort((a, b) => Number(b.active) - Number(a.active));
-  const onCreated = (crew: Crew | null) => {
-    if (crew) setMade((prev) => ({ items: crews.items, crews: [...(prev.items === crews.items ? prev.crews : []), crew] }));
+
+  // CON-1D (AM-549 B, E): which rows stand open, by crew id. Kept here, so a
+  // row stays open when the list is read again (or read again after a failed
+  // read). A crew saved with no crew in the answer is opened by its name when
+  // the list has it.
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [openByName, setOpenByName] = useState<string | null>(null);
+  if (openByName !== null) {
+    const found = shown.find((c) => !!c.name && nameKey(c.name) === openByName);
+    if (found) {
+      setOpenByName(null);
+      if (!openIds.has(found.id)) setOpenIds(new Set(openIds).add(found.id));
+    }
+  }
+  const reveal = (id: string) => setOpenIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  const toggle = (id: string) =>
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const [newOpen, setNewOpen] = useState(false);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  const closeNew = () => {
+    setNewOpen(false);
+    window.setTimeout(() => newButtonRef.current?.focus(), 0);
+  };
+  const onCreated = (crew: Crew | null, sentName: string) => {
+    if (crew) {
+      setMade((prev) => ({ items: crews.items, crews: [...(prev.items === crews.items ? prev.crews : []), crew] }));
+      reveal(crew.id);
+    } else {
+      setOpenByName(nameKey(sentName));
+    }
     onChanged();
   };
+
   return (
-    <SetupSection id="crews" title="Crews" intro="A crew is a foreman and the people who work with them on a job.">
-      <div className="mb-4">
-        <NewCrew onCreated={onCreated} />
-      </div>
-      {crews.error ? (
-        <div>
-          <Banner text={crews.error} className="" />
-          {/* D-4: no "No crew yet", no count, and a way to read again. */}
-          <TryAgainList words="the list of crews" onRetry={crews.refetch} />
+    <section id="crews" aria-labelledby="crews-title" className="mt-8 scroll-mt-4">
+      <Card padding>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 id="crews-title" tabIndex={-1} className="text-lg font-semibold text-gray-900">
+            Crews
+          </h2>
+          {!newOpen && (
+            <button ref={newButtonRef} type="button" className={`${buttonCls} shrink-0`} onClick={() => setNewOpen(true)}>
+              {NEW_CREW_BUTTON}
+            </button>
+          )}
         </div>
-      ) : crews.isLoading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
-      ) : shown.length === 0 ? (
-        <p className="text-sm text-gray-600">{`No crew yet. To make one, choose "${NEW_CREW}" as the crew in a person's box.`}</p>
-      ) : (
-        <ul aria-label="Crews" className="space-y-4">
-          {shown.map((crew) => (
-            <CrewCard key={crew.id} crew={crew} costs={costs} today={today} onChanged={onChanged} onAddCost={onAddCost} />
-          ))}
-        </ul>
-      )}
-    </SetupSection>
+        <div className="mt-3 text-sm text-gray-600 sm:mt-1">A crew is a foreman and the people who work with them on a job.</div>
+        {newOpen && (
+          <div className="mt-4">
+            <NewCrewForm onCreated={onCreated} onClose={closeNew} />
+          </div>
+        )}
+        <div className="mt-4">
+          {crews.error ? (
+            <div>
+              <Banner text={crews.error} className="" />
+              {/* D-4: no "No crew yet", no count, and a way to read again. */}
+              <TryAgainList words="the list of crews" onRetry={crews.refetch} />
+            </div>
+          ) : crews.isLoading ? (
+            <p className="text-sm text-gray-500">Loading…</p>
+          ) : shown.length === 0 ? (
+            <p className="text-sm text-gray-600">{`No crew yet. To make one, choose "${NEW_CREW}" as the crew in a person's box.`}</p>
+          ) : (
+            <ul aria-label="Crews" className="@container space-y-3">
+              {shown.map((crew) => (
+                <CrewRow
+                  key={crew.id}
+                  crew={crew}
+                  costs={costs}
+                  today={today}
+                  open={openIds.has(crew.id)}
+                  onToggle={() => toggle(crew.id)}
+                  reveal={() => reveal(crew.id)}
+                  onChanged={onChanged}
+                  onAddCost={onAddCost}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
+    </section>
   );
 };

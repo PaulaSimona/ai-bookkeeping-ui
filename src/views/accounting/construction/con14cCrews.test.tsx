@@ -13,6 +13,12 @@ import { emptyOrg, seedCrew, seedPerson, seedPersonRate, type StubOrg, type Stub
 import * as crewsModule from './CrewsSection';
 import { CHECK_FAILED, leavesCrew } from './PeopleSection';
 
+// CON-1D (AM-549 B): a crew stands as a closed row at first; its row opens it.
+const openCrew = async (name: string) => {
+  const card = await screen.findByRole('listitem', { name });
+  await userEvent.click(within(card).getByRole('button', { expanded: false }));
+};
+
 // The words, typed again here: a change in the component must fail this file.
 const NEW_CREW_BUTTON = 'New crew';
 const CREW_NAME_NEEDED = 'A crew with nobody in it needs a name.';
@@ -275,6 +281,7 @@ describe('The new crew', () => {
     renderSetup();
     await ready();
     const card = crewCard('Grading');
+    await openCrew('Grading');
     expect(within(card).getByText(EMPTY_CREW)).toBeInTheDocument();
     await user.click(within(card).getByRole('button', { name: GO_TO_PEOPLE }));
     expect(screen.getByRole('heading', { level: 2, name: 'People' })).toHaveFocus();
@@ -342,11 +349,13 @@ describe('AM-520 B F-1: an archived crew with nobody in it', () => {
     await ready();
     const card = await screen.findByRole('listitem', { name: 'Night' });
     expect(within(card).getByText('Archived')).toBeInTheDocument();
+    await openCrew('Night');
     expect(within(card).getByText(EMPTY_CREW)).toBeInTheDocument();
     expect(within(card).queryByText(EMPTY_CREW_HOW)).toBeNull();
     expect(within(card).queryByRole('button', { name: GO_TO_PEOPLE })).toBeNull();
     // An open crew with nobody in it keeps both sentences and the way.
     const grading = crewCard('Grading');
+    await openCrew('Grading');
     expect(within(grading).getByText(EMPTY_CREW_HOW)).toBeInTheDocument();
     expect(within(grading).getByRole('button', { name: GO_TO_PEOPLE })).toBeInTheDocument();
   });

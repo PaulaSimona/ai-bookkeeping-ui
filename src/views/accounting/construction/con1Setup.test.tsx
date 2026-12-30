@@ -12,6 +12,12 @@ import { renderSetup, wireApi, type ApiMock, type Wired } from '@/test/construct
 import { emptyOrg, seedCrew, seedMachine, seedPerson, seedPersonRate, type StubOrg, type StubPerson } from '@/test/constructionStub';
 import { NEW_NUMBER_NOTE } from './PeopleSection';
 
+// CON-1D (AM-549 B): a crew stands as a closed row at first; its row opens it.
+const openCrew = async (name: string) => {
+  const card = await screen.findByRole('listitem', { name });
+  await userEvent.click(within(card).getByRole('button', { expanded: false }));
+};
+
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 const h = vi.hoisted(() => ({ org: { activeOrgId: 'org-1' as string | null, activeRole: 'owner' as string | null } }));
 vi.mock('@/context/OrgContext', () => ({ useOrgContext: () => h.org, useOptionalOrgContext: () => h.org }));
@@ -117,6 +123,7 @@ describe('every refusal of setup_service.py at its place', () => {
     const user = userEvent.setup();
     renderSetup();
     await ready();
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Archive Paving' }));
     await waitFor(() => expect(alertsWith('End the memberships of this crew first.', crewCard('Paving'))).toHaveLength(1));
     expect(alertsWith('End the memberships of this crew first.')).toHaveLength(1);
@@ -133,6 +140,7 @@ describe('every refusal of setup_service.py at its place', () => {
       status: 400,
       data: { active_to: ['The end may not be before the start.'] },
     });
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     const end = form('Take out of the crew Sam Lee');
     const day = within(end).getByLabelText('Last day in this crew');
@@ -291,6 +299,7 @@ describe('every refusal of setup_service.py at its place', () => {
       method: 'PATCH',
       match: (url) => url.includes('/members/'),
       act: async (user) => {
+        await openCrew('Paving');
         await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
         const end = form('Take out of the crew Sam Lee');
         await user.clear(within(end).getByLabelText('Last day in this crew'));
@@ -439,6 +448,7 @@ describe('a crew with a person who has no rate', () => {
     await ready();
     const night = crewCard('Night');
     expect(await within(night).findByText('No cost per hour for this crew yet: somebody in it has no rate.')).toBeInTheDocument();
+    await openCrew('Night');
     expect(within(night).getByText('No cost yet:')).toBeInTheDocument();
     const add = within(night).getByRole('button', { name: 'Add the cost of Lee Park' });
     expect(within(night).queryByRole('button', { name: 'Add the cost of Kim Wong' })).toBeNull();
@@ -447,6 +457,7 @@ describe('a crew with a person who has no rate', () => {
     expect(night.textContent).not.toContain('38.00');
     expect(night.textContent).not.toContain('0.00');
     // The other crew sums its rates.
+    await openCrew('Paving');
     expect(within(crewCard('Paving')).getByText('$93.30')).toBeInTheDocument();
   });
 });

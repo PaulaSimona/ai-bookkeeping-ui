@@ -14,6 +14,12 @@ import api from '@/utils/api';
 import { DROPPED, LOST, renderSetup, wireApi, type ApiMock, type Wired } from '@/test/constructionHarness';
 import { emptyOrg, seedCrew, seedMachine, seedPerson, seedPersonRate, type StubOrg, type StubPerson } from '@/test/constructionStub';
 
+// CON-1D (AM-549 B): a crew stands as a closed row at first; its row opens it.
+const openCrew = async (name: string) => {
+  const card = await screen.findByRole('listitem', { name });
+  await userEvent.click(within(card).getByRole('button', { expanded: false }));
+};
+
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 const h = vi.hoisted(() => ({ org: { activeOrgId: 'org-1' as string | null, activeRole: 'owner' as string | null } }));
 vi.mock('@/context/OrgContext', () => ({ useOrgContext: () => h.org, useOptionalOrgContext: () => h.org }));
@@ -345,6 +351,7 @@ describe('one press saves everything in order: new crew, person, cost, place (AM
     expect(within(row).getByText('No cost yet')).toBeInTheDocument();
     expect(row.textContent).toContain('No crew');
     expect(screen.getByText('Costs: 2 people have no cost yet')).toBeInTheDocument();
+    await openCrew('Night');
     expect(within(crewCard('Night')).getByText('Nobody in this crew yet.')).toBeInTheDocument();
     // His own box finishes it: no second person, no second crew.
     await user.click(within(row).getByRole('button', { name: 'Edit Dave Miller' }));
@@ -550,6 +557,7 @@ describe("D-1: the company's day", () => {
     await press(user, add);
     await within(add).findByText('Dave Miller is added.');
     expect(bodyOf('POST', '/rates/')).toEqual([{ rate: '68', effective_from: '2025-06-30' }]);
+    await openCrew('Paving');
     await user.click(screen.getByRole('button', { name: 'Take out of the crew Sam Lee' }));
     expect(within(form('Take out of the crew Sam Lee')).getByLabelText('Last day in this crew')).toHaveAttribute('max', '2026-06-30');
   });
@@ -665,6 +673,7 @@ describe('D-6: every "Try again" says what it reads again', () => {
     seedCrew(org, 'Night', [[lee, 'labourer']]);
     renderSetup();
     await ready();
+    await openCrew('Night');
     const tries = screen.getAllByRole('button').filter((b) => b.textContent === 'Try again');
     expect(tries.length).toBe(4);
     for (const b of tries) {

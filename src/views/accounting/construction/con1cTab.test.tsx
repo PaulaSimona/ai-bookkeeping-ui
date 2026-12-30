@@ -15,6 +15,12 @@ import api from '@/utils/api';
 import { DROPPED, makeTestStore, renderSetup, wireApi, type ApiMock, type Wired } from '@/test/constructionHarness';
 import { emptyOrg, seedCrew, seedPerson, seedPersonRate, type StubOrg } from '@/test/constructionStub';
 
+// CON-1D (AM-549 B): a crew stands as a closed row at first; its row opens it.
+const openCrew = async (name: string) => {
+  const card = await screen.findByRole('listitem', { name });
+  await userEvent.click(within(card).getByRole('button', { expanded: false }));
+};
+
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn(), put: vi.fn() } }));
 const h = vi.hoisted(() => ({ org: { activeOrgId: 'org-1' as string | null, activeRole: 'owner' as string | null } }));
 vi.mock('@/context/OrgContext', () => ({ useOrgContext: () => h.org, useOptionalOrgContext: () => h.org }));
@@ -225,6 +231,7 @@ describe('another business chosen while the tab is open (AM-488 A 6)', () => {
     const other = emptyOrg({ settings: { available: false, enabled: false } });
     w.stub.orgs['org-2'] = other;
     const { rerenderSame } = renderSetup();
+    await openCrew('Paving');
     expect(await screen.findByText('$68.37')).toBeInTheDocument();
     const release = w.holdNext('GET', (u) => u.endsWith('/settings/'));
     h.org.activeOrgId = 'org-2';
@@ -287,14 +294,14 @@ describe('privacy and typed text when the tab is left (AM-488 A 8, A 9)', () => 
     const user = userEvent.setup();
     const { store } = renderSetup();
     // CON-1c: her row shows the cost with no press.
-    expect(await screen.findByText('$68.37 an hour')).toBeInTheDocument();
+    expect(await within(await screen.findByRole('region', { name: 'People' })).findByText('$68.37 an hour')).toBeInTheDocument();
     const reads = w.sent().filter((s) => s.includes('/rates/')).length;
     await user.click(tab('Projects'));
     expect(screen.queryByText(/68\.37/)).toBeNull();
     expect(JSON.stringify(store.getState())).not.toContain('68.37');
     expect(location().textContent).not.toMatch(/68|Dana/);
     await user.click(tab('Construction'));
-    expect(await screen.findByText('$68.37 an hour')).toBeInTheDocument();
+    expect(await within(await screen.findByRole('region', { name: 'People' })).findByText('$68.37 an hour')).toBeInTheDocument();
     expect(w.sent().filter((s) => s.includes('/rates/')).length).toBeGreaterThan(reads);
   });
 
