@@ -75,7 +75,8 @@ describe('the head', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Maple St warehouse floor');
     expect(screen.getByText('Job 26-001 · Harbourview Property Group')).toBeTruthy();
     expect(within(screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement).getByText('Open')).toBeTruthy();
-    expect(rowNames()).toEqual(['Daily reports', "Crew and foreman's link", 'Work, prices and papers', 'Costs in the books']);
+    expect(rowNames()).toEqual(['Daily reports', 'Invoices', "Crew and foreman's link", 'Work, prices and papers', 'Costs in the books']);
+    expect(head('Invoices')).toHaveTextContent('0 sent, 0 draft');
     for (const name of rowNames()) expect(expanded(name!)).toBe(false);
     expect(head("Crew and foreman's link")).toHaveTextContent('Dave Miller');
     expect(head('Work, prices and papers')).toHaveTextContent(`${job.items.length} items, PO PO-77`);

@@ -82,7 +82,9 @@ import { ForemanLink } from './ForemanLink';
 import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, firstName } from './reportTexts';
 import { T_REPORTED } from './reportTexts';
 import { Figures, LinkSaid, NeedsYou, Row, SecondButton, missingLine, useLinkCopy, useRows, type Line } from './JobRows';
-import { useJobPreview } from '@/hooks/useProgressInvoice';
+import { isZero, useJobPreview } from '@/hooks/useProgressInvoice';
+import { JobInvoices, NEW_INVOICE, invoicesFact, useInvoiceParam } from './JobInvoices';
+import { MakeInvoice } from './MakeInvoice';
 
 // ── Finding the job and holding it ───────────────────────────────────────────
 type JobState = { kind: 'loading' } | { kind: 'none' } | { kind: 'failed' } | { kind: 'job'; job: Job };
@@ -212,6 +214,7 @@ export interface ProjectParts {
 
 export const JobPart: FC<{ pj: ProjectJob; today: string | null; onProject: () => void; parts?: ProjectParts }> = ({ pj, today, onProject, parts }) => {
   const { state } = pj;
+  const invoice = useInvoiceParam();
   if (!state || state.kind === 'none') return null;
   if (state.kind === 'loading') return <p className="mt-6 text-sm text-gray-500">{T.T_JOB_LOADING}</p>;
   if (state.kind === 'failed') {
@@ -227,6 +230,10 @@ export const JobPart: FC<{ pj: ProjectJob; today: string | null; onProject: () =
         </div>
       </Card>
     );
+  }
+  // CON-7U (AM-551 C): "Make invoice" is a page of its own, at ?invoice= (an open job only).
+  if (invoice.value && state.job.status === 'open') {
+    return <MakeInvoice key={invoice.value} job={state.job} replaces={invoice.value === NEW_INVOICE ? null : invoice.value} onBack={invoice.close} />;
   }
   return <JobView key={state.job.id} job={state.job} pj={pj} today={today} onProject={onProject} parts={parts} />;
 };
@@ -256,9 +263,10 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   const days = useDailyDays(job.id, !undone);
   const [ask, setAsk] = useState<Ask>(null);
   // The preview with {} (AM-551 A): invoiced, left (not an undone job).
-  const [previewRound] = useState(0);
+  const [previewRound, setPreviewRound] = useState(0);
   const preview = useJobPreview(job.id, !undone, previewRound);
   const link = useLinkCopy(job.foreman);
+  const invoice = useInvoiceParam();
 
   const take = (next: Job) => {
     pj.setJob(next);
@@ -306,6 +314,18 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
       ),
     });
   }
+  // AM-550 C 2: the work proposed now, above 0 (the server's proposed_total).
+  if (open && preview.kind === 'preview' && !isZero(preview.preview.proposed_total)) {
+    lines.push({
+      key: 'work',
+      words: T.workReady(money(preview.preview.proposed_total)),
+      button: (
+        <button type="button" className={buttonCls} onClick={() => invoice.open(null)}>
+          {T.T_MAKE_INVOICE}
+        </button>
+      ),
+    });
+  }
   // AM-553 B 3: "none" or "new" on an open job; the link is never read before a press.
   if (open && job.foreman && (job.foreman_link === 'none' || job.foreman_link === 'new')) {
     lines.push({ key: 'link', words: T.sendTheLink(firstName(job.foreman.full_name)), button: <SecondButton words={T_COPY_LINK} busy={link.busy} onPress={() => void link.copy()} /> });
@@ -347,6 +367,12 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
             <Row k="reports" rows={rows} title={T_DAILY_REPORTS} fact={counts ? T.reportsFact(counts.sent, counts.missing) : null}>
               {/* CON-6O (AM-542 D): the daily reports (not an undone job). */}
               <DailyReports job={job} days={days} ask={ask} onJobChanged={() => void rereadJob()} />
+            </Row>
+          )}
+          {!undone && (
+            <Row k="invoices" rows={rows} title={T.T_ROW_INVOICES} fact={invoicesFact(preview)}>
+              {/* CON-7U (AM-551 B): the job's progress invoices and "Make invoice". */}
+              <JobInvoices preview={preview} onRetry={() => setPreviewRound((r) => r + 1)} onChanged={() => setPreviewRound((r) => r + 1)} />
             </Row>
           )}
           <Row k="crew" rows={rows} title={T.T_ROW_CREW} fact={job.foreman?.full_name ?? T.T_NO_FOREMAN}>

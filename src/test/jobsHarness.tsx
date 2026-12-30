@@ -139,6 +139,11 @@ const ProjectsHost: FC<{ initial: ProjectSettingsValue; control: ProjectsControl
 
 // The address with its query, and how the router got there (PUSH, REPLACE, POP).
 // The browser's Back is a hidden control (MemoryRouter keeps the history).
+// The books' invoice page as a stand-in (CON-7U commit 2): its id and the state it was opened with.
+const BooksInvoice: FC = () => {
+  const l = useLocation();
+  return <output data-testid="books-invoice">{`${l.pathname} ${JSON.stringify(l.state ?? null)}`}</output>;
+};
 const Where: FC = () => {
   const l = useLocation();
   const navigate = useNavigate();
@@ -166,6 +171,7 @@ export const renderJobs = (opts: { store?: ReturnType<typeof makeTestStore>; pro
               <Route path="/accounting/estimates/:estimateId" element={<EstimatesGate><EstimatePage /></EstimatesGate>} />
               <Route path="/accounting/projects" element={<ProjectsPage />} />
               <Route path="/accounting/projects/:projectId" element={<ProjectReportPage />} />
+              <Route path="/accounting/invoices/:invoiceId" element={<BooksInvoice />} />
               <Route path="/dashboard" element={<p>dashboard</p>} />
               <Route path="/settings" element={<p>settings page</p>} />
             </Routes>

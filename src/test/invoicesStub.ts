@@ -363,6 +363,17 @@ export class ProgressStub {
       }
       return { status: 204, data: '' };
     }
+    // The accounts of the books (the revenue account picker, asked only after the server named `account`).
+    if (path === '/accounts/' && method === 'GET') {
+      this.calls.push([method, path, body]);
+      const orgId = this.activeOrg() ?? Object.keys(this.data)[0];
+      const results = [
+        { id: 'acc00000-0000-4000-8000-000000004000', org_id: orgId, code: '4000', name: 'Contract revenue', type: 'revenue', is_active: true },
+        { id: 'acc00000-0000-4000-8000-000000004100', org_id: orgId, code: '4100', name: 'Change orders', type: 'revenue', is_active: true },
+        { id: 'acc00000-0000-4000-8000-000000001000', org_id: orgId, code: '1000', name: 'Bank', type: 'asset', is_active: true },
+      ];
+      return { status: 200, data: { count: results.length, next: null, previous: null, results } };
+    }
     if ((m = path.match(/^\/projects\/([^/]{36})\/$/)) && method === 'GET') {
       this.calls.push([method, path, body]);
       const orgId = this.activeOrg() ?? Object.keys(this.data)[0];

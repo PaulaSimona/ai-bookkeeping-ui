@@ -234,3 +234,46 @@ export const T_ROW_COSTS = 'Costs in the books';
 export const reportsFact = (sent: number, missing: number) => `${sent} sent, ${missing} missing`;
 export const itemsFact = (n: number, po: string) => `${n === 1 ? '1 item' : `${n} items`}${po ? `, PO ${po}` : ''}`;
 export const T_EDIT_PROJECT = 'Edit the project';
+
+// ── CON-7U commit 2: the row "Invoices" and "Make invoice" (AM-551 B–E) ──────
+export const workReady = (amount: string) => `Work ready to invoice: ${amount}`;
+export const T_MAKE_INVOICE = 'Make invoice';
+export const invoicesFact = (sent: number, drafts: number) => `${sent} sent, ${drafts} draft`;
+export const T_INVOICES_FAILED = 'Could not load the invoices of this job.';
+export const INVOICE_STATE: Record<string, string> = { draft: 'Draft', issued: 'Issued', sent: 'Sent', partial: 'Partly paid', paid: 'Paid', voided: 'Voided' };
+// "Progress invoice 2 · #1014 · Jan 31, 2027 · Sent · $16,771.86": a part the server does not give is left out.
+export const invoiceLine = (number: number, books: number | null, day: string | null, state: string, amount: string | null) =>
+  [`Progress invoice ${number}`, books != null ? `#${books}` : null, day, state, amount].filter(Boolean).join(' · ');
+export const byHandLine = (count: number, amount: string) =>
+  count === 1 ? `1 other invoice of this project, ${amount}, is not counted here.` : `${count} other invoices of this project, ${amount}, are not counted here.`;
+export const T_CHANGE_QUANTITIES = 'Change quantities';
+export const T_DELETE_DRAFT = 'Delete this draft';
+export const T_DELETE_DRAFT_TITLE = 'Delete this draft?';
+export const T_DELETE_DRAFT_SENT = 'Nothing was sent.';
+export const T_DRAFT_DELETED = 'The draft is deleted.';
+export const T_DELETE_LOST = 'We did not hear back from the server. The list below is as the books hold it now.';
+// The page "Make invoice" (C).
+export const invoiceTitle = (jobName: string) => `Progress invoice for ${jobName}`;
+export const T_FILLED_IN = 'We filled in what your foreman reported and you have not invoiced yet. Change a number if you want.';
+export const T_NOTHING_REPORTED = 'Nothing new was reported. Type what you want to invoice.';
+export const itemSoFar = (reported: string, contract: string, unit: string, billed: string) => `Reported ${reported} of ${contract}${unit ? ` ${unit}` : ''} · Invoiced ${billed}`;
+export const T_THIS_INVOICE = 'This invoice';
+export const allLeft = (left: string) => `All that is left (${left})`;
+export const fullyInvoiced = (n: number) => (n === 1 ? '1 item is fully invoiced' : `${n} items are fully invoiced`);
+export const T_INV_WORK = 'Work';
+export const invHoldback = (percent: string) => `Holdback ${percent}`;
+export const T_INV_GST = 'GST';
+export const T_INV_DUE = 'To pay now';
+export const T_DATE_AND_NOTE = 'Date and note';
+export const T_INV_DATE = 'Date';
+export const T_INV_NOTE = 'Note';
+export const T_INV_ACCOUNT = 'Revenue account';
+export const T_MAKE_DRAFT = 'Make the draft';
+export const T_MAKING_DRAFT = 'Making the draft…';
+export const leftWords = (left: string) => `Left: ${left}`;
+export const T_CREDIT_ASK = 'There is a credit note on this job. Invoice this work again?';
+export const T_YES = 'Yes';
+export const T_NO = 'No';
+export const T_MAKE_LOST = 'We did not hear back from the server. Press "Make the draft" again: it will not make a second invoice.';
+export const T_INVOICE_PREVIEW_FAILED = 'Could not work out the figures. Try again.';
+export const backToJob = (jobName: string) => `← ${jobName}`;
