@@ -1,6 +1,8 @@
-// CON-6P — every word of the foreman's page, in one place (AM-542 B).
+// CON-6P — every word of the foreman's page, in one place (AM-542 B). Words in
+// quotes in AM-542 B are used as written; the others are listed in the report.
 
 export const W = {
+  // The door and my jobs (B 1, B 2)
   noLink: 'Open the link your office sent you.',
   loading: 'Loading…',
   linkGone: 'This link no longer works. Ask your office for a new one.',
@@ -9,4 +11,70 @@ export const W = {
   tryAgain: 'Try again',
   hi: (firstName: string) => `Hi ${firstName}`,
   myJobs: 'My jobs',
+  back: 'Back',
+
+  // A job (B 3)
+  todaysReport: "Today's report",
+  yesterdaysReport: "Yesterday's report",
+  sent: 'Sent',
+  noWork: 'No work',
+  missing: 'Missing',
+  otherCrew: 'Sent by another crew',
+  notSentYet: 'Not sent yet',
+
+  // The report (B 4, B 5)
+  reportFor: (day: string) => `This report is for ${day}.`,
+  didCrewWork: 'Did the crew work?',
+  yes: 'Yes',
+  noWorkThatDay: 'No work that day',
+  reasons: { weather: 'Weather', waiting: 'Waiting', other: 'Other' } as Record<string, string>,
+  why: 'Why',
+  sayWhy: 'Say why there was no work.',
+  whoWorked: 'Who worked',
+  hours: 'hours',
+  h: 'h',
+  eightForAll: '8 h for everybody',
+  whatWasDone: 'What was done',
+  today: 'Today',
+  crewHours: 'Crew hours',
+  soFar: (toDate: string, total: string, unit: string) => `${toDate} of ${total} ${unit} so far`,
+  moreItems: 'More items',
+  choose: 'Choose…',
+  otherWork: 'Other work (travel, waiting)',
+  equipment: 'Equipment',
+  addEquipment: 'Add equipment',
+  forWhat: 'For',
+  wholeJob: 'Whole job',
+  remove: 'Remove',
+  note: 'Note',
+  send: 'Send',
+  sending: 'Sending…',
+  fillSomething: 'Fill in the people, the work or a note.',
+  summaryPeople: (n: number, hours: string) => `${n} ${n === 1 ? 'person' : 'people'}, ${hours} h.`,
+  summaryItems: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}.`,
+  summaryEquipment: (hours: string) => `Equipment ${hours} h.`,
+  summaryNote: 'A note.',
+  summaryNoWork: (reason: string) => `No work that day: ${reason}.`,
+
+  // Numbers as typed (B 4)
+  errNumber: 'Type a number, like 7.5.',
+  errDecimals2: 'At most 2 decimals.',
+  errDecimals3: 'At most 3 decimals.',
+  errOver24: 'At most 24 h.',
+  errTooLarge: 'Too large.',
+
+  // The answers (B 6, B 7, B 9)
+  sentThanks: (firstName: string) => `Sent. Thank you, ${firstName}.`,
+  quantityOver: 'This is more than the job has. Is it extra work?',
+  overLine: (today: string, unit: string, toDate: string, total: string) => `today ${today} ${unit}, ${toDate} of ${total} ${unit} so far`,
+  yesSendIt: 'Yes, send it',
+  goBack: 'Go back',
+  alreadySent: 'This day was already sent.',
+  correctWithMine: 'Correct it with my numbers',
+  otherCrewSent: 'Another crew already sent this day. Send yours too?',
+  tooMany: 'Too many tries. Wait a little and press Send again.',
+  officeChanged: 'Something changed at the office. Check the people and send again.',
+  notSent: 'Not sent. Your report is saved on this phone.',
+  firstArrived: 'Your first numbers arrived.',
+  correct: 'Correct',
 };

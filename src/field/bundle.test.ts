@@ -105,7 +105,7 @@ const SOURCES = import.meta.glob('/src/**/*.{ts,tsx}', { query: '?raw', import: 
 const importsOf = (source: string) =>
   [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g)].map((m) => m[1]);
 const isPage = (path: string) => path.startsWith('/src/field/');
-const isKit = (path: string) => /\.test\.tsx?$/.test(path) || /\.testkit\.ts$/.test(path);
+const isKit = (path: string) => /\.test\.tsx?$/.test(path) || /\.testkit\.tsx?$/.test(path);
 
 describe('the page and the app stay apart', () => {
   it('reads the source tree', () => {
