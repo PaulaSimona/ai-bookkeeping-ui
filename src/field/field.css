@@ -1,0 +1,173 @@
+/* CON-6P — the foreman's page. Readable in sun: every text 7:1 or more on its
+   ground, bright and dark (look.test.ts). Fields 16 px or larger, buttons 44 px
+   or taller (AM-542 B 4). Only the fp- names: nothing here is shared with the app. */
+
+:root {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #3a3a3a;
+  --line: #555555;
+  --accent: #0b3a8c;
+  --on-accent: #ffffff;
+  --err: #8b0000;
+  --ok: #0b5d1e;
+  --field: #ffffff;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0d0d;
+    --fg: #f2f2f2;
+    --muted: #cfcfcf;
+    --line: #a8a8a8;
+    --accent: #ffd23f;
+    --on-accent: #111111;
+    --err: #ff9e9e;
+    --ok: #8fe3a0;
+    --field: #1c1c1c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 18px;
+  line-height: 1.4;
+  -webkit-text-size-adjust: 100%;
+}
+
+.fp-page {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+}
+
+h1 {
+  font-size: 26px;
+  margin: 0 0 2px;
+}
+
+h2 {
+  font-size: 22px;
+  margin: 20px 0 6px;
+}
+
+h3 {
+  font-size: 19px;
+  margin: 16px 0 6px;
+}
+
+p {
+  margin: 6px 0;
+}
+
+.fp-head {
+  border-bottom: 2px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.fp-company,
+.fp-today,
+.fp-sub,
+.fp-row-sub {
+  color: var(--muted);
+}
+
+.fp-msg {
+  font-weight: 700;
+  margin: 14px 0;
+}
+
+.fp-msg:empty {
+  margin: 0;
+}
+
+.fp-msg-err {
+  color: var(--err);
+}
+
+.fp-msg-ok {
+  color: var(--ok);
+}
+
+button {
+  min-height: 48px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 10px 16px;
+  border: 2px solid var(--accent);
+  background: var(--bg);
+  color: var(--accent);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  border-style: dashed;
+  cursor: default;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.fp-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.fp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fp-list li {
+  margin: 0 0 10px;
+}
+
+.fp-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fp-row-main {
+  color: var(--fg);
+}
+
+.fp-row-sub {
+  font-weight: 400;
+}
+
+.fp-back {
+  margin: 12px 0 0;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 18px;
+  min-height: 48px;
+  color: var(--fg);
+  background: var(--field);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
