@@ -72,6 +72,11 @@ export const ReportView: FC<{
   }
   const r = value.report;
   const older = r.history.filter((h) => h.id !== r.id);
+  // AM-546 5: rented equipment's cost is the supplier's invoice; a missing rate
+  // of its own is no gap. A person or owned equipment of the same name stays named.
+  const rentedNoRate = new Set(r.machines.filter((m) => m.ownership === 'rented' && m.rate === null).map((m) => m.name));
+  const othersNoRate = new Set([...r.people.filter((p) => p.rate === null).map((p) => p.name), ...r.machines.filter((m) => m.ownership !== 'rented' && m.rate === null).map((m) => m.name)]);
+  const missingRates = r.rate_missing.filter((n) => !rentedNoRate.has(n) || othersNoRate.has(n));
   const currentId = r.history[0]?.id ?? r.id;
   return (
     <Card padding className="mt-3 border border-gray-200">
@@ -111,7 +116,7 @@ export const ReportView: FC<{
                       <tr className="border-b border-gray-200 text-left text-xs text-gray-600">
                         <th className={th}>{R.T_ITEM}</th>
                         <th className={thr}>{R.T_QUANTITY}</th>
-                        <th className={thr}>{R.T_CREW_HOURS}</th>
+                        <th className={thr}>{R.T_WORK_HOURS}</th>
                         <th className={thr}>{R.T_LABOUR}</th>
                         <th className={thr}>{R.T_EQUIPMENT}</th>
                       </tr>
@@ -135,7 +140,7 @@ export const ReportView: FC<{
                       <p className="break-words text-sm font-medium text-gray-900">{i.description}</p>
                       <dl className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                         <Pair term={R.T_QUANTITY}>{qty(i.quantity, unitOf(i.job_item_id))}</Pair>
-                        <Pair term={R.T_CREW_HOURS}>{i.crew_hours}</Pair>
+                        <Pair term={R.T_WORK_HOURS}>{i.crew_hours}</Pair>
                         <Pair term={R.T_LABOUR}>{money(i.labour_cost_by_rates)}</Pair>
                         <Pair term={R.T_EQUIPMENT}>{money(i.equipment_cost_by_rates)}</Pair>
                       </dl>
@@ -233,9 +238,9 @@ export const ReportView: FC<{
               </Pair>
             </dl>
             <p className="mt-2 text-sm text-gray-700">{R.T_NOT_BOOKS}</p>
-            {r.rate_missing.length > 0 && (
+            {missingRates.length > 0 && (
               <p role="note" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                {R.rateMissing(r.rate_missing)}
+                {R.rateMissing(missingRates)}
               </p>
             )}
           </Sub>

@@ -19,7 +19,7 @@ import api from '@/utils/api';
 import type { Res } from '@/hooks/useEstimates';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { JOBS_URL } from '@/hooks/useJobs';
-import { PERSONS_URL } from '@/hooks/useConstructionSetup';
+import { PERSONS_URL, crewUrl } from '@/hooks/useConstructionSetup';
 
 const BASE = '/api/accounting/construction';
 const id = (value: string) => encodeURIComponent(value);
@@ -269,4 +269,37 @@ export const useReport = (reportId: string, handed: Report | null) => {
 
   const value: ReportState = given ? { kind: 'report', report: given } : held && held.key === key ? held.value : { kind: 'loading' };
   return { value, retry: () => setRound((r) => r + 1) };
+};
+
+// ── The job's crew, for "Who worked" (AM-546 2) ──────────────────────────────
+// One read, of that crew, when Fill in or Correct opens: its open members in
+// the crew's order. No crew, or the read failed: 'failed' (the form then shows
+// every active person, as before). A cancelled read (null) says nothing.
+export type CrewPeople = { kind: 'loading' } | { kind: 'crew'; people: { id: string; name: string }[] } | { kind: 'failed' };
+export const readCrew = (crewId: string) => api.get(crewUrl(crewId));
+const isCrewAnswer = (data: unknown): data is { members: { person_id: string; full_name: string; position: number }[] } =>
+  !!data && typeof data === 'object' && Array.isArray((data as { members?: unknown }).members);
+
+export const useCrewPeople = (crewId: string | null): CrewPeople => {
+  const orgRef = useOrgNow();
+  const [held, setHeld] = useState<{ key: string | null; value: CrewPeople } | null>(null);
+  useEffect(() => {
+    if (!crewId) return undefined;
+    let gone = false;
+    const org = orgRef.current;
+    void readCrew(crewId).then((res: Res) => {
+      if (gone || res === null || orgRef.current !== org) return;
+      const value: CrewPeople =
+        res?.status === 200 && isCrewAnswer(res.data)
+          ? { kind: 'crew', people: [...res.data.members].sort((a, b) => a.position - b.position).map((m) => ({ id: m.person_id, name: m.full_name })) }
+          : { kind: 'failed' };
+      setHeld({ key: crewId, value });
+    });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crewId]);
+  if (!crewId) return { kind: 'failed' };
+  return held && held.key === crewId ? held.value : { kind: 'loading' };
 };

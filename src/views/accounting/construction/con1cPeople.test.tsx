@@ -228,7 +228,7 @@ describe('one press saves everything in order: new crew, person, cost, place (AM
     await press(user, add);
     await waitFor(() => expect(lineOf(add)).toBe('Dave Miller is saved. The cost is not saved yet.'));
     // The first field in error takes the focus (R-14).
-    expect(within(add).getByLabelText('Cost per hour')).toHaveFocus();
+    await waitFor(() => expect(within(add).getByLabelText('Cost per hour')).toHaveFocus());
     // The row already stands, and says what is missing.
     const row = (await within(screen.getByRole('list', { name: 'People' })).findByText('Dave Miller')).closest('li')!;
     expect(within(row).getByText('No cost yet')).toBeInTheDocument();

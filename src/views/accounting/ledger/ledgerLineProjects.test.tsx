@@ -452,7 +452,7 @@ describe('ledger lines: the message stays while the list is read again (F11)', (
     const status = await screen.findByRole('status');
     await waitFor(() => expect(get.mock.calls.filter(([u]) => u === ENTRIES_URL).length).toBeGreaterThan(1));
     expect(screen.getByRole('status')).toBe(status);
-    expect(status).toHaveFocus();
+    await waitFor(() => expect(status).toHaveFocus());
     expect(screen.getByText('Accounts Payable')).toBeInTheDocument();
 
     release();

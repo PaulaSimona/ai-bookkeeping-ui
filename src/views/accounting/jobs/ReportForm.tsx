@@ -1,12 +1,18 @@
 // CON-6O commit 2 — "Fill in" a missing day and "Correct" any other, for an
 // open job (AM-542 D 3, with B 4 to B 7): did the crew work (Yes / No work that
-// day: Weather · Waiting · Other, and why); who worked (every active person of
-// the company, hours each; a corrected report's own people stay); what was
-// done (the job's items that have an id, AM-543: the quantity with its unit,
-// crew hours, "12 of 400 m2 so far"; five stand open, more are chosen from a
-// list; "Other work (travel, waiting)" has hours only); the equipment (chosen
-// from the list, hours, an item or the whole job); a note. One line sums it up
-// before Save; nothing filled in: it says so and sends nothing.
+// day: Weather · Waiting · Other, and why); who worked (commit 3, AM-546 2: the
+// job's crew first, read when the form opens, then "Add a person" with the
+// company's other active people; a person the stored report names stands
+// there; the crew not read: every active person; "8 h for everybody" fills the
+// empty fields that stand there); what was done (the job's items that have an
+// id, AM-543: the quantity with its unit, the work hours, "12 of 400 m2 so
+// far"; five stand open, more are chosen from a list; "Other work (travel,
+// waiting)" has work hours only). Work hours (AM-545 C, D, E): everybody's
+// hours on it, added up, with the hint; "<n> of <total> h placed."; one item
+// alone, no other work and its work hours empty: all the hours are its (shown
+// in grey, said in the line, sent). The equipment (chosen from the list,
+// hours, an item or the whole job); a note. One line sums it up before Save;
+// nothing filled in: it says so and sends nothing.
 //
 // Never twice, never wrong (B 7): one client_key per typed report, the same at
 // every try, also after a number changed; the server's 200 with what it stored
@@ -25,6 +31,7 @@ import {
   isReport,
   newClientKey,
   sendReport,
+  useCrewPeople,
   type NoWorkReason,
   type OverItem,
   type Report,
@@ -49,6 +56,8 @@ export interface Typed {
   qty: Record<string, string>;
   crew: Record<string, string>;
   open: string[];
+  // People added with "Add a person" (AM-546 2), in the order chosen.
+  added: string[];
   machines: MachineRow[];
   note: string;
 }
@@ -92,17 +101,28 @@ const fromReport = (job: Job, report: Report): Typed => {
     qty: Object.fromEntries(r.items.filter((i) => i.job_item_id).map((i) => [i.job_item_id as string, i.quantity])),
     crew: { ...Object.fromEntries(r.items.filter((i) => i.job_item_id).map((i) => [i.job_item_id as string, i.crew_hours])), ...(other ? { [OTHER]: other.crew_hours } : {}) },
     open,
+    added: [],
     machines: r.machines.map((m) => ({ key: rowKey(), machineId: m.machine_id, itemId: m.job_item_id ?? '', hours: m.hours })),
     note: r.note,
   };
 };
 export const emptyTyped = (job: Job): Typed => ({
-  worked: 'yes', reason: '', why: '', hours: {}, qty: {}, crew: {},
+  worked: 'yes', reason: '', why: '', hours: {}, qty: {}, crew: {}, added: [],
   open: job.items.filter((i) => i.id).slice(0, OPEN_ITEMS).map((i) => i.id as string), machines: [], note: '',
 });
 
+// The work hours one item takes when it stands alone (AM-545 D 3): exactly one
+// item filled in, no other work, its own work hours empty, and people's hours.
+const allHoursItem = (v: Typed): { id: string; total: string } | null => {
+  const total = Object.values(v.hours).reduce((n, h) => n + (filled(h) ? hundredths(h) ?? 0 : 0), 0);
+  const items = v.open.filter((id) => filled(v.qty[id]) || filled(v.crew[id]));
+  if (total <= 0 || items.length !== 1 || filled(v.crew[OTHER]) || filled(v.crew[items[0]])) return null;
+  return { id: items[0], total: hoursText(total) };
+};
+
 // The body, and what each row of it stands for (a problem's place: "person 2").
-const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: Typed, confirm: boolean) => {
+// `order`: the people as they stand on the form.
+const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: Typed, confirm: boolean, order: string[] = []) => {
   const places: Record<string, string> = {};
   const body: ReportBody = { job_id: job.id, day, client_key: key, note: v.note.trim() };
   if (replaces) body.replaces = replaces;
@@ -113,11 +133,13 @@ const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: 
     body.no_work_note = v.why.trim();
     return { body, places };
   }
-  body.people = Object.entries(v.hours)
-    .filter(([, h]) => filled(h))
-    .map(([person_id, h]) => ({ person_id, hours: typedNumber(h) }));
+  const ids = [...order.filter((id) => id in v.hours), ...Object.keys(v.hours).filter((id) => !order.includes(id))];
+  body.people = ids.filter((id) => filled(v.hours[id])).map((person_id) => ({ person_id, hours: typedNumber(v.hours[person_id]) }));
+  const alone = allHoursItem(v);
   body.people.forEach((p, k) => (places[`person ${k + 1}`] = `person:${p.person_id}`));
-  const items = v.open.filter((id) => filled(v.qty[id]) || filled(v.crew[id])).map((id) => ({ job_item_id: id as string | null, quantity: filled(v.qty[id]) ? typedNumber(v.qty[id]) : '0', crew_hours: filled(v.crew[id]) ? typedNumber(v.crew[id]) : '0' }));
+  const items = v.open
+    .filter((id) => filled(v.qty[id]) || filled(v.crew[id]))
+    .map((id) => ({ job_item_id: id as string | null, quantity: filled(v.qty[id]) ? typedNumber(v.qty[id]) : '0', crew_hours: filled(v.crew[id]) ? typedNumber(v.crew[id]) : alone?.id === id ? alone.total : '0' }));
   if (filled(v.crew[OTHER])) items.push({ job_item_id: null, quantity: '0', crew_hours: typedNumber(v.crew[OTHER]) });
   body.items = items;
   items.forEach((i, k) => (places[`item ${k + 1}`] = `item:${i.job_item_id ?? OTHER}`));
@@ -141,7 +163,7 @@ const sameAsTyped = (r: Report, b: ReportBody) => {
   return machines.length === r.machines.length && machines.every((m) => r.machines.some((x) => x.machine_id === m.machine_id && (x.job_item_id ?? null) === m.job_item_id && same(x.hours, m.hours)));
 };
 
-const Hours: FC<{ id: string; label: string; value: string; error?: string; busy: boolean; onChange: (v: string) => void; wide?: boolean }> = ({ id, label, value, error, busy, onChange, wide }) => (
+const Hours: FC<{ id: string; label: string; value: string; error?: string; busy: boolean; onChange: (v: string) => void; wide?: boolean; placeholder?: string }> = ({ id, label, value, error, busy, onChange, wide, placeholder }) => (
   <div className="min-w-0">
     <label htmlFor={id} className={labelCls}>
       {label}
@@ -153,6 +175,7 @@ const Hours: FC<{ id: string; label: string; value: string; error?: string; busy
       autoComplete="off"
       className={`${fieldCls} mt-1 text-base ${wide ? '' : 'sm:max-w-[8rem]'}`}
       value={value}
+      placeholder={placeholder}
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? `${id}-error` : undefined}
       aria-disabled={busy}
@@ -177,6 +200,7 @@ export const ReportForm: FC<{
   const orgRef = useOrgNow();
   const uid = useId();
   const persons = useConstructionList<Person>(PERSONS_URL, true);
+  const crew = useCrewPeople(job.crew?.id ?? null);
   const machinesList = useConstructionList<Machine>(MACHINES_URL, true);
   const [v, setV] = useState<Typed>(() => (base ? fromReport(job, base) : emptyTyped(job)));
   // One key per typed report; a correction offered after an answer takes a new one.
@@ -199,11 +223,23 @@ export const ReportForm: FC<{
   const items = job.items.filter((i) => i.id);
   const shownItems = v.open.map((id) => items.find((i) => i.id === id)).filter(Boolean) as typeof items;
   const more = items.filter((i) => !v.open.includes(i.id as string));
+  const active = useMemo(() => persons.items.filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name })), [persons.items]);
+  // Who stands on the form: the crew first, the stored report's people, those
+  // added; the crew not read (or no crew): every active person, as before.
   const people = useMemo(() => {
-    const active = persons.items.filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name }));
-    const kept = (base?.people ?? []).filter((p) => !active.some((a) => a.id === p.person_id)).map((p) => ({ id: p.person_id, name: p.name }));
-    return [...active, ...kept];
-  }, [persons.items, base]);
+    const named = (base?.people ?? []).map((p) => ({ id: p.person_id, name: p.name }));
+    if (crew.kind === 'loading') return [];
+    if (crew.kind === 'failed') return [...active, ...named.filter((n) => !active.some((a) => a.id === n.id))];
+    const out = [...crew.people];
+    for (const n of named) if (!out.some((o) => o.id === n.id)) out.push(n);
+    for (const id of v.added) {
+      const a = active.find((x) => x.id === id);
+      if (a && !out.some((o) => o.id === id)) out.push(a);
+    }
+    return out;
+  }, [crew, active, base, v.added]);
+  const toAdd = crew.kind === 'crew' ? active.filter((a) => !people.some((p) => p.id === a.id)).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  const order = people.map((p) => p.id);
   const machines = useMemo(() => {
     const usable = machinesList.items.filter((m) => m.status !== 'retired').map((m) => ({ id: m.id, name: m.name }));
     const kept = (base?.machines ?? []).filter((m) => !usable.some((u) => u.id === m.machine_id)).map((m) => ({ id: m.machine_id, name: m.name }));
@@ -211,16 +247,23 @@ export const ReportForm: FC<{
   }, [machinesList.items, base]);
 
   const set = (next: Partial<Typed>) => !busy && setV((prev) => ({ ...prev, ...next }));
-  const { body } = bodyOf(job, day, key, replaces, v, false);
+  const { body } = bodyOf(job, day, key, replaces, v, false, order);
+  const alone = v.worked === 'yes' ? allHoursItem(v) : null;
+  const total = (body.people ?? []).reduce((s, p) => s + (hundredths(p.hours) ?? 0), 0);
   const sum = (() => {
     if (v.worked === 'no' || isEmpty(body)) return null;
-    const hrs = (body.people ?? []).reduce((s, p) => s + (hundredths(p.hours) ?? 0), 0);
-    return R.summary(body.people?.length ?? 0, hoursText(hrs), (body.items ?? []).filter((i) => i.job_item_id).length);
+    return R.summary(body.people?.length ?? 0, hoursText(total), (body.items ?? []).filter((i) => i.job_item_id).length, alone?.total);
   })();
+  // AM-545 D 2: the hours placed at the items, quiet, never a refusal.
+  const placed =
+    v.worked === 'yes' && total > 0 && (body.items ?? []).some((i) => i.job_item_id)
+      ? R.placedLine(hoursText((body.items ?? []).reduce((s, i) => s + (hundredths(i.crew_hours) ?? 0), 0)), hoursText(total))
+      : null;
+  const eightForAll = () => set({ hours: { ...v.hours, ...Object.fromEntries(people.filter((p) => !filled(v.hours[p.id])).map((p) => [p.id, '8'])) } });
 
   const send = async (confirm: boolean) => {
     if (busy) return;
-    const { body: b, places } = bodyOf(job, day, key, replaces, v, confirm);
+    const { body: b, places } = bodyOf(job, day, key, replaces, v, confirm, order);
     if (isEmpty(b)) {
       setFields({});
       setBanner(R.T_NOTHING);
@@ -340,7 +383,7 @@ export const ReportForm: FC<{
           <>
             <fieldset>
               <legend className="text-sm font-semibold text-gray-900">{R.T_WHO_WORKED}</legend>
-              {persons.isLoading && <p className="mt-1 text-sm text-gray-500">{R.T_PEOPLE_LOADING}</p>}
+              {(persons.isLoading || crew.kind === 'loading') && <p className="mt-1 text-sm text-gray-500">{R.T_PEOPLE_LOADING}</p>}
               <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {people.map((p) => (
                   <Hours
@@ -354,10 +397,39 @@ export const ReportForm: FC<{
                   />
                 ))}
               </div>
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                {people.length > 0 && (
+                  <button type="button" className={button2Cls} aria-disabled={busy} onClick={eightForAll}>
+                    {R.T_EIGHT_FOR_ALL}
+                  </button>
+                )}
+                {toAdd.length > 0 && (
+                  <div className="w-full sm:max-w-xs">
+                    <label htmlFor={`${uid}-add-person`} className={labelCls}>
+                      {R.T_ADD_PERSON}
+                    </label>
+                    <select
+                      id={`${uid}-add-person`}
+                      className={`${fieldCls} mt-1 text-base`}
+                      value=""
+                      aria-disabled={busy}
+                      onChange={(e) => e.target.value && set({ added: [...v.added, e.target.value] })}
+                    >
+                      <option value="">{R.T_CHOOSE_PERSON}</option>
+                      {toAdd.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
             </fieldset>
 
             <fieldset>
               <legend className="text-sm font-semibold text-gray-900">{R.T_WHAT_DONE}</legend>
+              <p className="mt-1 text-xs text-gray-600">{R.T_WORK_HINT}</p>
               <div className="mt-2 space-y-3">
                 {shownItems.map((i) => {
                   const id = i.id as string;
@@ -369,7 +441,15 @@ export const ReportForm: FC<{
                       <p className="text-xs text-gray-600">{R.soFar(i.reported_to_date ?? '0', i.quantity, i.unit)}</p>
                       <div className="mt-2 grid grid-cols-2 gap-3 sm:max-w-md">
                         <Hours id={`${uid}-q-${id}`} label={`${R.T_QUANTITY} (${i.unit})`} value={v.qty[id] ?? ''} error={fields[`item:${id}`]} busy={busy} onChange={(q) => set({ qty: { ...v.qty, [id]: q } })} wide />
-                        <Hours id={`${uid}-c-${id}`} label={R.T_CREW_HOURS} value={v.crew[id] ?? ''} busy={busy} onChange={(c) => set({ crew: { ...v.crew, [id]: c } })} wide />
+                        <Hours
+                          id={`${uid}-c-${id}`}
+                          label={R.T_WORK_HOURS}
+                          value={v.crew[id] ?? ''}
+                          placeholder={alone?.id === id ? alone.total : undefined}
+                          busy={busy}
+                          onChange={(c) => set({ crew: { ...v.crew, [id]: c } })}
+                          wide
+                        />
                       </div>
                     </div>
                   );
@@ -395,9 +475,13 @@ export const ReportForm: FC<{
                     </select>
                   </div>
                 )}
-                <div className="sm:max-w-xs">
-                  <Hours id={`${uid}-other`} label={R.T_OTHER_WORK} value={v.crew[OTHER] ?? ''} error={fields[`item:${OTHER}`]} busy={busy} onChange={(c) => set({ crew: { ...v.crew, [OTHER]: c } })} wide />
+                <div className="rounded-lg border border-gray-200 p-3">
+                  <p className="break-words text-sm font-medium text-gray-900">{R.T_OTHER_WORK}</p>
+                  <div className="mt-2 sm:max-w-[12rem]">
+                    <Hours id={`${uid}-other`} label={R.T_WORK_HOURS} value={v.crew[OTHER] ?? ''} error={fields[`item:${OTHER}`]} busy={busy} onChange={(c) => set({ crew: { ...v.crew, [OTHER]: c } })} wide />
+                  </div>
                 </div>
+                {placed && <p className="text-sm text-gray-600">{placed}</p>}
               </div>
             </fieldset>
 

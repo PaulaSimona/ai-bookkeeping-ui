@@ -131,7 +131,7 @@ describe('the button on the estimate page', () => {
 describe('the form before the press', () => {
   it('fills what the server gave: the amount before tax, the holdback and the days to pay, the company day', async () => {
     await openForm();
-    expect(screen.getByRole('heading', { name: 'The client accepted V1' })).toBe(document.activeElement);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'The client accepted V1' })).toBe(document.activeElement));
     // CON-14d (AM-534 A): the amount shows as money.
     expect((screen.getByRole('textbox', { name: 'The client accepted' }) as HTMLInputElement).value).toBe('$80,452.00');
     expect(screen.getByText('Holdback 10% · Days to pay: 30')).toBeTruthy();
@@ -226,7 +226,7 @@ describe('the form before the press', () => {
     fireEvent.click(openButton());
     // The server's own word at the field, the field in focus.
     await screen.findByText('Choose the area of the job.');
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Area' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Area' })));
     choose('Area', 'GVA · Greater Vancouver');
     fireEvent.click(openButton());
     await screen.findByText('Job GVA-01.26 is open.');
@@ -256,7 +256,7 @@ describe('Maple St: the press and after it', () => {
     const job = w.js.of('org-1').jobs[0];
     expect(location()).toBe(`/accounting/projects/${job.project.id}`);
     const box = opened('Job 26-001 is open.');
-    expect(box).toBe(document.activeElement);
+    await waitFor(() => expect(box).toBe(document.activeElement));
     expect([...box.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Job 26-001 is open.', SENDING.detail]);
     expect(w.js.of('org-1').emails).toHaveLength(1);
   });
@@ -367,7 +367,7 @@ describe('refusals: the server\'s words and the way on', () => {
     setDate('Start', '2027-01-04');
     fireEvent.click(openButton());
     await screen.findByText(WORDS.client_required);
-    expect(screen.getByRole('combobox', { name: 'Customer' })).toBe(document.activeElement);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Customer' })).toBe(document.activeElement));
   });
 
   it('a start missing: the server\'s word at Start, in focus', async () => {
@@ -388,7 +388,7 @@ describe('refusals: the server\'s words and the way on', () => {
     fireEvent.click(openButton());
     await screen.findByText('The finish date may not be before the start date.');
     expect(screen.getByText('The day of the acceptance may not be later than today.')).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByLabelText('Day of the acceptance'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Day of the acceptance')));
   });
 
   it('reference_taken: the sentence above the button and the way to Projects', async () => {

@@ -9,6 +9,8 @@ import type { Counts, DayState, Filled, NoWorkReason } from '@/hooks/useDailyRep
 export const T_DAILY_REPORTS = 'Daily reports';
 export const countsLine = (c: Counts) => `Sent ${c.sent} · No work ${c.no_work} · Missing ${c.missing}`;
 export const STATE_WORDS: Record<Exclude<DayState, null>, string> = { sent: 'Sent', no_work: 'No work', missing: 'Missing' };
+// AM-546 3: today without a report is not missing yet (the server's count leaves today out too).
+export const T_NOT_YET = 'Not yet';
 export const dayWords = (weekday: string, day: string) => `${weekday}, ${longDay(day)}`;
 export const T_SHOW_MORE = 'Show more';
 export const T_DAYS_LOADING = 'Loading the daily reports…';
@@ -50,7 +52,8 @@ export const REASON_WORDS: Record<NoWorkReason, string> = { weather: 'Weather', 
 export const T_WHAT_DONE = 'What was done';
 export const T_ITEM = 'Item';
 export const T_QUANTITY = 'Quantity';
-export const T_CREW_HOURS = 'Crew hours';
+// AM-545 C 1: the hours at an item are everybody's, added up (the server's key stays crew_hours).
+export const T_WORK_HOURS = 'Work hours';
 export const T_LABOUR = 'Labour';
 export const T_EQUIPMENT = 'Equipment';
 export const T_PEOPLE = 'People';
@@ -79,6 +82,8 @@ export const T_REPORTED = 'Reported to date';
 
 // ── The foreman's link (D 5) ─────────────────────────────────────────────────
 export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? '';
+// AM-546 4: the same words for a woman or a man.
+export const T_LINK_LABEL = 'Link for daily reports';
 export const T_COPY_LINK = 'Copy link';
 export const T_TEXT_LINK = 'Text the link';
 export const T_MORE = 'More';
@@ -108,6 +113,12 @@ export const T_YES = 'Yes';
 export const T_WHY = 'Why';
 export const T_WHO_WORKED = 'Who worked';
 export const T_PEOPLE_LOADING = 'Loading the people…';
+export const T_ADD_PERSON = 'Add a person';
+export const T_CHOOSE_PERSON = 'Choose a person';
+export const T_EIGHT_FOR_ALL = '8 h for everybody';
+// AM-545 D 1, D 2 (E: the office the same way).
+export const T_WORK_HINT = "Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.";
+export const placedLine = (placed: string, total: string) => `${placed} of ${total} h placed.`;
 export const soFar = (toDate: string, quantity: string, unit: string) =>
   `${Number(toDate).toLocaleString('en-CA', { maximumFractionDigits: 3 })} of ${Number(quantity).toLocaleString('en-CA', { maximumFractionDigits: 3 })} ${unit} so far`.trim();
 export const T_ADD_ITEM = 'Add an item';
@@ -119,8 +130,9 @@ export const T_ON = 'On';
 export const T_WHOLE_JOB = 'The whole job';
 export const T_REMOVE = 'Remove';
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-export const summary = (people: number, hours: string, items: number) =>
-  `${plural(people, 'person', 'people')}, ${hours} h. ${plural(items, 'item', 'items')}.`;
+// AM-545 D 3: one item alone takes all the hours: "1 item, all 16 h.".
+export const summary = (people: number, hours: string, items: number, allHours?: string) =>
+  `${plural(people, 'person', 'people')}, ${hours} h. ${plural(items, 'item', 'items')}${allHours ? `, all ${allHours} h` : ''}.`;
 export const T_NOTHING = 'Fill in the people, the work or a note.';
 export const T_SAVE = 'Save';
 export const T_SAVING = 'Saving…';

@@ -1,6 +1,6 @@
 // CON-6O commit 2 — the office fills in and corrects a day (AM-542 D 3, B 4 to
 // B 7, AM-543): DENY first (a closed job, a weekend: nothing to fill in); Fill
-// in with every active person, the items that have an id (five open, more from
+// in with the crew first and the others from "Add a person" (commit 3), the items that have an id (five open, more from
 // the list), other work, equipment, a note, the line before Save, 7,5 as 7.5;
 // an item without an id has no quantity field; Correct with the stored
 // numbers and a new key; the same client_key at every try; the first numbers
@@ -112,6 +112,11 @@ describe('Fill in (D 3)', () => {
     const f = await fillIn('Monday, Dec 28');
     await waitFor(() => expect(document.activeElement).toBe(within(f).getByRole('heading', { level: 4, name: 'Fill in Monday, Dec 28, 2026' })));
     expect(within(f).queryByLabelText('Old Hand')).toBeNull();
+    // Commit 3 (AM-546 2): the crew first; Sue, outside the crew, from "Add a person".
+    expect(within(f).queryByLabelText('Sue Super')).toBeNull();
+    const add = within(f).getByRole('combobox', { name: 'Add a person' }) as HTMLSelectElement;
+    expect([...add.options].map((o) => o.text)).not.toContain('Old Hand');
+    fireEvent.change(add, { target: { value: maple.sue!.id } });
     expect(within(f).getByLabelText('Sue Super')).toBeTruthy();
     const withId = job.items.filter((i) => i.id);
     expect(within(f).getAllByText(/ so far$/)).toHaveLength(Math.min(5, withId.length));
@@ -120,8 +125,8 @@ describe('Fill in (D 3)', () => {
     type('Dave Miller', '7,5');
     type('Sue Super', '8');
     type(`Quantity (${first.unit})`, '12', itemCard(String(first.description)));
-    type('Crew hours', '8', itemCard(String(first.description)));
-    type('Other work (travel, waiting)', '1.5');
+    type('Work hours', '8', itemCard(String(first.description)));
+    type('Work hours', '1.5', itemCard('Other work (travel, waiting)'));
     fireEvent.click(within(f).getByRole('button', { name: 'Add equipment' }));
     const eq = within(f).getByRole('combobox', { name: 'Equipment' }) as HTMLSelectElement;
     expect([...eq.options].map((o) => o.text)).toEqual(['Choose equipment', 'Loader 3']);
@@ -179,7 +184,7 @@ describe('Fill in (D 3)', () => {
     const f = await fillIn('Monday, Dec 28');
     expect(within(f).queryByText(/ so far$/)).toBeNull();
     expect(within(f).queryByRole('combobox', { name: 'Add an item' })).toBeNull();
-    expect(within(f).getByLabelText('Other work (travel, waiting)')).toBeTruthy();
+    expect(within(itemCard('Other work (travel, waiting)', f)).getByLabelText('Work hours')).toBeTruthy();
     type('Dave Miller', '8');
     save();
     await within(days()).findByRole('status');
@@ -212,10 +217,15 @@ describe('Fill in (D 3)', () => {
 
   it('40 people: 40 fields, 40 rows sent', async () => {
     const job = accept();
-    for (let i = 0; i < 37; i += 1) seedPersonRate(maple.o, seedPerson(maple.o, { full_name: `Worker ${String(i + 1).padStart(2, '0')}` }).id, '50.00');
+    // Commit 3 (AM-546 2): the crew stands first; a crew of 40 (Dave and 39 workers).
+    for (let i = 0; i < 39; i += 1) {
+      const p = seedPerson(maple.o, { full_name: `Worker ${String(i + 1).padStart(2, '0')}` });
+      seedPersonRate(maple.o, p.id, '50.00');
+      maple.o.members.push({ id: `mem40${i}`, crew: maple.crew!.id, person_id: p.id, role: 'labourer', role_label: '', position: i + 1, active_from: '2026-03-02', active_to: null } as never);
+    }
     await openProject(job);
     const f = await fillIn('Monday, Dec 28');
-    await waitFor(() => expect(within(f).getByLabelText('Worker 37')).toBeTruthy());
+    await waitFor(() => expect(within(f).getByLabelText('Worker 39')).toBeTruthy());
     const fields = within(within(f).getByRole('group', { name: 'Who worked' })).getAllByRole('textbox');
     expect(fields).toHaveLength(40);
     for (const field of fields) fireEvent.change(field, { target: { value: '8' } });
@@ -407,6 +417,7 @@ describe('the server\'s questions and refusals, each at its place', () => {
     await waitFor(() => expect(document.activeElement).toBe(within(f).getByLabelText('Dave Miller')));
     // Sue made inactive and the loader retired while the form was open.
     type('Dave Miller', '2');
+    fireEvent.change(within(f).getByRole('combobox', { name: 'Add a person' }), { target: { value: maple.sue!.id } });
     type('Sue Super', '4');
     maple.o.persons.find((p) => p.id === maple.sue!.id)!.active = false;
     maple.o.machines.find((m) => m.id === loader.id)!.status = 'retired';

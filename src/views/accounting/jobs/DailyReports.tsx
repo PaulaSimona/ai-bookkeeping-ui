@@ -113,22 +113,29 @@ const CorrectLoader: FC<{ job: Job; reportId: string; day: string; weekday: stri
 const DayRow: FC<{
   job: Job;
   d: Day;
+  today: string | null;
   canWrite: boolean;
   opened: Opened;
   onOpen: (o: Opened, b: HTMLButtonElement) => void;
   onClose: () => void;
   onSwitch: (id: string) => void;
   onStored: (r: Report, day: string) => void;
-}> = ({ job, d, canWrite, opened, onOpen, onClose, onSwitch, onStored }) => {
+}> = ({ job, d, today, canWrite, opened, onOpen, onClose, onSwitch, onStored }) => {
   const dayId = useId();
   const here = opened && opened.day === d.day ? opened : null;
+  // AM-546 3: today without a report is not missing yet: quiet, and Fill in stays.
+  const notYet = d.state === 'missing' && d.day === today;
   return (
     <li className="border-b border-gray-100 py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span id={dayId} className={`text-sm ${d.state ? 'font-medium text-gray-900' : 'text-gray-500'}`}>
+        <span id={dayId} className={`text-sm ${d.state && !notYet ? 'font-medium text-gray-900' : 'text-gray-500'}`}>
           {R.dayWords(d.weekday, d.day)}
         </span>
-        {d.state && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${stateCls[d.state]}`}>{R.STATE_WORDS[d.state]}</span>}
+        {notYet ? (
+          <span className="text-xs text-gray-500">{R.T_NOT_YET}</span>
+        ) : (
+          d.state && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${stateCls[d.state]}`}>{R.STATE_WORDS[d.state]}</span>
+        )}
         {canWrite && d.state === 'missing' && (
           <RowButton words={R.T_FILL_IN} labelledBy={dayId} expanded={here?.kind === 'fill'} onPress={(b) => onOpen({ kind: 'fill', from: d.day, day: d.day }, b)} />
         )}
@@ -209,6 +216,7 @@ export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job,
                 key={d.day}
                 job={job}
                 d={d}
+                today={last?.today ?? null}
                 canWrite={canWrite}
                 opened={opened}
                 onOpen={(o, button) => {

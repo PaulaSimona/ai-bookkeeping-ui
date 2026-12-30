@@ -239,7 +239,7 @@ describe('F-5: the first radio in error takes the focus; sentences, lost lines a
     await openForm();
     fireEvent.click(openButton());
     await screen.findByText('Choose what the client gave.');
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Signed estimate' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Signed estimate' })));
   });
 
   it('the close with no reason: the server\'s words, the first radio takes the focus', async () => {
@@ -248,7 +248,7 @@ describe('F-5: the first radio in error takes the focus; sentences, lost lines a
     await closeForm();
     pressClose();
     await screen.findByText('This field is required.');
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Finished' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Finished' })));
   });
 
   it('a way sentence above "Open the job" is an alert', async () => {

@@ -426,7 +426,7 @@ describe('close and reopen', () => {
     fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-11-30' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Close the job' }).at(-1)!);
     await screen.findByText('The day is from the start of the job to today.');
-    expect(document.activeElement).toBe(screen.getByLabelText('Day'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Day')));
   });
 
   it('a lost answer at the close shows the job as the server holds it', async () => {

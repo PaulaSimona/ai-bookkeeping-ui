@@ -9,7 +9,7 @@
 //
 // The link is never kept, logged or put into an address of ours (see
 // useForemanLink). No aria-label carries a name (Sentry keeps aria-label).
-import { useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useId, useRef, useState, type FC } from 'react';
 import type { JobPerson } from '@/hooks/useJobs';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { cancelLink, copyAtPress, fetchLink, smsDoor, smsUrl, type LinkResult, type StopResult } from '@/hooks/useForemanLink';
@@ -29,6 +29,7 @@ export const ForemanLink: FC<{ person: JobPerson }> = ({ person }) => {
   const moreRef = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const first = L.firstName(person.full_name);
+  const labelId = useId();
 
   useEffect(() => {
     if (!byHand) return;
@@ -97,7 +98,10 @@ export const ForemanLink: FC<{ person: JobPerson }> = ({ person }) => {
 
   return (
     <div className="mt-2">
-      <div className="flex flex-wrap gap-2">
+      <p id={labelId} className="text-xs text-gray-600">
+        {L.T_LINK_LABEL}
+      </p>
+      <div role="group" aria-labelledby={labelId} className="mt-1 flex flex-wrap gap-2">
         <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => void copy(false)}>
           {L.T_COPY_LINK}
         </button>
