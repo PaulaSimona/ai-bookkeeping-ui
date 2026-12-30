@@ -140,7 +140,8 @@ describe('A 2: People and Hours each at each item and at Other work', () => {
     expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '40', crew_hours: '33' }]);
   });
 
-  it('one item and Other work typed: no longer one item alone; People follows, the item\'s own hours are 0', async () => {
+  // CON-6S (AM-560 1): with Other work typed, the one item takes what is left and says it.
+  it('one item and Other work typed: the item\'s fields stay empty, it takes what is left ("The other 14 h are on this item.")', async () => {
     world(server);
     server.on('POST', '/api/field/reports/', NOT_STORED);
     const { user } = await openPage();
@@ -150,12 +151,12 @@ describe('A 2: People and Hours each at each item and at Other work', () => {
     await user.type(quantity('Slab on grade'), '40');
     expect(totalOf('Slab on grade')).toBe('All 16 h are on this item.');
     await user.type(hoursEach(W.otherWork), '1');
-    expect(totalOf('Slab on grade')).toBeNull();
-    expect(peopleOf('Slab on grade')).toHaveValue('2');
+    expect(totalOf('Slab on grade')).toBe('The other 14 h are on this item.');
+    expect(peopleOf('Slab on grade')).toHaveValue('');
     await user.click(sendButton());
     await screen.findByText(W.notSent);
     expect(posts(server)[0].items).toEqual([
-      { job_item_id: ID.slab, quantity: '40', crew_hours: '0' },
+      { job_item_id: ID.slab, quantity: '40', crew_hours: '14' },
       { job_item_id: null, quantity: '0', workers: 2, hours_each: '1' },
     ]);
   });

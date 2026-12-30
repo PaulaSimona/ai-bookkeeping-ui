@@ -1,0 +1,769 @@
+[
+ {
+  "n": 1,
+  "why": "three people, other work follows them",
+  "people": {
+   "dave": "9",
+   "tomas": "8",
+   "ben": "8"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "1"
+  },
+  "twists": []
+ },
+ {
+  "n": 2,
+  "why": "half hours with a comma and a dot",
+  "people": {
+   "dave": "7,5",
+   "tomas": "7.5",
+   "ben": ""
+  },
+  "qty": "2,5",
+  "other": {
+   "w": null,
+   "e": "0,25"
+  },
+  "twists": []
+ },
+ {
+  "n": 3,
+  "why": "more placed than worked",
+  "people": {
+   "dave": "8",
+   "tomas": "8",
+   "ben": ""
+  },
+  "qty": "10",
+  "other": {
+   "w": "3",
+   "e": "6"
+  },
+  "twists": []
+ },
+ {
+  "n": 4,
+  "why": "nothing left",
+  "people": {
+   "dave": "8",
+   "tomas": "",
+   "ben": ""
+  },
+  "qty": "10",
+  "other": {
+   "w": null,
+   "e": "8"
+  },
+  "twists": []
+ },
+ {
+  "n": 5,
+  "why": "a person's hours changed after",
+  "people": {
+   "dave": "8",
+   "tomas": "8",
+   "ben": ""
+  },
+  "qty": "12",
+  "other": {
+   "w": null,
+   "e": "1"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "tomas",
+    "value": "10"
+   }
+  ]
+ },
+ {
+  "n": 6,
+  "why": "a person added after: other work follows",
+  "people": {
+   "dave": "8",
+   "tomas": "8",
+   "ben": ""
+  },
+  "qty": "12",
+  "other": {
+   "w": null,
+   "e": "1"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "ben",
+    "value": "6,5"
+   }
+  ]
+ },
+ {
+  "n": 7,
+  "why": "the item's quantity taken out again",
+  "people": {
+   "dave": "8",
+   "tomas": "7,5",
+   "ben": ""
+  },
+  "qty": "5",
+  "other": {
+   "w": null,
+   "e": "0,5"
+  },
+  "twists": [
+   {
+    "kind": "qty",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 8,
+  "why": "taken out and put back",
+  "people": {
+   "dave": "8",
+   "tomas": "7,5",
+   "ben": ""
+  },
+  "qty": "5",
+  "other": {
+   "w": null,
+   "e": "0,5"
+  },
+  "twists": [
+   {
+    "kind": "qty",
+    "value": ""
+   },
+   {
+    "kind": "qty",
+    "value": "12"
+   }
+  ]
+ },
+ {
+  "n": 9,
+  "why": "a second item added",
+  "people": {
+   "dave": "8",
+   "tomas": "8",
+   "ben": "8"
+  },
+  "qty": "20",
+  "other": {
+   "w": "1",
+   "e": "2"
+  },
+  "twists": [
+   {
+    "kind": "second",
+    "value": "3"
+   }
+  ]
+ },
+ {
+  "n": 10,
+  "why": "a second item added and taken out",
+  "people": {
+   "dave": "8",
+   "tomas": "8",
+   "ben": "8"
+  },
+  "qty": "20",
+  "other": {
+   "w": "1",
+   "e": "2"
+  },
+  "twists": [
+   {
+    "kind": "second",
+    "value": "3"
+   },
+   {
+    "kind": "second",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 11,
+  "why": "drawn",
+  "people": {
+   "dave": "7.5",
+   "tomas": "7.5",
+   "ben": "0,5"
+  },
+  "qty": "2,5",
+  "other": {
+   "w": null,
+   "e": "0,25"
+  },
+  "twists": []
+ },
+ {
+  "n": 12,
+  "why": "drawn",
+  "people": {
+   "dave": "5.5",
+   "tomas": "8,75",
+   "ben": "10"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "2,5"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "ben",
+    "value": "6,25"
+   }
+  ]
+ },
+ {
+  "n": 13,
+  "why": "drawn",
+  "people": {
+   "dave": "5.5",
+   "tomas": "4",
+   "ben": "0,5"
+  },
+  "qty": "7",
+  "other": {
+   "w": "2",
+   "e": "0.75"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "ben",
+    "value": "8"
+   }
+  ]
+ },
+ {
+  "n": 14,
+  "why": "drawn",
+  "people": {
+   "dave": "5.5",
+   "tomas": "7.5",
+   "ben": "4"
+  },
+  "qty": "2,5",
+  "other": {
+   "w": null,
+   "e": "0,5"
+  },
+  "twists": []
+ },
+ {
+  "n": 15,
+  "why": "drawn",
+  "people": {
+   "dave": "5.5",
+   "tomas": "12",
+   "ben": "7.5"
+  },
+  "qty": "1.5",
+  "other": {
+   "w": null,
+   "e": "10"
+  },
+  "twists": []
+ },
+ {
+  "n": 16,
+  "why": "drawn",
+  "people": {
+   "dave": "12",
+   "tomas": "8",
+   "ben": "4"
+  },
+  "qty": "40",
+  "other": {
+   "w": "3",
+   "e": "2,5"
+  },
+  "twists": []
+ },
+ {
+  "n": 17,
+  "why": "drawn",
+  "people": {
+   "dave": "8",
+   "tomas": "12",
+   "ben": ""
+  },
+  "qty": "10",
+  "other": {
+   "w": null,
+   "e": "3"
+  },
+  "twists": [
+   {
+    "kind": "otherFirst"
+   }
+  ]
+ },
+ {
+  "n": 18,
+  "why": "drawn",
+  "people": {
+   "dave": "",
+   "tomas": "8",
+   "ben": "12"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "6"
+  },
+  "twists": []
+ },
+ {
+  "n": 19,
+  "why": "drawn",
+  "people": {
+   "dave": "8",
+   "tomas": "6,25",
+   "ben": "8"
+  },
+  "qty": "1.5",
+  "other": {
+   "w": null,
+   "e": "0,25"
+  },
+  "twists": [
+   {
+    "kind": "otherFirst"
+   }
+  ]
+ },
+ {
+  "n": 20,
+  "why": "drawn",
+  "people": {
+   "dave": "8",
+   "tomas": "0,5",
+   "ben": "7.5"
+  },
+  "qty": "0,5",
+  "other": {
+   "w": null,
+   "e": "2"
+  },
+  "twists": []
+ },
+ {
+  "n": 21,
+  "why": "drawn",
+  "people": {
+   "dave": "9",
+   "tomas": "10",
+   "ben": "0,5"
+  },
+  "qty": "0,5",
+  "other": {
+   "w": "3",
+   "e": "1"
+  },
+  "twists": [
+   {
+    "kind": "qty",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 22,
+  "why": "drawn",
+  "people": {
+   "dave": "5.5",
+   "tomas": "8,75",
+   "ben": "12"
+  },
+  "qty": "7",
+  "other": {
+   "w": null,
+   "e": "10"
+  },
+  "twists": [
+   {
+    "kind": "second",
+    "value": "1.5"
+   },
+   {
+    "kind": "qty",
+    "value": "10"
+   }
+  ]
+ },
+ {
+  "n": 23,
+  "why": "drawn",
+  "people": {
+   "dave": "",
+   "tomas": "9",
+   "ben": "8,75"
+  },
+  "qty": "1.5",
+  "other": {
+   "w": "2",
+   "e": "8"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "dave",
+    "value": "10"
+   }
+  ]
+ },
+ {
+  "n": 24,
+  "why": "drawn",
+  "people": {
+   "dave": "",
+   "tomas": "10",
+   "ben": "6,25"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "10"
+  },
+  "twists": []
+ },
+ {
+  "n": 25,
+  "why": "drawn",
+  "people": {
+   "dave": "",
+   "tomas": "",
+   "ben": "8,75"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "0,25"
+  },
+  "twists": []
+ },
+ {
+  "n": 26,
+  "why": "drawn",
+  "people": {
+   "dave": "5.5",
+   "tomas": "",
+   "ben": "7.5"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "1"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "tomas",
+    "value": "0,5"
+   }
+  ]
+ },
+ {
+  "n": 27,
+  "why": "drawn",
+  "people": {
+   "dave": "9",
+   "tomas": "7,5",
+   "ben": "4"
+  },
+  "qty": "2,5",
+  "other": {
+   "w": "2",
+   "e": "1"
+  },
+  "twists": [
+   {
+    "kind": "otherFirst"
+   },
+   {
+    "kind": "second",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 28,
+  "why": "drawn",
+  "people": {
+   "dave": "7.5",
+   "tomas": "",
+   "ben": "6,25"
+  },
+  "qty": "0,5",
+  "other": {
+   "w": null,
+   "e": "0,25"
+  },
+  "twists": []
+ },
+ {
+  "n": 29,
+  "why": "drawn",
+  "people": {
+   "dave": "9",
+   "tomas": "7,5",
+   "ben": "0,5"
+  },
+  "qty": "2,5",
+  "other": {
+   "w": null,
+   "e": "0,5"
+  },
+  "twists": [
+   {
+    "kind": "qty",
+    "value": "1.5"
+   }
+  ]
+ },
+ {
+  "n": 30,
+  "why": "drawn",
+  "people": {
+   "dave": "7,5",
+   "tomas": "10",
+   "ben": "7,5"
+  },
+  "qty": "40",
+  "other": {
+   "w": null,
+   "e": "1"
+  },
+  "twists": []
+ },
+ {
+  "n": 31,
+  "why": "drawn",
+  "people": {
+   "dave": "6,25",
+   "tomas": "7,5",
+   "ben": "4"
+  },
+  "qty": "7",
+  "other": {
+   "w": null,
+   "e": "6"
+  },
+  "twists": [
+   {
+    "kind": "otherFirst"
+   },
+   {
+    "kind": "second",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 32,
+  "why": "drawn",
+  "people": {
+   "dave": "6,25",
+   "tomas": "",
+   "ben": ""
+  },
+  "qty": "10",
+  "other": {
+   "w": null,
+   "e": "0.75"
+  },
+  "twists": [
+   {
+    "kind": "qty",
+    "value": ""
+   },
+   {
+    "kind": "second",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 33,
+  "why": "drawn",
+  "people": {
+   "dave": "10",
+   "tomas": "9",
+   "ben": "10"
+  },
+  "qty": "7",
+  "other": {
+   "w": null,
+   "e": "2"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "dave",
+    "value": "8"
+   },
+   {
+    "kind": "second",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 34,
+  "why": "drawn",
+  "people": {
+   "dave": "8,75",
+   "tomas": "0,5",
+   "ben": "4"
+  },
+  "qty": "0,5",
+  "other": {
+   "w": null,
+   "e": "8"
+  },
+  "twists": [
+   {
+    "kind": "second",
+    "value": "2,5"
+   },
+   {
+    "kind": "qty",
+    "value": ""
+   }
+  ]
+ },
+ {
+  "n": 35,
+  "why": "drawn",
+  "people": {
+   "dave": "10",
+   "tomas": "12",
+   "ben": ""
+  },
+  "qty": "1.5",
+  "other": {
+   "w": null,
+   "e": "3"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "dave",
+    "value": "12"
+   }
+  ]
+ },
+ {
+  "n": 36,
+  "why": "drawn",
+  "people": {
+   "dave": "8,75",
+   "tomas": "5.5",
+   "ben": "5.5"
+  },
+  "qty": "0,5",
+  "other": {
+   "w": null,
+   "e": "1"
+  },
+  "twists": [
+   {
+    "kind": "otherFirst"
+   }
+  ]
+ },
+ {
+  "n": 37,
+  "why": "drawn",
+  "people": {
+   "dave": "8,75",
+   "tomas": "12",
+   "ben": "6,25"
+  },
+  "qty": "2,5",
+  "other": {
+   "w": null,
+   "e": "3"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "tomas",
+    "value": "4"
+   }
+  ]
+ },
+ {
+  "n": 38,
+  "why": "drawn",
+  "people": {
+   "dave": "",
+   "tomas": "8,75",
+   "ben": "6,25"
+  },
+  "qty": "2,5",
+  "other": {
+   "w": null,
+   "e": "3"
+  },
+  "twists": []
+ },
+ {
+  "n": 39,
+  "why": "drawn",
+  "people": {
+   "dave": "10",
+   "tomas": "12",
+   "ben": "12"
+  },
+  "qty": "0,5",
+  "other": {
+   "w": null,
+   "e": "0,25"
+  },
+  "twists": [
+   {
+    "kind": "second",
+    "value": "2,5"
+   },
+   {
+    "kind": "late",
+    "who": "dave",
+    "value": "7,5"
+   }
+  ]
+ },
+ {
+  "n": 40,
+  "why": "drawn",
+  "people": {
+   "dave": "7.5",
+   "tomas": "12",
+   "ben": ""
+  },
+  "qty": "125",
+  "other": {
+   "w": null,
+   "e": "3"
+  },
+  "twists": [
+   {
+    "kind": "late",
+    "who": "tomas",
+    "value": "6,25"
+   }
+  ]
+ }
+]

@@ -281,7 +281,8 @@ describe('the report (B 4, B 5)', () => {
     // CON-6R (AM-556 A 2): Hours each at it, People following "Who worked" (2): the pair is sent.
     ['he types a number at it', async (user: any) => user.type(hoursEach('Slab on grade'), '2'), [{ job_item_id: ID.slab, quantity: '10', workers: 2, hours_each: '2' }], '2 people, 15.5 h. 1 item.'],
     ['he fills in a second item', async (user: any) => user.type(quantity('Paint'), '5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: ID.paint, quantity: '5', crew_hours: '0' }], '2 people, 15.5 h. 2 items.'],
-    ['he types Other work', async (user: any) => user.type(hoursEach(W.otherWork), '0,5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: null, quantity: '0', workers: 2, hours_each: '0.5' }], '2 people, 15.5 h. 1 item, other work.'],
+    // CON-6S (AM-560 1): Other work typed: the item takes what is left (15.5 − 2 × 0.5 = 14.5).
+    ['he types Other work', async (user: any) => user.type(hoursEach(W.otherWork), '0,5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '14.5' }, { job_item_id: null, quantity: '0', workers: 2, hours_each: '0.5' }], '2 people, 15.5 h. 1 item, other work.'],
   ])('as soon as %s, only what he typed counts (AM-545 D 3)', async (_what, act2, items, line) => {
     world(server);
     server.on('POST', '/api/field/reports/', reply('stored_201'));

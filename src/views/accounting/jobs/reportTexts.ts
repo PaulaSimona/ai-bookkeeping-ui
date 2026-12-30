@@ -149,6 +149,8 @@ export const T_OTHER_WORK = 'Other work (travel, waiting)';
 export const T_HOURS_EACH = 'Hours each';
 export const rowTotal = (hours: string) => `Total ${hours} h`;
 export const allOnItem = (hours: string) => `All ${hours} h are on this item.`;
+// AM-560 1: one item and other work: the item takes what is left.
+export const restOnItem = (hours: string) => `The other ${hours} h are on this item.`;
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 export const peopleTotal = (n: number, hours: string) => `${people(n)}, ${hours} h`;
 // A wrong number at its field (the phone's words).
