@@ -134,7 +134,7 @@ describe('the days (D 1)', () => {
     expect(items[0].textContent).toMatch(/^Tuesday, Dec 29, 2026Sent/);
     expect(items[0].textContent).toContain('Crew 1 · filled in by your office');
     expect(within(items[0]).getByText('Corrected')).toBeTruthy();
-    expect(items[1].textContent).toBe('Monday, Dec 28, 2026Missing');
+    expect(items[1].textContent).toBe('Monday, Dec 28, 2026MissingFill in');
     // A weekend without a report: only the day.
     expect(items[2].textContent).toBe('Sunday, Dec 27, 2026');
     expect(items[3].textContent).toBe('Saturday, Dec 26, 2026');
@@ -148,7 +148,7 @@ describe('the days (D 1)', () => {
     expect(dayItems()).toHaveLength(28);
     fireEvent.click(within(days()).getByRole('button', { name: 'Show more' }));
     expect(dayItems()).toHaveLength(29);
-    expect(dayItems().at(-1)!.textContent).toBe('Tuesday, Dec 1, 2026Missing');
+    expect(dayItems().at(-1)!.textContent).toBe('Tuesday, Dec 1, 2026MissingFill in');
     expect(within(days()).queryByRole('button', { name: 'Show more' })).toBeNull();
     expect(reportsCalls().filter((s) => s.includes(`/jobs/${job.id}/reports/`))).toEqual([`GET /construction/jobs/${job.id}/reports/?page=1`]);
   });
@@ -163,11 +163,11 @@ describe('the days (D 1)', () => {
     fireEvent.click(within(days()).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(dayItems()).toHaveLength(70));
     expect(pageCalls()).toEqual([`GET /construction/jobs/${job.id}/reports/?page=1`, `GET /construction/jobs/${job.id}/reports/?page=2`]);
-    expect(dayItems()[60].textContent).toBe('Friday, Oct 30, 2026Missing');
+    expect(dayItems()[60].textContent).toBe('Friday, Oct 30, 2026MissingFill in');
     fireEvent.click(within(days()).getByRole('button', { name: 'Show more' }));
     fireEvent.click(within(days()).getByRole('button', { name: 'Show more' }));
     expect(dayItems()).toHaveLength(90);
-    expect(dayItems().at(-1)!.textContent).toBe('Thursday, Oct 1, 2026Missing');
+    expect(dayItems().at(-1)!.textContent).toBe('Thursday, Oct 1, 2026MissingFill in');
     expect(within(days()).queryByRole('button', { name: 'Show more' })).toBeNull();
     expect(pageCalls()).toHaveLength(2);
   });

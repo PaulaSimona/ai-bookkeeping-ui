@@ -1,21 +1,25 @@
-// CON-6O commit 1 — "Daily reports" on the project's page, below the job, for
-// the owner while construction is on (AM-542 D 1, 2, 6). Its own section, so
-// the job's part keeps its own table and lists.
+// CON-6O — "Daily reports" on the project's page, below the job, for the owner
+// while construction is on (AM-542 D 1, 2, 3, 6). Its own section, so the
+// job's part keeps its own table and lists.
 //
-// "Sent 12 · No work 1 · Missing 3"; the days newest first, 14 at once and
-// "Show more" (the server answers 60 days a page; the next page is read when
-// the 14 more need it): the day in words; Sent · No work · Missing; a weekend
-// without a report only the day, quiet; per report the crew, "by Dave Miller,
-// 5:30 pm" or "filled in by your office", "Corrected", "More than the job
-// has", and Open (the report below its day; Close gives the focus back to
-// Open). A closed job: everything to read, nothing to fill in.
+// Commit 1: "Sent 12 · No work 1 · Missing 3"; the days newest first, 14 at
+// once and "Show more" (the server answers 60 days a page; the next page is
+// read when the 14 more need it): the day in words; Sent · No work · Missing;
+// a weekend without a report only the day, quiet; per report the crew, "by
+// Dave Miller, 5:30 pm" or "filled in by your office", "Corrected", "More than
+// the job has", and Open (the report below its day; Close gives the focus back
+// to Open).
+// Commit 2: "Fill in" on a missing day and "Correct" on any report, for an open
+// job; what was saved opens below its day with "Saved.", the days and the job
+// are read again. A closed job: everything to read, nothing to fill in.
 //
 // An answer after another business was chosen does nothing (useOrgNow).
 import { useId, useRef, useState, type FC } from 'react';
 import { Card } from '@/components/t2/Card';
-import { DAYS_AT_ONCE, useJobDays, type Day, type DayReport, type Report } from '@/hooks/useDailyReports';
+import { DAYS_AT_ONCE, useJobDays, useReport, type Day, type DayReport, type Report } from '@/hooks/useDailyReports';
 import type { Job } from '@/hooks/useJobs';
 import { button2Cls } from '@/views/accounting/construction/parts';
+import { ReportForm } from './ReportForm';
 import { ReportView } from './ReportView';
 import * as R from './reportTexts';
 import * as T from './texts';
@@ -23,8 +27,13 @@ import * as T from './texts';
 export const DAILY_REPORTS_ID = 'daily-reports';
 const focusLater = (el: () => HTMLElement | null | undefined) => window.setTimeout(() => el()?.focus(), 0);
 
-// `from`: the report whose Open opened it (an older version may be shown in its place).
-type Opened = { from: string; reportId: string; day: string; weekday: string; handed: Report | null } | null;
+// What stands below a day. `from`: the report whose button opened it (an
+// older version may be shown in its place).
+type Opened =
+  | { kind: 'report'; from: string; reportId: string; day: string; handed: Report | null; said: string | null }
+  | { kind: 'fill'; from: string; day: string }
+  | { kind: 'correct'; from: string; reportId: string; day: string }
+  | null;
 
 const stateCls: Record<string, string> = {
   sent: 'bg-green-50 text-green-800',
@@ -32,9 +41,26 @@ const stateCls: Record<string, string> = {
   missing: 'bg-amber-50 text-amber-900',
 };
 
-const ReportLine: FC<{ r: DayReport; dayId: string; isOpen: boolean; onOpen: (button: HTMLButtonElement) => void }> = ({ r, dayId, isOpen, onOpen }) => {
+// A button named by its own words, the day and the report's line.
+const RowButton: FC<{ words: string; labelledBy: string; expanded: boolean; onPress: (b: HTMLButtonElement) => void }> = ({ words, labelledBy, expanded, onPress }) => {
+  const id = useId();
+  return (
+    <button id={id} type="button" className={button2Cls} aria-labelledby={`${id} ${labelledBy}`} aria-expanded={expanded} onClick={(e) => onPress(e.currentTarget)}>
+      {words}
+    </button>
+  );
+};
+
+const ReportLine: FC<{ r: DayReport; dayId: string; opened: Opened; canWrite: boolean; onOpen: (o: Opened, b: HTMLButtonElement) => void; day: string }> = ({
+  r,
+  dayId,
+  opened,
+  canWrite,
+  onOpen,
+  day,
+}) => {
   const lineId = useId();
-  const buttonId = useId();
+  const mine = opened && opened.from === r.id ? opened : null;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
       <span id={lineId} className="min-w-0 break-words text-sm text-gray-800">
@@ -42,28 +68,58 @@ const ReportLine: FC<{ r: DayReport; dayId: string; isOpen: boolean; onOpen: (bu
       </span>
       {r.corrected && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{R.T_CORRECTED}</span>}
       {r.more_than_job && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">{R.T_MORE_THAN_JOB}</span>}
-      <button
-        id={buttonId}
-        type="button"
-        className={button2Cls}
-        aria-labelledby={`${buttonId} ${dayId} ${lineId}`}
-        aria-expanded={isOpen}
-        onClick={(e) => onOpen(e.currentTarget)}
-      >
-        {R.T_OPEN}
-      </button>
+      <RowButton
+        words={R.T_OPEN}
+        labelledBy={`${dayId} ${lineId}`}
+        expanded={mine?.kind === 'report'}
+        onPress={(b) => onOpen({ kind: 'report', from: r.id, reportId: r.id, day, handed: null, said: null }, b)}
+      />
+      {canWrite && (
+        <RowButton words={R.T_CORRECT} labelledBy={`${dayId} ${lineId}`} expanded={mine?.kind === 'correct'} onPress={(b) => onOpen({ kind: 'correct', from: r.id, reportId: r.id, day }, b)} />
+      )}
     </div>
   );
 };
 
-const DayRow: FC<{ job: Job; d: Day; opened: Opened; onOpen: (o: Opened, button: HTMLButtonElement) => void; onClose: () => void; onSwitch: (id: string) => void }> = ({
+// Correct: the report that counts is read, then the form opens with its numbers.
+const CorrectLoader: FC<{ job: Job; reportId: string; day: string; weekday: string; onStored: (r: Report) => void; onCancel: () => void }> = ({
   job,
-  d,
-  opened,
-  onOpen,
-  onClose,
-  onSwitch,
+  reportId,
+  day,
+  weekday,
+  onStored,
+  onCancel,
 }) => {
+  const { value, retry } = useReport(reportId, null);
+  if (value.kind === 'loading') return <p className="mt-3 text-sm text-gray-500">{R.T_REPORT_LOADING}</p>;
+  if (value.kind === 'failed') {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <p role="alert" className="text-sm text-red-700">
+          {R.T_REPORT_FAILED}
+        </p>
+        <button type="button" className={button2Cls} onClick={retry}>
+          {T.T_TRY_AGAIN}
+        </button>
+        <button type="button" className={button2Cls} onClick={onCancel}>
+          {R.T_CANCEL}
+        </button>
+      </div>
+    );
+  }
+  return <ReportForm job={job} day={day} weekday={weekday} base={value.report} onStored={onStored} onCancel={onCancel} />;
+};
+
+const DayRow: FC<{
+  job: Job;
+  d: Day;
+  canWrite: boolean;
+  opened: Opened;
+  onOpen: (o: Opened, b: HTMLButtonElement) => void;
+  onClose: () => void;
+  onSwitch: (id: string) => void;
+  onStored: (r: Report, day: string) => void;
+}> = ({ job, d, canWrite, opened, onOpen, onClose, onSwitch, onStored }) => {
   const dayId = useId();
   const here = opened && opened.day === d.day ? opened : null;
   return (
@@ -73,21 +129,36 @@ const DayRow: FC<{ job: Job; d: Day; opened: Opened; onOpen: (o: Opened, button:
           {R.dayWords(d.weekday, d.day)}
         </span>
         {d.state && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${stateCls[d.state]}`}>{R.STATE_WORDS[d.state]}</span>}
+        {canWrite && d.state === 'missing' && (
+          <RowButton words={R.T_FILL_IN} labelledBy={dayId} expanded={here?.kind === 'fill'} onPress={(b) => onOpen({ kind: 'fill', from: d.day, day: d.day }, b)} />
+        )}
       </div>
       {d.reports.map((r) => (
-        <ReportLine key={r.id} r={r} dayId={dayId} isOpen={here?.from === r.id} onOpen={(button) => onOpen({ from: r.id, reportId: r.id, day: d.day, weekday: d.weekday, handed: null }, button)} />
+        <ReportLine key={r.id} r={r} dayId={dayId} opened={here} canWrite={canWrite} onOpen={onOpen} day={d.day} />
       ))}
-      {here && <ReportView job={job} reportId={here.reportId} weekday={d.weekday} handed={here.handed} onOpen={onSwitch} onClose={onClose} />}
+      {here?.kind === 'report' && (
+        <>
+          {here.said && (
+            <p tabIndex={-1} role="status" className="mt-3 text-sm font-medium text-green-800 focus:outline-none">
+              {here.said}
+            </p>
+          )}
+          <ReportView job={job} reportId={here.reportId} weekday={d.weekday} handed={here.handed} takeFocus={!here.said} onOpen={onSwitch} onClose={onClose} />
+        </>
+      )}
+      {here?.kind === 'fill' && <ReportForm job={job} day={d.day} weekday={d.weekday} base={null} onStored={(r) => onStored(r, d.day)} onCancel={onClose} />}
+      {here?.kind === 'correct' && <CorrectLoader job={job} reportId={here.reportId} day={d.day} weekday={d.weekday} onStored={(r) => onStored(r, d.day)} onCancel={onClose} />}
     </li>
   );
 };
 
-export const DailyReports: FC<{ job: Job }> = ({ job }) => {
-  const [revision] = useState(0);
+export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job, onJobChanged }) => {
+  const [revision, setRevision] = useState(0);
   const { value, loadNext, retry } = useJobDays(job.id, revision);
   const [shown, setShown] = useState(DAYS_AT_ONCE);
   const [opened, setOpened] = useState<Opened>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  const canWrite = job.status === 'open';
 
   const days = value.kind === 'days' ? value.pages.flatMap((p) => p.days) : [];
   const last = value.kind === 'days' ? value.pages[value.pages.length - 1] : null;
@@ -103,6 +174,13 @@ export const DailyReports: FC<{ job: Job }> = ({ job }) => {
   const close = () => {
     setOpened(null);
     focusLater(() => opener.current);
+  };
+  const stored = (r: Report, day: string) => {
+    setOpened({ kind: 'report', from: r.id, reportId: r.id, day, handed: r, said: R.T_SAVED });
+    setRevision((n) => n + 1);
+    onJobChanged?.();
+    // The focus goes to the word that says what happened.
+    focusLater(() => document.getElementById(DAILY_REPORTS_ID)?.querySelector<HTMLElement>('[role="status"]'));
   };
 
   return (
@@ -131,13 +209,15 @@ export const DailyReports: FC<{ job: Job }> = ({ job }) => {
                 key={d.day}
                 job={job}
                 d={d}
+                canWrite={canWrite}
                 opened={opened}
                 onOpen={(o, button) => {
                   opener.current = button;
                   setOpened(o);
                 }}
                 onClose={close}
-                onSwitch={(id) => opened && setOpened({ ...opened, reportId: id, handed: null })}
+                onSwitch={(id) => opened?.kind === 'report' && setOpened({ ...opened, reportId: id, handed: null, said: null })}
+                onStored={stored}
               />
             ))}
           </ul>

@@ -75,7 +75,8 @@ export interface ReportsOrg {
 }
 
 let n = 0;
-const rid = (prefix: string) => `${prefix.padEnd(8, '0').slice(0, 8)}-0000-4000-8000-${String(++n).padStart(12, '0')}`;
+// Real UUIDs (ReportInput's UUIDField refuses anything else): the prefix as hex digits.
+const rid = (prefix: string) => `${[...prefix].map((c) => (c.charCodeAt(0) % 16).toString(16)).join('').padEnd(8, '0').slice(0, 8)}-0000-4000-8000-${String(++n).padStart(12, '0')}`;
 const addDay = (iso: string, days: number) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);

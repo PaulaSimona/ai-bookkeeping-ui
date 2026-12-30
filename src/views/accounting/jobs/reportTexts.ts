@@ -76,3 +76,63 @@ export const T_SHOW_CURRENT = 'Show the report that counts';
 
 // ── The items' table (D 4) ───────────────────────────────────────────────────
 export const T_REPORTED = 'Reported to date';
+
+// ── The foreman's link (D 5) ─────────────────────────────────────────────────
+export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? '';
+export const T_COPY_LINK = 'Copy link';
+export const T_TEXT_LINK = 'Text the link';
+export const T_MORE = 'More';
+export const T_NEW_LINK = 'New link';
+export const T_STOP_LINK = 'Stop this link';
+export const T_NEW_TITLE = 'Make a new link?';
+export const oldStops = (first: string) => `${first}'s old link will stop working.`;
+export const T_STOP_TITLE = 'Stop this link?';
+export const linkStops = (first: string) => `${first}'s link will stop working.`;
+export const smsBody = (first: string, link: string) => `Hi ${first}, here is your link for daily reports: ${link}`;
+export const T_COPIED = 'Link copied.';
+export const T_NEW_COPIED = 'New link copied. The old one no longer works.';
+export const T_COPY_BY_HAND = 'Copy the link from this field.';
+export const T_LINK_FIELD = "The foreman's link";
+export const T_STOPPED = 'The link is stopped.';
+export const T_LINKS_OFF = "The foreman's link is not switched on yet.";
+export const T_LINK_LOST = 'Could not reach the server. Try again.';
+export const T_LINK_FAILED = 'Could not get the link.';
+
+// ── Fill in and correct (D 3) ────────────────────────────────────────────────
+export const T_FILL_IN = 'Fill in';
+export const T_CORRECT = 'Correct';
+export const fillTitle = (weekday: string, day: string) => `Fill in ${dayWords(weekday, day)}`;
+export const correctTitle = (weekday: string, day: string) => `Correct the report of ${dayWords(weekday, day)}`;
+export const T_DID_WORK = 'Did the crew work?';
+export const T_YES = 'Yes';
+export const T_WHY = 'Why';
+export const T_WHO_WORKED = 'Who worked';
+export const T_PEOPLE_LOADING = 'Loading the people…';
+export const soFar = (toDate: string, quantity: string, unit: string) =>
+  `${Number(toDate).toLocaleString('en-CA', { maximumFractionDigits: 3 })} of ${Number(quantity).toLocaleString('en-CA', { maximumFractionDigits: 3 })} ${unit} so far`.trim();
+export const T_ADD_ITEM = 'Add an item';
+export const T_CHOOSE_ITEM = 'Choose an item';
+export const T_OTHER_WORK = 'Other work (travel, waiting)';
+export const T_ADD_EQUIPMENT = 'Add equipment';
+export const T_CHOOSE_EQUIPMENT = 'Choose equipment';
+export const T_ON = 'On';
+export const T_WHOLE_JOB = 'The whole job';
+export const T_REMOVE = 'Remove';
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const summary = (people: number, hours: string, items: number) =>
+  `${plural(people, 'person', 'people')}, ${hours} h. ${plural(items, 'item', 'items')}.`;
+export const T_NOTHING = 'Fill in the people, the work or a note.';
+export const T_SAVE = 'Save';
+export const T_SAVING = 'Saving…';
+export const T_CANCEL = 'Cancel';
+export const T_SAVED = 'Saved.';
+export const T_LOST = 'No answer from the server. Press Save again: the report is stored only once.';
+export const T_TOO_MANY = 'Too many tries. Wait a little and press Save again.';
+export const T_FIRST_ARRIVED = 'Your first numbers arrived.';
+export const T_CORRECT_MINE = 'Correct it with my numbers';
+export const T_YES_SAVE = 'Yes, save it';
+export const T_GO_BACK = 'Go back';
+export const overLine = (description: string, today: string, toDate: string, quantity: string, unit: string) =>
+  `${description}: ${Number(today).toLocaleString('en-CA', { maximumFractionDigits: 3 })} ${unit} on this day, ${soFar(toDate, quantity, unit)}`;
+export const T_SAVE_FAILED = 'Could not save the report.';
+export const T_LISTS_FAILED = 'Could not load the people or the equipment.';

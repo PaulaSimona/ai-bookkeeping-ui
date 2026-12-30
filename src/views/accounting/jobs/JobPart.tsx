@@ -69,6 +69,7 @@ import { PeopleFields, emailWords, useJobLists, type PeopleValues } from './Peop
 import { PaperPicker, usePaper } from './PaperParts';
 import * as T from './texts';
 import { DailyReports } from './DailyReports';
+import { ForemanLink } from './ForemanLink';
 import { T_REPORTED } from './reportTexts';
 
 // ── Finding the job and holding it ───────────────────────────────────────────
@@ -228,6 +229,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   const titleRef = useRef<HTMLHeadingElement>(null);
   const peopleRef = useRef<HTMLHeadingElement>(null);
   const differs = job.items_total !== job.contract_amount;
+  const orgRef = useOrgNow();
 
   const take = (next: Job) => {
     pj.setJob(next);
@@ -240,6 +242,14 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
     focusLater(() => (words ? saidRef.current : titleRef.current));
   };
   const clear = () => setSaid(null);
+  // CON-6O: after a daily report is saved, the job is read again (reported to
+  // date, the counts); an answer for another business does nothing.
+  const rereadJob = async () => {
+    const org = orgRef.current;
+    const again: Res = await readJob(job.id);
+    if (again === null || orgRef.current !== org) return;
+    if (again?.status === 200 && isJob(again.data)) take(again.data as Job);
+  };
   // F-3: the job is not in the state the screen showed: shown as the server
   // holds it now, with the server's words.
   const onState = (next: Job | null, words: string) => {
@@ -337,7 +347,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
         )}
       </section>
       {/* CON-6O (AM-542 D): the daily reports, below the job (not an undone one). */}
-      {!undone && <DailyReports job={job} />}
+      {!undone && <DailyReports job={job} onJobChanged={() => void rereadJob()} />}
     </Answered.Provider>
   );
 };
@@ -433,6 +443,8 @@ const People: FC<{
           <Detail term={T.T_CREW}>{job.crew?.name ?? T.T_NONE}</Detail>
           <Detail term={T.T_FOREMAN}>
             <PersonLine person={job.foreman} />
+            {/* CON-6O (AM-542 D 5): the foreman's link, at his name, for an open job. */}
+            {open && job.foreman && <ForemanLink person={job.foreman} />}
           </Detail>
           <Detail term={T.T_SUPERINTENDENT}>
             <PersonLine person={job.superintendent} none={T.T_YOU} />

@@ -1,0 +1,535 @@
+// CON-6O commit 2 — "Fill in" a missing day and "Correct" any other, for an
+// open job (AM-542 D 3, with B 4 to B 7): did the crew work (Yes / No work that
+// day: Weather · Waiting · Other, and why); who worked (every active person of
+// the company, hours each; a corrected report's own people stay); what was
+// done (the job's items that have an id, AM-543: the quantity with its unit,
+// crew hours, "12 of 400 m2 so far"; five stand open, more are chosen from a
+// list; "Other work (travel, waiting)" has hours only); the equipment (chosen
+// from the list, hours, an item or the whole job); a note. One line sums it up
+// before Save; nothing filled in: it says so and sends nothing.
+//
+// Never twice, never wrong (B 7): one client_key per typed report, the same at
+// every try, also after a number changed; the server's 200 with what it stored
+// first, when it differs from what is typed: "Your first numbers arrived." and
+// "Correct it with my numbers" (a correction, a new key). quantity_over: the
+// items and the server's question, "Yes, save it" (the same key) or "Go back".
+// report_exists / report_changed: the server's words, the report that counts,
+// "Correct it with my numbers". A refusal at a person, an item or a piece of
+// equipment stands at it; the rest are the server's words. One write at a
+// time; an answer after another business was chosen does nothing.
+import { useEffect, useId, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
+import { Card } from '@/components/t2/Card';
+import { MACHINES_URL, PERSONS_URL, useConstructionList, type Machine, type Person } from '@/hooks/useConstructionSetup';
+import {
+  NO_WORK_REASONS,
+  isReport,
+  newClientKey,
+  sendReport,
+  type NoWorkReason,
+  type OverItem,
+  type Report,
+  type ReportBody,
+} from '@/hooks/useDailyReports';
+import type { Res } from '@/hooks/useEstimates';
+import { codeOf, detailOf, lostAnswer, problemsOf, type Job } from '@/hooks/useJobs';
+import { useOrgNow } from '@/hooks/useOrgNow';
+import { Banner, button2Cls, buttonCls, fieldCls, labelCls, useFocusFirstError, useOneWrite } from '@/views/accounting/construction/parts';
+import { ReportView } from './ReportView';
+import * as R from './reportTexts';
+
+const OPEN_ITEMS = 5;
+const OTHER = 'other';
+
+type MachineRow = { key: string; machineId: string; itemId: string; hours: string };
+export interface Typed {
+  worked: 'yes' | 'no';
+  reason: NoWorkReason | '';
+  why: string;
+  hours: Record<string, string>;
+  qty: Record<string, string>;
+  crew: Record<string, string>;
+  open: string[];
+  machines: MachineRow[];
+  note: string;
+}
+type Question = { kind: 'over'; items: OverItem[]; words: string } | { kind: 'exists'; report: Report; words: string } | { kind: 'first'; report: Report } | null;
+
+let rowSeq = 0;
+const rowKey = () => `m${++rowSeq}`;
+// 7,5 and 7.5 are the same hours; spaces go.
+const typedNumber = (s: string) => s.trim().replace(',', '.');
+const filled = (s: string | undefined) => !!s && typedNumber(s) !== '';
+// "8", "8.0" and "8.00" are the same number (never through a float).
+const same = (a: string, b: string) => {
+  const n = (s: string) => {
+    const t = typedNumber(s).replace(/^0+(?=\d)/, '');
+    return t.includes('.') ? t.replace(/0+$/, '').replace(/\.$/, '') : t;
+  };
+  return n(a) === n(b);
+};
+// Hundredths, for the sum of the hours in the line before Save (no float).
+const hundredths = (s: string): number | null => {
+  const m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(typedNumber(s));
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
+};
+const hoursText = (h: number) => `${Math.floor(h / 100)}${h % 100 ? `.${String(h % 100).padStart(2, '0').replace(/0$/, '')}` : ''}`;
+
+// A row of the server's answer that was typed: the answer also lists "No item"
+// for labour without crew hours, and an item that only had equipment on it.
+const typedRow = (i: { quantity: string; crew_hours: string }) => Number(i.quantity) !== 0 || Number(i.crew_hours) !== 0;
+
+const fromReport = (job: Job, report: Report): Typed => {
+  const r = { ...report, items: report.items.filter(typedRow) };
+  const withId = job.items.filter((i) => i.id);
+  const reported = r.items.filter((i) => i.job_item_id).map((i) => i.job_item_id as string);
+  const open = [...withId.slice(0, OPEN_ITEMS).map((i) => i.id as string), ...reported.filter((id) => !withId.slice(0, OPEN_ITEMS).some((i) => i.id === id))];
+  const other = r.items.find((i) => !i.job_item_id);
+  return {
+    worked: r.no_work ? 'no' : 'yes',
+    reason: r.no_work_reason ?? '',
+    why: r.no_work_note,
+    hours: Object.fromEntries(r.people.map((p) => [p.person_id, p.hours])),
+    qty: Object.fromEntries(r.items.filter((i) => i.job_item_id).map((i) => [i.job_item_id as string, i.quantity])),
+    crew: { ...Object.fromEntries(r.items.filter((i) => i.job_item_id).map((i) => [i.job_item_id as string, i.crew_hours])), ...(other ? { [OTHER]: other.crew_hours } : {}) },
+    open,
+    machines: r.machines.map((m) => ({ key: rowKey(), machineId: m.machine_id, itemId: m.job_item_id ?? '', hours: m.hours })),
+    note: r.note,
+  };
+};
+export const emptyTyped = (job: Job): Typed => ({
+  worked: 'yes', reason: '', why: '', hours: {}, qty: {}, crew: {},
+  open: job.items.filter((i) => i.id).slice(0, OPEN_ITEMS).map((i) => i.id as string), machines: [], note: '',
+});
+
+// The body, and what each row of it stands for (a problem's place: "person 2").
+const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: Typed, confirm: boolean) => {
+  const places: Record<string, string> = {};
+  const body: ReportBody = { job_id: job.id, day, client_key: key, note: v.note.trim() };
+  if (replaces) body.replaces = replaces;
+  if (confirm) body.confirm_more = true;
+  if (v.worked === 'no') {
+    body.no_work = true;
+    body.no_work_reason = v.reason;
+    body.no_work_note = v.why.trim();
+    return { body, places };
+  }
+  body.people = Object.entries(v.hours)
+    .filter(([, h]) => filled(h))
+    .map(([person_id, h]) => ({ person_id, hours: typedNumber(h) }));
+  body.people.forEach((p, k) => (places[`person ${k + 1}`] = `person:${p.person_id}`));
+  const items = v.open.filter((id) => filled(v.qty[id]) || filled(v.crew[id])).map((id) => ({ job_item_id: id as string | null, quantity: filled(v.qty[id]) ? typedNumber(v.qty[id]) : '0', crew_hours: filled(v.crew[id]) ? typedNumber(v.crew[id]) : '0' }));
+  if (filled(v.crew[OTHER])) items.push({ job_item_id: null, quantity: '0', crew_hours: typedNumber(v.crew[OTHER]) });
+  body.items = items;
+  items.forEach((i, k) => (places[`item ${k + 1}`] = `item:${i.job_item_id ?? OTHER}`));
+  const rows = v.machines.filter((m) => m.machineId && filled(m.hours));
+  body.machines = rows.map((m) => ({ machine_id: m.machineId, job_item_id: m.itemId || null, hours: typedNumber(m.hours) }));
+  rows.forEach((m, k) => (places[`equipment ${k + 1}`] = `machine:${m.key}`));
+  return { body, places };
+};
+const isEmpty = (b: ReportBody) => !b.no_work && !b.people?.length && !b.items?.length && !b.machines?.length && !b.note;
+
+// What the server stored first is what is typed now (B 7).
+const sameAsTyped = (r: Report, b: ReportBody) => {
+  if (r.no_work !== !!b.no_work || (r.note ?? '') !== (b.note ?? '')) return false;
+  if (b.no_work) return (r.no_work_reason ?? '') === (b.no_work_reason ?? '') && r.no_work_note === (b.no_work_note ?? '');
+  const people = b.people ?? [];
+  if (people.length !== r.people.length || people.some((p) => !r.people.some((x) => x.person_id === p.person_id && same(x.hours, p.hours)))) return false;
+  const items = (b.items ?? []).filter(typedRow);
+  const stored = r.items.filter(typedRow);
+  if (items.length !== stored.length || items.some((i) => !stored.some((x) => x.job_item_id === i.job_item_id && same(x.quantity, i.quantity) && same(x.crew_hours, i.crew_hours)))) return false;
+  const machines = b.machines ?? [];
+  return machines.length === r.machines.length && machines.every((m) => r.machines.some((x) => x.machine_id === m.machine_id && (x.job_item_id ?? null) === m.job_item_id && same(x.hours, m.hours)));
+};
+
+const Hours: FC<{ id: string; label: string; value: string; error?: string; busy: boolean; onChange: (v: string) => void; wide?: boolean }> = ({ id, label, value, error, busy, onChange, wide }) => (
+  <div className="min-w-0">
+    <label htmlFor={id} className={labelCls}>
+      {label}
+    </label>
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      className={`${fieldCls} mt-1 text-base ${wide ? '' : 'sm:max-w-[8rem]'}`}
+      value={value}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? `${id}-error` : undefined}
+      aria-disabled={busy}
+      onChange={(e) => !busy && onChange(e.target.value)}
+    />
+    {error && (
+      <p id={`${id}-error`} className="mt-1 text-xs text-red-600">
+        {error}
+      </p>
+    )}
+  </div>
+);
+
+export const ReportForm: FC<{
+  job: Job;
+  day: string;
+  weekday: string;
+  base: Report | null;
+  onStored: (report: Report) => void;
+  onCancel: () => void;
+}> = ({ job, day, weekday, base, onStored, onCancel }) => {
+  const orgRef = useOrgNow();
+  const uid = useId();
+  const persons = useConstructionList<Person>(PERSONS_URL, true);
+  const machinesList = useConstructionList<Machine>(MACHINES_URL, true);
+  const [v, setV] = useState<Typed>(() => (base ? fromReport(job, base) : emptyTyped(job)));
+  // One key per typed report; a correction offered after an answer takes a new one.
+  const [key, setKey] = useState(newClientKey);
+  const [replaces, setReplaces] = useState<string | null>(base?.id ?? null);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [banner, setBanner] = useState<string | null>(null);
+  const [question, setQuestion] = useState<Question>(null);
+  const { busy, run } = useOneWrite();
+  const formRef = useFocusFirstError(fields);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLParagraphElement>(null);
+  const focusLater = (el: () => HTMLElement | null | undefined) => window.setTimeout(() => el()?.focus(), 0);
+  // The form's heading takes the focus when it opens.
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('h4')?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const items = job.items.filter((i) => i.id);
+  const shownItems = v.open.map((id) => items.find((i) => i.id === id)).filter(Boolean) as typeof items;
+  const more = items.filter((i) => !v.open.includes(i.id as string));
+  const people = useMemo(() => {
+    const active = persons.items.filter((p) => p.active).map((p) => ({ id: p.id, name: p.full_name }));
+    const kept = (base?.people ?? []).filter((p) => !active.some((a) => a.id === p.person_id)).map((p) => ({ id: p.person_id, name: p.name }));
+    return [...active, ...kept];
+  }, [persons.items, base]);
+  const machines = useMemo(() => {
+    const usable = machinesList.items.filter((m) => m.status !== 'retired').map((m) => ({ id: m.id, name: m.name }));
+    const kept = (base?.machines ?? []).filter((m) => !usable.some((u) => u.id === m.machine_id)).map((m) => ({ id: m.machine_id, name: m.name }));
+    return [...usable, ...kept];
+  }, [machinesList.items, base]);
+
+  const set = (next: Partial<Typed>) => !busy && setV((prev) => ({ ...prev, ...next }));
+  const { body } = bodyOf(job, day, key, replaces, v, false);
+  const sum = (() => {
+    if (v.worked === 'no' || isEmpty(body)) return null;
+    const hrs = (body.people ?? []).reduce((s, p) => s + (hundredths(p.hours) ?? 0), 0);
+    return R.summary(body.people?.length ?? 0, hoursText(hrs), (body.items ?? []).filter((i) => i.job_item_id).length);
+  })();
+
+  const send = async (confirm: boolean) => {
+    if (busy) return;
+    const { body: b, places } = bodyOf(job, day, key, replaces, v, confirm);
+    if (isEmpty(b)) {
+      setFields({});
+      setBanner(R.T_NOTHING);
+      focusLater(() => bannerRef.current);
+      return;
+    }
+    setFields({});
+    setBanner(null);
+    setQuestion(null);
+    const org = orgRef.current;
+    const res = (await run(() => sendReport(b))) as Res | 'busy';
+    if (res === 'busy' || res === null || orgRef.current !== org) return;
+    const said = (words: string | null) => {
+      setBanner(words ?? R.T_SAVE_FAILED);
+      focusLater(() => bannerRef.current);
+    };
+    if (res?.status === 201 && isReport(res.data)) return onStored(res.data);
+    if (res?.status === 200 && isReport(res.data)) {
+      if (sameAsTyped(res.data, b)) return onStored(res.data);
+      setQuestion({ kind: 'first', report: res.data });
+      focusLater(() => questionRef.current);
+      return;
+    }
+    if (lostAnswer(res)) return said(R.T_LOST);
+    if (res?.status === 429) return said(R.T_TOO_MANY);
+    const code = codeOf(res);
+    if (code === 'quantity_over' && Array.isArray(res?.data?.items)) {
+      setQuestion({ kind: 'over', items: res!.data.items as OverItem[], words: detailOf(res) ?? '' });
+      focusLater(() => questionRef.current);
+      return;
+    }
+    if ((code === 'report_exists' || code === 'report_changed') && isReport(res?.data?.report)) {
+      setQuestion({ kind: 'exists', report: res!.data.report as Report, words: detailOf(res) ?? '' });
+      focusLater(() => questionRef.current);
+      return;
+    }
+    if (code === 'invalid_report') {
+      const at: Record<string, string> = {};
+      const rest: string[] = [];
+      for (const p of problemsOf(res)) {
+        if (typeof p.detail !== 'string') continue;
+        const place = p.place ? places[p.place] : undefined;
+        const target = place ?? (p.place === 'report' && p.field === 'no_work_reason' ? 'reason' : p.place === 'report' && p.field === 'note' ? 'note' : null);
+        if (target && !at[target]) at[target] = p.detail;
+        else rest.push(p.detail);
+      }
+      setFields(at);
+      if (rest.length || !Object.keys(at).length) said([detailOf(res), ...rest].filter(Boolean).join(' '));
+      return;
+    }
+    said(detailOf(res));
+  };
+
+  // "Correct it with my numbers": a correction of the report that counts, with a new key.
+  const correctWithMine = (report: Report) => {
+    setReplaces(report.id);
+    setKey(newClientKey());
+    setQuestion(null);
+    setBanner(null);
+    focusLater(() => formRef.current?.querySelector<HTMLElement>('h4'));
+  };
+
+  const title = replaces ? R.correctTitle(weekday, day) : R.fillTitle(weekday, day);
+  return (
+    <Card padding className="mt-3 border border-gray-200">
+      <form ref={formRef} noValidate aria-labelledby={`${uid}-title`} className="space-y-5" onSubmit={(e: FormEvent) => (e.preventDefault(), void send(false))}>
+        <h4 id={`${uid}-title`} tabIndex={-1} className="text-base font-semibold text-gray-900 focus:outline-none">
+          {title}
+        </h4>
+
+        <fieldset>
+          <legend className={labelCls}>{R.T_DID_WORK}</legend>
+          <div className="mt-1 flex flex-wrap gap-4">
+            {(['yes', 'no'] as const).map((w) => (
+              <label key={w} className="flex min-h-11 items-center gap-2 text-sm text-gray-900">
+                <input type="radio" name={`${uid}-worked`} className="h-5 w-5" checked={v.worked === w} onChange={() => set({ worked: w })} />
+                {w === 'yes' ? R.T_YES : R.T_NO_WORK_DAY}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {v.worked === 'no' ? (
+          <>
+            <fieldset>
+              <legend className={labelCls}>{R.T_WHY}</legend>
+              <div className="mt-1 flex flex-wrap gap-4">
+                {NO_WORK_REASONS.map((r) => (
+                  <label key={r} className="flex min-h-11 items-center gap-2 text-sm text-gray-900">
+                    <input
+                      type="radio"
+                      name={`${uid}-reason`}
+                      className="h-5 w-5"
+                      checked={v.reason === r}
+                      aria-invalid={fields.reason ? true : undefined}
+                      aria-describedby={fields.reason ? `${uid}-reason-error` : undefined}
+                      onChange={() => set({ reason: r })}
+                    />
+                    {R.REASON_WORDS[r]}
+                  </label>
+                ))}
+              </div>
+              {fields.reason && (
+                <p id={`${uid}-reason-error`} className="mt-1 text-xs text-red-600">
+                  {fields.reason}
+                </p>
+              )}
+            </fieldset>
+            <div>
+              <label htmlFor={`${uid}-why`} className={labelCls}>
+                {R.T_WHY}
+              </label>
+              <input id={`${uid}-why`} type="text" maxLength={200} className={`${fieldCls} mt-1 text-base`} value={v.why} aria-disabled={busy} onChange={(e) => set({ why: e.target.value })} />
+            </div>
+          </>
+        ) : (
+          <>
+            <fieldset>
+              <legend className="text-sm font-semibold text-gray-900">{R.T_WHO_WORKED}</legend>
+              {persons.isLoading && <p className="mt-1 text-sm text-gray-500">{R.T_PEOPLE_LOADING}</p>}
+              <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {people.map((p) => (
+                  <Hours
+                    key={p.id}
+                    id={`${uid}-p-${p.id}`}
+                    label={p.name}
+                    value={v.hours[p.id] ?? ''}
+                    error={fields[`person:${p.id}`]}
+                    busy={busy}
+                    onChange={(h) => set({ hours: { ...v.hours, [p.id]: h } })}
+                  />
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend className="text-sm font-semibold text-gray-900">{R.T_WHAT_DONE}</legend>
+              <div className="mt-2 space-y-3">
+                {shownItems.map((i) => {
+                  const id = i.id as string;
+                  return (
+                    <div key={id} className="rounded-lg border border-gray-200 p-3">
+                      <p id={`${uid}-i-${id}`} className="break-words text-sm font-medium text-gray-900">
+                        {i.description}
+                      </p>
+                      <p className="text-xs text-gray-600">{R.soFar(i.reported_to_date ?? '0', i.quantity, i.unit)}</p>
+                      <div className="mt-2 grid grid-cols-2 gap-3 sm:max-w-md">
+                        <Hours id={`${uid}-q-${id}`} label={`${R.T_QUANTITY} (${i.unit})`} value={v.qty[id] ?? ''} error={fields[`item:${id}`]} busy={busy} onChange={(q) => set({ qty: { ...v.qty, [id]: q } })} wide />
+                        <Hours id={`${uid}-c-${id}`} label={R.T_CREW_HOURS} value={v.crew[id] ?? ''} busy={busy} onChange={(c) => set({ crew: { ...v.crew, [id]: c } })} wide />
+                      </div>
+                    </div>
+                  );
+                })}
+                {more.length > 0 && (
+                  <div className="sm:max-w-md">
+                    <label htmlFor={`${uid}-add-item`} className={labelCls}>
+                      {R.T_ADD_ITEM}
+                    </label>
+                    <select
+                      id={`${uid}-add-item`}
+                      className={`${fieldCls} mt-1 text-base`}
+                      value=""
+                      aria-disabled={busy}
+                      onChange={(e) => e.target.value && set({ open: [...v.open, e.target.value] })}
+                    >
+                      <option value="">{R.T_CHOOSE_ITEM}</option>
+                      {more.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="sm:max-w-xs">
+                  <Hours id={`${uid}-other`} label={R.T_OTHER_WORK} value={v.crew[OTHER] ?? ''} error={fields[`item:${OTHER}`]} busy={busy} onChange={(c) => set({ crew: { ...v.crew, [OTHER]: c } })} wide />
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend className="text-sm font-semibold text-gray-900">{R.T_EQUIPMENT}</legend>
+              <div className="mt-2 space-y-3">
+                {v.machines.map((m) => (
+                  <div key={m.key} className="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 p-3 sm:grid-cols-[2fr_1fr_2fr_auto] sm:items-end">
+                    <div className="min-w-0">
+                      <label htmlFor={`${uid}-m-${m.key}`} className={labelCls}>
+                        {R.T_EQUIPMENT}
+                      </label>
+                      <select
+                        id={`${uid}-m-${m.key}`}
+                        className={`${fieldCls} mt-1 text-base`}
+                        value={m.machineId}
+                        aria-invalid={fields[`machine:${m.key}`] ? true : undefined}
+                        aria-describedby={fields[`machine:${m.key}`] ? `${uid}-m-${m.key}-error` : undefined}
+                        aria-disabled={busy}
+                        onChange={(e) => set({ machines: v.machines.map((x) => (x.key === m.key ? { ...x, machineId: e.target.value } : x)) })}
+                      >
+                        <option value="">{R.T_CHOOSE_EQUIPMENT}</option>
+                        {machines.map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </select>
+                      {fields[`machine:${m.key}`] && (
+                        <p id={`${uid}-m-${m.key}-error`} className="mt-1 text-xs text-red-600">
+                          {fields[`machine:${m.key}`]}
+                        </p>
+                      )}
+                    </div>
+                    <Hours id={`${uid}-mh-${m.key}`} label={R.T_HOURS} value={m.hours} busy={busy} onChange={(h) => set({ machines: v.machines.map((x) => (x.key === m.key ? { ...x, hours: h } : x)) })} wide />
+                    <div className="min-w-0">
+                      <label htmlFor={`${uid}-mi-${m.key}`} className={labelCls}>
+                        {R.T_ON}
+                      </label>
+                      <select
+                        id={`${uid}-mi-${m.key}`}
+                        className={`${fieldCls} mt-1 text-base`}
+                        value={m.itemId}
+                        aria-disabled={busy}
+                        onChange={(e) => set({ machines: v.machines.map((x) => (x.key === m.key ? { ...x, itemId: e.target.value } : x)) })}
+                      >
+                        <option value="">{R.T_WHOLE_JOB}</option>
+                        {items.map((i) => (
+                          <option key={i.id} value={i.id}>
+                            {i.description}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => set({ machines: v.machines.filter((x) => x.key !== m.key) })}>
+                      {R.T_REMOVE}
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => set({ machines: [...v.machines, { key: rowKey(), machineId: '', itemId: '', hours: '' }] })}>
+                  {R.T_ADD_EQUIPMENT}
+                </button>
+              </div>
+            </fieldset>
+          </>
+        )}
+
+        <div>
+          <label htmlFor={`${uid}-note`} className={labelCls}>
+            {R.T_NOTE}
+          </label>
+          <textarea
+            id={`${uid}-note`}
+            maxLength={500}
+            rows={2}
+            className={`${fieldCls} mt-1 text-base`}
+            value={v.note}
+            aria-invalid={fields.note ? true : undefined}
+            aria-disabled={busy}
+            onChange={(e) => set({ note: e.target.value })}
+          />
+          {fields.note && <p className="mt-1 text-xs text-red-600">{fields.note}</p>}
+        </div>
+
+        {(persons.error || machinesList.error) && <Banner text={R.T_LISTS_FAILED} />}
+        {sum && <p className="text-sm text-gray-800">{sum}</p>}
+        <div ref={bannerRef} tabIndex={-1} className="focus:outline-none">
+          <Banner text={banner} className="" />
+        </div>
+
+        {question && (
+          <div className="rounded-lg bg-amber-50 p-3">
+            <p ref={questionRef} tabIndex={-1} role="alert" className="text-sm font-medium text-gray-900 focus:outline-none">
+              {question.kind === 'first' ? R.T_FIRST_ARRIVED : question.words}
+            </p>
+            {question.kind === 'over' && (
+              <>
+                <ul className="mt-2 list-disc pl-5 text-sm text-gray-800">
+                  {question.items.map((i) => (
+                    <li key={i.job_item_id}>{R.overLine(i.description, i.today, i.to_date, i.quantity, i.unit)}</li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={buttonCls} aria-disabled={busy} onClick={() => void send(true)}>
+                    {R.T_YES_SAVE}
+                  </button>
+                  <button type="button" className={button2Cls} onClick={() => setQuestion(null)}>
+                    {R.T_GO_BACK}
+                  </button>
+                </div>
+              </>
+            )}
+            {question.kind !== 'over' && (
+              <>
+                <ReportView job={job} reportId={question.report.id} weekday={weekday} handed={question.report} takeFocus={false} onOpen={() => {}} onClose={() => setQuestion(null)} />
+                <button type="button" className={`${buttonCls} mt-3`} onClick={() => correctWithMine(question.report)}>
+                  {R.T_CORRECT_MINE}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className={buttonCls} aria-disabled={busy}>
+            {busy ? R.T_SAVING : R.T_SAVE}
+          </button>
+          <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && onCancel()}>
+            {R.T_CANCEL}
+          </button>
+        </div>
+      </form>
+    </Card>
+  );
+};

@@ -41,15 +41,17 @@ export const ReportView: FC<{
   onOpen: (reportId: string) => void;
   onClose: () => void;
   actions?: (report: Report) => ReactNode;
-}> = ({ job, reportId, weekday, handed, onOpen, onClose, actions }) => {
+  // false: the caller puts the focus on its own words (a question about this report).
+  takeFocus?: boolean;
+}> = ({ job, reportId, weekday, handed, onOpen, onClose, actions, takeFocus = true }) => {
   const { value, retry } = useReport(reportId, handed);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const loaded = value.kind === 'report' ? value.report.id : null;
   // The focus goes to the report's heading when it stands on the page.
   useEffect(() => {
-    if (loaded) titleRef.current?.focus();
-  }, [loaded]);
+    if (loaded && takeFocus) titleRef.current?.focus();
+  }, [loaded, takeFocus]);
   const unitOf = (itemId: string | null) => (itemId ? job.items.find((i) => i.id === itemId)?.unit ?? '' : '');
 
   if (value.kind === 'loading') return <p className="mt-3 text-sm text-gray-500">{R.T_REPORT_LOADING}</p>;
