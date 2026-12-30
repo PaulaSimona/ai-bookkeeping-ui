@@ -3,6 +3,8 @@
 // once both are there; People follows "Who worked" until he types into it; one
 // item alone keeps the server's rule; a report sent before (and a draft of the
 // old kind) opens with its pair when its total divides, else with its total.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { linkTag } from './draft';
@@ -400,7 +402,7 @@ describe('A 2: a report sent before, and a draft of the old kind', () => {
 });
 
 describe('A 3: the report sent says the pair under the item\'s work hours', () => {
-  it('"2 people × 4 h" under "Work hours 8 h"; a row sent with a total says nothing more', async () => {
+  it('"2 people × 4 h" under "Total 8 h"; a row sent with a total says nothing more', async () => {
     world(server);
     const body = {
       ...S.stored_201.body,
@@ -418,10 +420,10 @@ describe('A 3: the report sent says the pair under the item\'s work hours', () =
     await user.type(hoursEach('Slab on grade'), '4');
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
-    const slab = screen.getByText('Slab on grade · 10 m2 · Work hours 8 h').closest('li')!;
+    const slab = screen.getByText('Slab on grade · 10 m2 · Total 8 h').closest('li')!;
     expect(within(slab).getByText('2 people × 4 h')).toBeInTheDocument();
-    const other = screen.getByText(`${W.otherWork} · Work hours 1.5 h`).closest('li')!;
-    expect(other.textContent).toBe(`${W.otherWork} · Work hours 1.5 h`);
+    const other = screen.getByText(`${W.otherWork} · Total 1.5 h`).closest('li')!;
+    expect(other.textContent).toBe(`${W.otherWork} · Total 1.5 h`);
   });
 });
 
@@ -436,5 +438,60 @@ describe('the page holds no word of money', () => {
     walk(W);
     const money = /\$|\b(cost|costs|price|prices|rate|rates|amount|amounts|invoice|invoices|labour|money|dollars?|contract|wages?|paid|pay)\b/i;
     expect(words.filter((w) => money.test(w))).toEqual([]);
+  });
+});
+
+// CON-6R commit 5 (AM-557 1, 2): People and Hours each stay together on a
+// phone (W-1); a mistake at one of them: the two fields stay level and the
+// words stand under both, outside both cells.
+describe('AM-557: the pair on a phone', () => {
+  it('a mistake at Hours each or at People: the words stand under both fields, in no cell; the field still points at them', async () => {
+    world(server);
+    server.on('POST', '/api/field/reports/', NOT_STORED);
+    const { user } = await openPage();
+    await openToday(user);
+    await user.type(quantity('Slab on grade'), '10');
+    await user.type(peopleOf('Slab on grade'), '2');
+    await user.type(hoursEach('Slab on grade'), '25');
+    const together = hoursEach('Slab on grade').closest('.fp-together')!;
+    expect(together).toBe(peopleOf('Slab on grade').closest('.fp-together'));
+    const words = screen.getByText(W.errOver24);
+    expect(hoursEach('Slab on grade')).toHaveAccessibleDescription(W.errOver24);
+    expect(words.closest('.fp-cell')).toBeNull();
+    expect(together.contains(words)).toBe(false);
+    expect(words.parentElement).toBe(together.parentElement);
+    expect(together.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Each cell holds only its label and its field: the two fields stay level.
+    for (const cell of together.querySelectorAll('.fp-cell')) expect(cell.querySelector('.fp-err')).toBeNull();
+    await user.clear(hoursEach('Slab on grade'));
+    await user.type(hoursEach('Slab on grade'), '7');
+    await user.clear(peopleOf('Slab on grade'));
+    await user.type(peopleOf('Slab on grade'), '61');
+    const peopleWords = screen.getByText(W.errPeople);
+    expect(peopleOf('Slab on grade')).toHaveAccessibleDescription(W.errPeople);
+    expect(peopleWords.closest('.fp-cell')).toBeNull();
+    expect(peopleWords.parentElement).toBe(together.parentElement);
+    // Other work: the same.
+    await user.type(hoursEach(W.otherWork), '30');
+    const otherWords = screen.getAllByText(W.errOver24).find((e) => e !== words)!;
+    expect(hoursEach(W.otherWork)).toHaveAccessibleDescription(W.errOver24);
+    expect(otherWords.closest('.fp-cell')).toBeNull();
+    expect(otherWords.parentElement).toBe(hoursEach(W.otherWork).closest('.fp-together')!.parentElement);
+  });
+
+  it('W-1: at each item People and Hours each stand in one group that does not wrap, so they move to the next line together', async () => {
+    world(server);
+    const { user } = await openPage();
+    await openToday(user);
+    const shownItems = (JOB.items as { description: string }[]).map((i) => i.description).filter((d: string) => screen.queryByText(d, { selector: '.fp-name' }));
+    expect(shownItems.length).toBeGreaterThan(1);
+    for (const row of [...shownItems, W.otherWork]) {
+      const group = hoursEach(row).closest('.fp-together');
+      expect(group).not.toBeNull();
+      expect(group).toBe(peopleOf(row).closest('.fp-together'));
+      if (row !== W.otherWork) expect(group!.contains(quantity(row))).toBe(false);
+    }
+    const css = readFileSync(resolve(__dirname, 'field.css'), 'utf8');
+    expect(css).toMatch(/\.fp-together\s*\{\s*flex-wrap:\s*nowrap;\s*\}/);
   });
 });

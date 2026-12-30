@@ -38,7 +38,6 @@ export const W = {
   whatWasDone: 'What was done',
   today: 'Today',
   // AM-545 C 1: the hours at an item and at Other work are everybody's hours on it (the report sent says it).
-  workHours: 'Work hours',
   // AM-556 A 2: each item and Other work: People and Hours each, the total under them.
   people: 'People',
   hoursEach: 'Hours each',

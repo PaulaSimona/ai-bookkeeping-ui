@@ -130,6 +130,25 @@ describe('D: seen', () => {
     await waitFor(() => expect(where()).toMatch(/^\/accounting\/invoices\//));
     expect(headers(job)).toHaveLength(2);
   });
+
+  it('after the refusal, each item says the numbers of the preview asked again: "Invoiced 10" and what is left, not the first answer\'s', async () => {
+    const job = accept();
+    report(job);
+    await openForm(job);
+    const description = String(job.items[0].description);
+    const soFar = () => document.getElementById(field(description).getAttribute('aria-describedby')!.split(' ')[0])!.textContent;
+    expect(soFar()).toBe(`Reported 40 of ${Number(job.items[0].quantity)}${job.items[0].unit ? ` ${job.items[0].unit}` : ''} · Invoiced 0`);
+    expect(screen.getByRole('button', { name: `All that is left (${Number(job.items[0].quantity)})` })).toBeTruthy();
+    fireEvent.change(field(description), { target: { value: '5' } });
+    await quiet();
+    madeAtServer(job, [[0, '10']]); // another tab
+    fireEvent.click(screen.getByRole('button', { name: 'Make the draft' }));
+    expect(await screen.findByText(PI_WORDS.job_moved_on)).toBeTruthy();
+    await quiet();
+    expect(soFar()).toMatch(/^Reported 40 of .* · Invoiced 10$/);
+    expect(screen.getByRole('button', { name: `All that is left (${Number(job.items[0].quantity) - 10})` })).toBeTruthy();
+    expect(field(description).value).toBe('5');
+  });
 });
 
 describe('E: a closed job', () => {

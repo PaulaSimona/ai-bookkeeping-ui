@@ -236,7 +236,8 @@ export const T_ROW_COSTS = 'Costs in the books';
 // AM-555 B 6: a part that is 0 is left out; nothing at all: "None yet".
 export const T_NONE_YET = 'None yet';
 const factParts = (parts: [number, string][]) => parts.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(', ') || T_NONE_YET;
-export const reportsFact = (sent: number, missing: number) => factParts([[sent, 'sent'], [missing, 'missing']]);
+// AM-557 4: the row's fact says it all ("1 sent, 1 no work, 2 missing"); no line of counts inside.
+export const reportsFact = (sent: number, noWork: number, missing: number) => factParts([[sent, 'sent'], [noWork, 'no work'], [missing, 'missing']]);
 export const itemsFact = (n: number, po: string) => `${n === 1 ? '1 item' : `${n} items`}${po ? `, PO ${po}` : ''}`;
 export const T_EDIT_PROJECT = 'Edit the project';
 

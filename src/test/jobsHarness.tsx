@@ -245,5 +245,8 @@ export const openRow = (name: string) => {
   if (head.getAttribute('aria-expanded') !== 'true') act(() => head.click());
   return head;
 };
+// AM-557 4: a row's fact, the short line under its name ("1 sent, 1 no work, 2 missing").
+export const rowFact = (name: string) =>
+  screen.getAllByRole('button').find((b) => b.getAttribute('aria-expanded') !== null && b.querySelector('span > span')?.textContent === name)?.querySelector('span > span + span')?.textContent ?? null;
 // CON-7U: the body of a row, opened (its own region, never the whole section).
 export const rowBody = (name: string) => document.getElementById(openRow(name).getAttribute('aria-controls')!) as HTMLElement;

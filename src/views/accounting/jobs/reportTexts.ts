@@ -3,11 +3,10 @@
 // link's note) are never copied here: the screens show what the server sends.
 // The cost is "the cost by your rates", never the other word (AM-524 4).
 import { longDay } from '@/views/accounting/estimates/format';
-import type { Counts, DayState, Filled, NoWorkReason } from '@/hooks/useDailyReports';
+import type { DayState, Filled, NoWorkReason } from '@/hooks/useDailyReports';
 
 // ── The days (D 1) ───────────────────────────────────────────────────────────
 export const T_DAILY_REPORTS = 'Daily reports';
-export const countsLine = (c: Counts) => `Sent ${c.sent} · No work ${c.no_work} · Missing ${c.missing}`;
 export const STATE_WORDS: Record<Exclude<DayState, null>, string> = { sent: 'Sent', no_work: 'No work', missing: 'Missing' };
 // AM-546 3: today without a report is not missing yet (the server's count leaves today out too).
 export const T_NOT_YET = 'Not yet';
@@ -165,8 +164,9 @@ export const T_WHOLE_JOB = 'The whole job';
 export const T_REMOVE = 'Remove';
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 // AM-545 D 3: one item alone takes all the hours: "1 item, all 16 h.".
-export const summary = (people: number, hours: string, items: number, allHours?: string) =>
-  `${plural(people, 'person', 'people')}, ${hours} h. ${plural(items, 'item', 'items')}${allHours ? `, all ${allHours} h` : ''}.`;
+// AM-557 6: ", other work" as the phone says it (AM-552 B 5): "3 items, other work." · "Other work."
+export const summary = (people: number, hours: string, items: number, allHours?: string, other = false) =>
+  `${plural(people, 'person', 'people')}, ${hours} h. ${items === 0 && other ? 'Other work' : `${plural(items, 'item', 'items')}${allHours ? `, all ${allHours} h` : ''}${other ? ', other work' : ''}`}.`;
 export const T_NOTHING = 'Fill in the people, the work or a note.';
 export const T_SAVE = 'Save';
 export const T_SAVING = 'Saving…';

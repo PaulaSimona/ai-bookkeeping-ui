@@ -67,6 +67,9 @@ export interface Typed {
   added: string[];
   machines: MachineRow[];
   note: string;
+  // AM-557 3: the stored texts of a report opened to correct ("h:<person>",
+  // "m:<row>"): the field shows "8", an untouched field still sends "8.00".
+  stored?: Record<string, string>;
 }
 // What was confirmed with the body that got the question (AM-552 B 7: another crew's day too).
 type Confirm = { more?: boolean; otherCrew?: boolean };
@@ -151,6 +154,16 @@ const hundredths = (s: string): number | null => {
   const m = /^(\d+)(?:\.(\d{0,2}))?$/.exec(typedNumber(s));
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
 };
+// AM-557 3: a stored number as a person writes it, "20.000" → "20", "7.50" → "7.5" (the same number).
+const plainText = (s: string) => {
+  const t = s.trim();
+  return /^\d+\.\d+$/.test(t) ? t.replace(/0+$/, '').replace(/\.$/, '') : t;
+};
+// The text a field sends: the stored text while it is still the same number (AM-557 3: what is sent does not change).
+const asStored = (v: Typed, key: string, out: string) => {
+  const was = v.stored?.[key];
+  return was !== undefined && same(was, out) ? was : out;
+};
 const hoursText = (h: number) => `${Math.floor(h / 100)}${h % 100 ? `.${String(h % 100).padStart(2, '0').replace(/0$/, '')}` : ''}`;
 
 // A row of the server's answer that was typed: the answer also lists "No item"
@@ -189,19 +202,21 @@ const fromReport = (job: Job, report: Report): Typed => {
       } else if (units > 0) crew[key] = hoursText(units);
     }
   }
+  const machines = r.machines.map((m) => ({ key: rowKey(), machineId: m.machine_id, itemId: m.job_item_id ?? '', hours: plainText(m.hours) }));
   return {
     worked: r.no_work ? 'no' : 'yes',
     reason: r.no_work_reason ?? '',
     why: r.no_work_note,
-    hours: Object.fromEntries(r.people.map((p) => [p.person_id, p.hours])),
-    qty: Object.fromEntries(r.items.filter((i) => i.job_item_id).map((i) => [i.job_item_id as string, i.quantity])),
+    hours: Object.fromEntries(r.people.map((p) => [p.person_id, plainText(p.hours)])),
+    qty: Object.fromEntries(r.items.filter((i) => i.job_item_id).map((i) => [i.job_item_id as string, plainText(i.quantity)])),
     crew,
     workers,
     each,
     open,
     added: [],
-    machines: r.machines.map((m) => ({ key: rowKey(), machineId: m.machine_id, itemId: m.job_item_id ?? '', hours: m.hours })),
+    machines,
     note: r.note,
+    stored: { ...Object.fromEntries(r.people.map((p) => [`h:${p.person_id}`, p.hours])), ...Object.fromEntries(machines.map((m, k) => [`m:${m.key}`, r.machines[k].hours])) },
   };
 };
 export const emptyTyped = (job: Job): Typed => ({
@@ -273,7 +288,7 @@ const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: 
     return { body, places, shown };
   }
   const ids = [...order.filter((id) => id in v.hours), ...Object.keys(v.hours).filter((id) => !order.includes(id))];
-  body.people = ids.filter((id) => filled(v.hours[id])).map((person_id) => ({ person_id, hours: typedNumber(v.hours[person_id]) }));
+  body.people = ids.filter((id) => filled(v.hours[id])).map((person_id) => ({ person_id, hours: asStored(v, `h:${person_id}`, typedNumber(v.hours[person_id])) }));
   const alone = allHoursItem(v);
   body.people.forEach((p, k) => (places[`person ${k + 1}`] = `person:${p.person_id}`));
   const count = body.people.filter((p) => {
@@ -295,7 +310,7 @@ const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: 
   body.items = items;
   items.forEach((i, k) => (places[`item ${k + 1}`] = `item:${i.job_item_id ?? OTHER}`));
   const rows = v.machines.filter((m) => m.machineId && filled(m.hours));
-  body.machines = rows.map((m) => ({ machine_id: m.machineId, job_item_id: m.itemId || null, hours: typedNumber(m.hours) }));
+  body.machines = rows.map((m) => ({ machine_id: m.machineId, job_item_id: m.itemId || null, hours: asStored(v, `m:${m.key}`, typedNumber(m.hours)) }));
   rows.forEach((m, k) => (places[`equipment ${k + 1}`] = `machine:${m.key}`));
   return { body, places, shown };
 };
@@ -428,7 +443,7 @@ export const ReportForm: FC<{
   const total = (body.people ?? []).reduce((s, p) => s + (hundredths(p.hours) ?? 0), 0);
   const sum = (() => {
     if (v.worked === 'no' || isEmpty(body)) return null;
-    return R.summary(body.people?.length ?? 0, hoursText(total), (body.items ?? []).filter((i) => i.job_item_id).length, alone?.total);
+    return R.summary(body.people?.length ?? 0, hoursText(total), (body.items ?? []).filter((i) => i.job_item_id).length, alone?.total, (body.items ?? []).some((i) => !i.job_item_id));
   })();
   // AM-545 D 2: the hours placed at the items, quiet, never a refusal.
   const placed =

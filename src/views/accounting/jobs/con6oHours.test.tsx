@@ -9,7 +9,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { findJobHeading, openRow, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, rowFact, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 
@@ -184,7 +184,7 @@ describe('1. Work hours: everybody\'s hours on it, added up (AM-545 C, E)', () =
     expect(within(f).getByText('1 person, 8 h. 1 item, all 8 h.')).toBeTruthy();
     type('Hours each', '1', itemCard('Other work (travel, waiting)'));
     expect(within(card).queryByText(/are on this item\.$/)).toBeNull();
-    expect(within(f).getByText('1 person, 8 h. 1 item.')).toBeTruthy();
+    expect(within(f).getByText('1 person, 8 h. 1 item, other work.')).toBeTruthy(); // AM-557 6
     type('Hours each', '', itemCard('Other work (travel, waiting)'));
     type(`Quantity (${b.unit})`, '2', itemCard(String(b.description)));
     expect(within(card).queryByText(/are on this item\.$/)).toBeNull();
@@ -238,7 +238,7 @@ describe('2. Who worked: the crew first, then "Add a person" (AM-546 2)', () => 
     fireEvent.click(within(dayRow('Monday, Dec 28')).getByRole('button', { name: /^Correct / }));
     const f = await screen.findByRole('form', { name: /^Correct the report of Monday, Dec 28/ });
     await waitFor(() => expect(who(f)).toEqual(['Dave Miller', 'Tomas Reyes', 'Ben Clarke', 'Pat Manager']));
-    expect((within(f).getByLabelText('Pat Manager') as HTMLInputElement).value).toBe('3.00');
+    expect((within(f).getByLabelText('Pat Manager') as HTMLInputElement).value).toBe('3'); // AM-557 3
     expect([...addPerson(f).options].map((o) => o.text)).toEqual(['Choose a person', 'Sue Super']);
   });
 
@@ -269,7 +269,8 @@ describe('3. Today without a report: "Not yet" (AM-546 3)', () => {
     expect(words.className).toContain('text-gray-500');
     expect(within(today).getByRole('button', { name: 'Fill in Tuesday, Dec 29, 2026' })).toBeTruthy();
     expect(dayRow('Monday, Dec 28').textContent).toBe('Monday, Dec 28, 2026MissingFill in');
-    expect(within(days()).getByText('Sent 0 · No work 0 · Missing 20')).toBeTruthy();
+    expect(rowFact('Daily reports')).toBe('20 missing'); // AM-557 4
+    expect(within(days()).queryByText(/^Sent \d+ · No work \d+ · Missing \d+$/)).toBeNull();
   });
 });
 

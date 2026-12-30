@@ -401,7 +401,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
 
         <Card className="mt-5">
           {!undone && (
-            <Row k="reports" rows={rows} title={T_DAILY_REPORTS} fact={counts ? T.reportsFact(counts.sent, counts.missing) : null}>
+            <Row k="reports" rows={rows} title={T_DAILY_REPORTS} fact={counts ? T.reportsFact(counts.sent, counts.no_work, counts.missing) : null}>
               {/* CON-6O (AM-542 D): the daily reports (not an undone job). */}
               <DailyReports job={job} days={days} ask={ask} onJobChanged={() => void rereadJob()} />
             </Row>

@@ -342,6 +342,11 @@ textarea {
   align-items: flex-end;
 }
 
+/* People and Hours each move to the next line together on a phone. */
+.fp-together {
+  flex-wrap: nowrap;
+}
+
 .fp-cell {
   display: flex;
   flex-direction: column;

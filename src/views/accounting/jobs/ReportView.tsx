@@ -11,7 +11,7 @@
 // (the server's workers and hours_each); the row without an item is "Other
 // work", its quantity empty. "Open" at an older version opens it under its own
 // line, on a grey ground, headed "Older version, 12:01 pm. It no longer
-// counts." with "Close": first "What changed" (one line a difference between
+// counts." (its one "Close" is the button at its line, AM-557 5): first "What changed" (one line a difference between
 // it and the version after it, the two answers' own numbers, nothing added
 // up), then the report as above without a list of versions. One open at a time.
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
@@ -182,7 +182,7 @@ export const ReportView: FC<{
                         {isOpen ? R.T_CLOSE : R.T_OPEN}
                       </button>
                     </div>
-                    {isOpen && <OlderVersion row={h} afterId={after} have={r} unitOf={unitOf} onClose={() => closeOld(h.id)} />}
+                    {isOpen && <OlderVersion row={h} afterId={after} have={r} unitOf={unitOf} />}
                   </li>
                 );
               })}
@@ -359,9 +359,10 @@ const ReportContent: FC<{ r: Report; unitOf: (itemId: string | null) => string }
   );
 };
 
-// AM-556 B: an older version, opened under its own line: grey, its heading and
-// "Close", "What changed" against the version after it, then its report.
-const OlderVersion: FC<{ row: HistoryRow; afterId: string; have: Report; unitOf: (itemId: string | null) => string; onClose: () => void }> = ({ row, afterId, have, unitOf, onClose }) => {
+// AM-556 B: an older version, opened under its own line: grey, its heading,
+// "What changed" against the version after it, then its report. AM-557 5: one
+// "Close", the button at its line.
+const OlderVersion: FC<{ row: HistoryRow; afterId: string; have: Report; unitOf: (itemId: string | null) => string }> = ({ row, afterId, have, unitOf }) => {
   const old = useReport(row.id, row.id === have.id ? have : null);
   const next = useReport(afterId, afterId === have.id ? have : null);
   const headRef = useRef<HTMLHeadingElement>(null);
@@ -374,14 +375,9 @@ const OlderVersion: FC<{ row: HistoryRow; afterId: string; have: Report; unitOf:
   const lines = old.value.kind === 'report' && next.value.kind === 'report' ? changes(old.value.report, next.value.report, unitOf) : [];
   return (
     <section aria-labelledby={headId} className="mt-2 rounded-lg bg-gray-100 px-3 py-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h5 id={headId} ref={headRef} tabIndex={-1} className="text-sm font-semibold text-gray-900 focus:outline-none">
-          {R.olderTitle(R.timeWords(row.sent_at))}
-        </h5>
-        <button type="button" className={button2Cls} onClick={onClose}>
-          {R.T_CLOSE}
-        </button>
-      </div>
+      <h5 id={headId} ref={headRef} tabIndex={-1} className="text-sm font-semibold text-gray-900 focus:outline-none">
+        {R.olderTitle(R.timeWords(row.sent_at))}
+      </h5>
       {failed ? (
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <p role="alert" className="text-sm text-red-700">

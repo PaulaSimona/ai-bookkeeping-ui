@@ -200,7 +200,7 @@ describe('the report (B 4, B 5)', () => {
     ]);
   });
 
-  it('the word "crew hours" stands nowhere in the daily report: the form and the stored report say "Work hours" (AM-545 C 1)', async () => {
+  it('the word "crew hours" stands nowhere in the daily report: the form and the stored report say "Total … h" (AM-545 C 1; AM-557 6)', async () => {
     world(server);
     server.on('POST', '/api/field/reports/', reply('stored_201'));
     const { user } = await openPage();
@@ -213,7 +213,7 @@ describe('the report (B 4, B 5)', () => {
     expect(document.body.textContent).not.toMatch(/crew hours/i);
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
-    expect(screen.getByText('Slab on grade · 10 m2 · Work hours 8 h')).toBeInTheDocument();
+    expect(screen.getByText('Slab on grade · 10 m2 · Total 8 h')).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/crew hours/i);
     expect(Object.values(W).filter((w) => typeof w === 'string' && /crew hours/i.test(w))).toEqual([]);
   });
@@ -478,7 +478,7 @@ describe('the answers (B 6), with the server\'s real bodies', () => {
   it('stored: "Sent. Thank you, Dave." and the report to read; the draft is taken away', async () => {
     await typedAndSent(reply('stored_201'));
     expect(await screen.findByText(W.sentThanks('Dave'))).toBeInTheDocument();
-    expect(screen.getByText('Slab on grade · 10 m2 · Work hours 8 h')).toBeInTheDocument();
+    expect(screen.getByText('Slab on grade · 10 m2 · Total 8 h')).toBeInTheDocument();
     expect(screen.getByText('Tomas Reyes · 7.5 h')).toBeInTheDocument();
     expect(screen.getByText('Canary loader · 4 h · Slab on grade')).toBeInTheDocument();
     expect(drafts()).toEqual({});

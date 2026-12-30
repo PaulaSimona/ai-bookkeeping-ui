@@ -10,7 +10,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { findJobHeading, openRow, DROPPED, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, rowFact, DROPPED, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 import { constructionOrg } from '@/test/estimatesHarness';
@@ -129,7 +129,8 @@ describe('the days (D 1)', () => {
     expect(new Date('2026-12-23T23:59:00+00:00').getHours()).toBe(23); // the zone of this run is UTC, so the words are known
     await openProject(job);
     // 2026-12-01 to 2026-12-28: 20 weekdays; 2 with a report (18 missing); today is never in the counts.
-    expect(within(days()).getByText('Sent 2 · No work 1 · Missing 18')).toBeTruthy();
+    expect(rowFact('Daily reports')).toBe('2 sent, 1 no work, 18 missing'); // AM-557 4
+    expect(within(days()).queryByText(/^Sent \d+ · No work \d+ · Missing \d+$/)).toBeNull();
     const items = dayItems();
     expect(items).toHaveLength(14);
     expect(items[0].textContent).toMatch(/^Tuesday, Dec 29, 2026Sent/);
@@ -339,7 +340,10 @@ describe('a report opened (D 2)', () => {
     expect(screen.queryByText('An older version. It no longer counts.')).toBeNull();
     const counts = within(r).getAllByRole('table', { name: 'People' }).find((t) => !old.contains(t))!;
     expect(cellsOf(counts, 1).slice(0, 2)).toEqual(['Dave Miller', '9.00']);
-    fireEvent.click(within(old).getByRole('button', { name: 'Close' }));
+    // AM-557 5: one "Close", the button at its line; none inside the grey ground.
+    expect(within(old).queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(within(line).getAllByRole('button', { name: 'Close' })).toEqual([open]);
+    fireEvent.click(open);
     await waitFor(() => expect(within(line).queryByRole('heading', { level: 5 })).toBeNull());
     expect(open).toHaveTextContent('Open');
     expect(open).toHaveAttribute('aria-expanded', 'false');

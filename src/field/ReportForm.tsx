@@ -233,7 +233,7 @@ export function ReportForm(props: {
     );
   }
 
-  const field = (key: string, raw: string, rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string) => {
+  const field = (key: string, raw: string, rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string, errBelow = false) => {
     const err = errorOf(key);
     const id = `${ids}-${key.replace(/[^\w-]/g, '_')}`;
     // A quantity, on leaving the field: the number as it is read, "1,234" → "1234" (AM-552 B 1). Hours: as typed.
@@ -261,7 +261,7 @@ export function ReportForm(props: {
         <span id={`${id}-u`} className="fp-unit">
           {suffix}
         </span>
-        {err && (
+        {err && !errBelow && (
           <span id={`${id}-e`} className="fp-err">
             {err}
           </span>
@@ -291,11 +291,6 @@ export function ReportForm(props: {
           onFocus={(e) => r?.following && r.people && e.currentTarget.select()}
           onChange={(e) => set(e.target.value)}
         />
-        {err && (
-          <span id={`${id}-e`} className="fp-err">
-            {err}
-          </span>
-        )}
       </span>
     );
   };
@@ -306,22 +301,35 @@ export function ReportForm(props: {
       const was: ItemTyped = d.items[row] ?? { q: '', h: '' };
       return { ...d, items: { ...d.items, [row]: { ...was, h: '', [part]: v } } };
     });
-  const pairCells = (row: string, typed: PairTyped, nameId: string) => (
-    <>
-      <span className="fp-cell">
-        <span id={`${ids}-iwl-${row}`} className="fp-label">
-          {W.people}
+  // AM-557 2: the two fields stay level; a mistake's words stand under both.
+  const pairCells = (row: string, typed: PairTyped, nameId: string) => {
+    const errs = (['iw', 'ie'] as const).map((k) => [`${ids}-${k}_${row.replace(/[^\w-]/g, '_')}-e`, errorOf(`${k}:${row}`)] as const);
+    return (
+      <>
+        <span className="fp-pair fp-together">
+          <span className="fp-cell">
+            <span id={`${ids}-iwl-${row}`} className="fp-label">
+              {W.people}
+            </span>
+            {peopleField(`iw:${row}`, row, setPair(row, 'w'), `${nameId} ${ids}-iwl-${row}`)}
+          </span>
+          <span className="fp-cell">
+            <span id={`${ids}-iel-${row}`} className="fp-label">
+              {W.hoursEach}
+            </span>
+            {field(`ie:${row}`, typed.e ?? '', HOURS_EACH, setPair(row, 'e'), `${nameId} ${ids}-iel-${row}`, W.h, undefined, true)}
+          </span>
         </span>
-        {peopleField(`iw:${row}`, row, setPair(row, 'w'), `${nameId} ${ids}-iwl-${row}`)}
-      </span>
-      <span className="fp-cell">
-        <span id={`${ids}-iel-${row}`} className="fp-label">
-          {W.hoursEach}
-        </span>
-        {field(`ie:${row}`, typed.e ?? '', HOURS_EACH, setPair(row, 'e'), `${nameId} ${ids}-iel-${row}`, W.h)}
-      </span>
-    </>
-  );
+        {errs.map(([id, err]) =>
+          err ? (
+            <span key={id} id={id} className="fp-err">
+              {err}
+            </span>
+          ) : null,
+        )}
+      </>
+    );
+  };
   // Under a row: "Total 28 h" (the pair, or a total kept); one item alone: "All 33 h are on this item.".
   const rowLine = (row: string) => {
     const r = built.rows[row];
@@ -718,10 +726,10 @@ export function ReportView({ report, job }: { report: StoredReport; job: JobDeta
               <li key={n}>
                 <span className="fp-block-line">
                   {i.job_item_id === null
-                    ? `${W.otherWork} · ${W.workHours} ${shown(i.crew_hours)} ${W.h}`
-                    : `${i.description} · ${shown(i.quantity)} ${unitOf(i.job_item_id)} · ${W.workHours} ${shown(i.crew_hours)} ${W.h}`}
+                    ? `${W.otherWork} · ${W.total(shown(i.crew_hours))}`
+                    : `${i.description} · ${shown(i.quantity)} ${unitOf(i.job_item_id)} · ${W.total(shown(i.crew_hours))}`}
                 </span>
-                {/* AM-556 A 3: under the item's work hours, "4 people × 7 h" (the server's two numbers). */}
+                {/* AM-556 A 3: under the item's total, "4 people × 7 h" (the server's two numbers). AM-557 6: "Total", as the form says it. */}
                 {i.workers !== null && i.hours_each !== null && <span className="fp-block-line fp-sub">{W.peopleTimes(i.workers, shown(i.hours_each))}</span>}
               </li>
             ))}

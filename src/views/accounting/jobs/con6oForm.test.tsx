@@ -10,7 +10,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { findJobHeading, openRow, LOST, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, rowFact, LOST, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 import { constructionOrg } from '@/test/estimatesHarness';
@@ -140,7 +140,7 @@ describe('Fill in (D 3)', () => {
     type('Hours', '4');
     fireEvent.change(within(f).getByRole('combobox', { name: 'On' }), { target: { value: String(first.id) } });
     type('Note', 'Rain after 3.');
-    expect(within(f).getByText('2 people, 15.5 h. 1 item.')).toBeTruthy();
+    expect(within(f).getByText('2 people, 15.5 h. 1 item, other work.')).toBeTruthy(); // AM-557 6
     save();
     const said = await within(days()).findByRole('status');
     expect(said).toHaveTextContent('Saved.');
@@ -158,7 +158,9 @@ describe('Fill in (D 3)', () => {
     // The saved report opened below its day; the day is Sent; the job shows what is reported.
     await screen.findByRole('heading', { level: 4, name: 'Report of Monday, Dec 28, 2026' });
     await waitFor(() => expect(dayRow('Monday, Dec 28').textContent).toMatch(/^Monday, Dec 28, 2026Sent/));
-    await waitFor(() => expect(within(days()).getByText('Sent 1 · No work 0 · Missing 19')).toBeTruthy());
+    // AM-557 4: the counts stand in the row's fact, without the parts that are 0; no line of counts inside.
+    await waitFor(() => expect(rowFact('Daily reports')).toBe('1 sent, 19 missing'));
+    expect(within(days()).queryByText(/^Sent \d+ · No work \d+ · Missing \d+$/)).toBeNull();
     openRow('Work, prices and papers'); // CON-7U: the items stand in this row
     const part = screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement;
     await waitFor(() => expect(within(within(part).getByRole('table')).getAllByRole('row')[1].textContent).toContain(`12 ${first.unit}`));
@@ -329,8 +331,10 @@ describe('Correct (D 3)', () => {
     fireEvent.click(within(dayRow('Tuesday, Dec 29')).getByRole('button', { name: /^Correct / }));
     const f = await screen.findByRole('form', { name: 'Correct the report of Tuesday, Dec 29, 2026' });
     await waitFor(() => expect(within(f).getByLabelText('Dave Miller')).toBeTruthy());
-    expect((within(f).getByLabelText('Dave Miller') as HTMLInputElement).value).toBe('8.00');
-    expect((within(itemCard(String(job.items[0].description))).getByLabelText(/^Quantity/) as HTMLInputElement).value).toBe('10.000');
+    // AM-557 3: a stored number as a person writes it.
+    expect((within(f).getByLabelText('Dave Miller') as HTMLInputElement).value).toBe('8');
+    expect((within(itemCard(String(job.items[0].description))).getByLabelText(/^Quantity/) as HTMLInputElement).value).toBe('10');
+    expect((within(f).getByLabelText('Hours') as HTMLInputElement).value).toBe('4');
     expect((within(f).getByRole('combobox', { name: 'Equipment' }) as HTMLSelectElement).value).toBe(loader.id);
     expect((within(f).getByLabelText('Note') as HTMLTextAreaElement).value).toBe('From the phone.');
     const card = itemCard(String(job.items[0].description));

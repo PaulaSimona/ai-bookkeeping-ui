@@ -380,7 +380,9 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
 
   const itemRow = (item: PreviewItem) => {
     const f = fields[item.job_item_id] ?? { raw: '', error: null };
+    // The latest answer's figures (after a refusal of job_moved_on, the preview asked again).
     const now = shownItem(item.job_item_id);
+    const latest = now ?? item;
     const overLeft = over?.items[item.job_item_id];
     // AM-556 F: while typing, an item the preview (for what is typed) calls `over` says so at its field.
     const overNow = !stale && now?.over ? T.T_ITEM_OVER : null;
@@ -393,7 +395,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
             {item.description}
           </p>
           <p id={`${fid}-so-far`} className="mt-0.5 text-sm text-gray-600">
-            {T.itemSoFar(plainQuantity(item.reported), plainQuantity(item.contract), item.unit, plainQuantity(item.billed))}
+            {T.itemSoFar(plainQuantity(latest.reported), plainQuantity(latest.contract), item.unit, plainQuantity(latest.billed))}
           </p>
           <div className="mt-2">
             <label htmlFor={fid} className="block text-sm font-medium text-gray-800">
@@ -420,14 +422,14 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
               <p id={`${fid}-error`} className="mt-1 text-sm text-red-700">
                 {error}
                 {/* AM-555 B 4: "Left: 400" only when "All that is left (400)" does not stand under it. */}
-                {overLeft != null && !(item.left != null && !isZero(item.left)) && ` ${T.leftWords(overLeft)}`}
+                {overLeft != null && !(latest.left != null && !isZero(latest.left)) && ` ${T.leftWords(overLeft)}`}
               </p>
             )}
-            {item.left != null && !isZero(item.left) && (
+            {latest.left != null && !isZero(latest.left) && (
               <button type="button" className="mt-1 min-h-11 text-sm font-medium text-[var(--color-primary)] underline underline-offset-2" onClick={() => {
-                type(item.job_item_id, plainQuantity(item.left));
+                type(item.job_item_id, plainQuantity(latest.left));
               }}>
-                {T.allLeft(plainQuantity(item.left))}
+                {T.allLeft(plainQuantity(latest.left))}
               </button>
             )}
           </div>

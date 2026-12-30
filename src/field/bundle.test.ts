@@ -67,10 +67,10 @@ describe('the shipped page', () => {
     expect(read(js!)).toContain('Hours each');
   });
 
-  it('the daily report says "Work hours", never "crew hours" (AM-545 C 1)', () => {
+  it('the daily report says "Total … h", never "crew hours" (AM-545 C 1; AM-557 6)', () => {
     const { html, js, css } = shipped();
     for (const text of [html, read(js!), read(css!)]) expect(text).not.toMatch(/crew\s+hours/i);
-    expect(read(js!)).toContain('Work hours');
+    expect(read(js!)).toContain('Total ');
   });
 
   it('the page holds no "refresh" but the three names of React\'s own developer-tools hook', () => {
