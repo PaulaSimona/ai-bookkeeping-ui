@@ -67,7 +67,8 @@ const ReportLine: FC<{ r: DayReport; dayId: string; opened: Opened; canWrite: bo
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
       <span id={lineId} className="min-w-0 break-words text-sm text-gray-800">
-        {[r.crew.label, R.byWords(r)].filter(Boolean).join(' · ')}
+        {/* AM-556 A 4: "Misc Crew · 4 people · 33 h · by Dave Miller, 12:04 pm" (the server's people_count and people_hours). */}
+        {[r.crew.label, r.people_count ? R.dayPeople(r.people_count, r.people_hours ?? '0') : null, R.byWords(r)].filter(Boolean).join(' · ')}
       </span>
       {r.corrected && <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{R.T_CORRECTED}</span>}
       {r.more_than_job && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">{R.T_MORE_THAN_JOB}</span>}

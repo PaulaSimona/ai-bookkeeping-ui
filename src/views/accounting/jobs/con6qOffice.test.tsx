@@ -98,8 +98,8 @@ describe('B 1: a quantity\'s commas, the same table as the phone', () => {
       const user = userEvent.setup();
       const card = itemCard(String(job.items[0].description), f);
       const field = () => within(card).getByLabelText(/^Quantity/) as HTMLInputElement;
-      const seen: [string, string, string][] = [];
-      for (const [typed] of COMMAS) {
+      const seen: [string, string, string | null][] = [];
+      for (const [typed, read] of COMMAS) {
         await user.clear(field());
         if (mode.paste) {
           await user.click(field());
@@ -109,22 +109,31 @@ describe('B 1: a quantity\'s commas, the same table as the phone', () => {
         }
         if (mode.tab) {
           await user.tab();
-          expect(document.activeElement).toBe(within(card).getByLabelText('Work hours'));
+          expect(document.activeElement).toBe(within(card).getByLabelText('People')); // CON-6R: People, then Hours each
         }
         const before = posts().length;
+        if (read === null) {
+          // CON-6R (con6q_review F-Q2): what the rule cannot read is refused at the field, as on the phone; nothing is sent.
+          await user.click(within(f).getByRole('button', { name: 'Save' }));
+          expect(await within(card).findByText('Type a number, like 7.5.')).toBeTruthy();
+          expect(field()).toHaveAttribute('aria-invalid', 'true');
+          expect(posts()).toHaveLength(before);
+          seen.push([typed, field().value, null]);
+          continue;
+        }
         w.answerNext('POST', REPORTS, NOT_STORED);
         await user.click(within(f).getByRole('button', { name: 'Save' }));
         await waitFor(() => expect(posts()).toHaveLength(before + 1));
         await waitFor(() => expect(within(f).getByRole('button', { name: 'Save' })).toBeTruthy()); // the answer came
         seen.push([typed, field().value, lastBody().items[0].quantity]);
       }
-      // Shown = sent: the number as read; what cannot be read stays as typed and is sent so (the server refuses it).
-      expect(seen).toEqual(COMMAS.map(([typed, read]) => [typed, read ?? typed, read ?? typed]));
+      // Shown = sent: the number as read; what cannot be read stays as typed and is not sent.
+      expect(seen).toEqual(COMMAS.map(([typed, read]) => [typed, read ?? typed, read]));
       expect(reports()).toHaveLength(0);
     }, 90_000);
   }
 
-  it('"1,234 m2" is stored as 1234; "1,23,456" is refused by the server at the quantity; hours as before', async () => {
+  it('"1,234 m2" is stored as 1234; "1,23,456" is refused at the quantity by the form (F-Q2); hours as before', async () => {
     const job = accept();
     job.items[0].quantity = '5000.000'; // room for 1234 m2 (no quantity_over)
     await openProject(job);
@@ -136,13 +145,19 @@ describe('B 1: a quantity\'s commas, the same table as the phone', () => {
     await user.tab();
     expect(within(f).getByLabelText('Dave Miller')).toHaveValue('1,234'); // hours: as typed, the first comma the decimal mark
     await user.click(within(f).getByRole('button', { name: 'Save' }));
-    expect(await within(card).findByText('Not valid.')).toBeTruthy();
+    expect(await within(card).findByText('Type a number, like 7.5.')).toBeTruthy();
     expect(within(card).getByLabelText(/^Quantity/)).toHaveAttribute('aria-invalid', 'true');
-    expect(lastBody().people[0].hours).toBe('1.234');
-    expect(lastBody().items[0].quantity).toBe('1,23,456');
+    expect(within(card).getByLabelText(/^Quantity/)).toHaveValue('1,23,456');
+    expect(posts()).toHaveLength(0);
     expect(reports()).toHaveLength(0);
     await user.clear(within(card).getByLabelText(/^Quantity/));
     await user.type(within(card).getByLabelText(/^Quantity/), '1,234');
+    w.answerNext('POST', REPORTS, NOT_STORED);
+    await user.click(within(f).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(lastBody().people[0].hours).toBe('1.234');
+    expect(lastBody().items[0].quantity).toBe('1234');
+    await waitFor(() => expect(within(f).getByRole('button', { name: 'Save' })).toBeTruthy());
     await user.clear(within(f).getByLabelText('Dave Miller'));
     await user.type(within(f).getByLabelText('Dave Miller'), '8');
     await user.click(within(f).getByRole('button', { name: 'Save' }));
@@ -153,21 +168,40 @@ describe('B 1: a quantity\'s commas, the same table as the phone', () => {
 });
 
 describe('B 6: a refusal about work hours or equipment hours stands at that field', () => {
-  it("an item's work hours: at Work hours, not at Quantity; the focus there", async () => {
+  // CON-6R (AM-556 A 2): an item's work hours are People and Hours each; hours_each and crew_hours stand at
+  // Hours each, workers at People; a number the form cannot take is refused at its field before anything is sent.
+  it("an item's work hours: at Hours each (or People), not at Quantity; the focus there", async () => {
     const job = accept();
     await openProject(job);
     const f = await fillIn('Monday, Dec 28');
     const card = itemCard(String(job.items[0].description), f);
     type('Dave Miller', '8');
     fireEvent.change(within(card).getByLabelText(/^Quantity/), { target: { value: '5' } });
-    fireEvent.change(within(card).getByLabelText('Work hours'), { target: { value: '10000' } });
+    fireEvent.change(within(card).getByLabelText('Hours each'), { target: { value: '10000' } });
+    save();
+    expect(await within(card).findByText('At most 24 h.')).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+    fireEvent.change(within(card).getByLabelText('Hours each'), { target: { value: '9' } });
+    w.answerNext('POST', REPORTS, problems([{ place: 'item 1', field: 'hours_each', code: 'max_digits', detail: 'Too many digits.' }]));
+    save();
+    expect(await within(card).findByText('Too many digits.')).toBeTruthy();
+    expect(within(card).getByLabelText('Hours each')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(card).getByLabelText('Hours each')).toHaveAccessibleDescription('Too many digits.');
+    expect(within(card).getByLabelText(/^Quantity/)).not.toHaveAttribute('aria-invalid');
+    expect(within(card).getByLabelText('People')).not.toHaveAttribute('aria-invalid');
+    await waitFor(() => expect(document.activeElement).toBe(within(card).getByLabelText('Hours each')));
+    w.answerNext('POST', REPORTS, problems([{ place: 'item 1', field: 'workers', code: 'max_value', detail: 'Too large.' }]));
+    save();
+    expect(await within(card).findByText('Too large.')).toBeTruthy();
+    expect(within(card).getByLabelText('People')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(card).getByLabelText('Hours each')).not.toHaveAttribute('aria-invalid');
+    await waitFor(() => expect(document.activeElement).toBe(within(card).getByLabelText('People')));
+    fireEvent.change(within(card).getByLabelText('Hours each'), { target: { value: '' } }); // the one item: all the hours, crew_hours
     w.answerNext('POST', REPORTS, problems([{ place: 'item 1', field: 'crew_hours', code: 'max_digits', detail: 'Too many digits.' }]));
     save();
     expect(await within(card).findByText('Too many digits.')).toBeTruthy();
-    expect(within(card).getByLabelText('Work hours')).toHaveAttribute('aria-invalid', 'true');
-    expect(within(card).getByLabelText('Work hours')).toHaveAccessibleDescription('Too many digits.');
-    expect(within(card).getByLabelText(/^Quantity/)).not.toHaveAttribute('aria-invalid');
-    await waitFor(() => expect(document.activeElement).toBe(within(card).getByLabelText('Work hours')));
+    expect(lastBody().items[0]).toEqual({ job_item_id: String(job.items[0].id), quantity: '5', crew_hours: '8' });
+    expect(within(card).getByLabelText('Hours each')).toHaveAttribute('aria-invalid', 'true');
   });
 
   it("an item's quantity stays at Quantity", async () => {
@@ -180,7 +214,8 @@ describe('B 6: a refusal about work hours or equipment hours stands at that fiel
     save();
     expect(await within(card).findByText('Not valid.')).toBeTruthy();
     expect(within(card).getByLabelText(/^Quantity/)).toHaveAttribute('aria-invalid', 'true');
-    expect(within(card).getByLabelText('Work hours')).not.toHaveAttribute('aria-invalid');
+    expect(within(card).getByLabelText('Hours each')).not.toHaveAttribute('aria-invalid');
+    expect(within(card).getByLabelText('People')).not.toHaveAttribute('aria-invalid');
   });
 
   it("a machine's hours: at Hours, not at the Equipment select; the focus there; the machine itself stays at the select", async () => {
@@ -206,17 +241,17 @@ describe('B 6: a refusal about work hours or equipment hours stands at that fiel
     expect(within(f).getByLabelText('Hours')).not.toHaveAttribute('aria-invalid');
   });
 
-  it("other work's hours stay at its own Work hours", async () => {
+  it("other work's hours stay at its own Hours each", async () => {
     const job = accept();
     await openProject(job);
     const f = await fillIn('Monday, Dec 28');
     type('Dave Miller', '8');
     const other = itemCard('Other work (travel, waiting)', f);
-    fireEvent.change(within(other).getByLabelText('Work hours'), { target: { value: '10000' } });
-    w.answerNext('POST', REPORTS, problems([{ place: 'item 1', field: 'crew_hours', code: 'max_digits', detail: 'Too many digits.' }]));
+    fireEvent.change(within(other).getByLabelText('Hours each'), { target: { value: '9' } });
+    w.answerNext('POST', REPORTS, problems([{ place: 'item 1', field: 'hours_each', code: 'max_digits', detail: 'Too many digits.' }]));
     save();
     expect(await within(other).findByText('Too many digits.')).toBeTruthy();
-    expect(within(other).getByLabelText('Work hours')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(other).getByLabelText('Hours each')).toHaveAttribute('aria-invalid', 'true');
   });
 });
 

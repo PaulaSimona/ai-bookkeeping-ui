@@ -126,8 +126,13 @@ describe('Fill in (D 3)', () => {
     type('Dave Miller', '7,5');
     type('Sue Super', '8');
     type(`Quantity (${first.unit})`, '12', itemCard(String(first.description)));
-    type('Work hours', '8', itemCard(String(first.description)));
-    type('Work hours', '1.5', itemCard('Other work (travel, waiting)'));
+    // CON-6R (AM-556 A 2): People follows "Who worked" (2) until typed; Hours each.
+    type('Hours each', '4', itemCard(String(first.description)));
+    expect((within(itemCard(String(first.description))).getByLabelText('People') as HTMLInputElement).value).toBe('2');
+    expect(within(itemCard(String(first.description))).getByText('Total 8 h')).toBeTruthy();
+    type('People', '1', itemCard('Other work (travel, waiting)'));
+    type('Hours each', '1.5', itemCard('Other work (travel, waiting)'));
+    expect(within(itemCard('Other work (travel, waiting)')).getByText('Total 1.5 h')).toBeTruthy();
     fireEvent.click(within(f).getByRole('button', { name: 'Add equipment' }));
     const eq = within(f).getByRole('combobox', { name: 'Equipment' }) as HTMLSelectElement;
     expect([...eq.options].map((o) => o.text)).toEqual(['Choose equipment', 'Loader 3']);
@@ -146,7 +151,7 @@ describe('Fill in (D 3)', () => {
     expect(body).toMatchObject({
       job_id: job.id, day: '2026-12-28', note: 'Rain after 3.',
       people: [{ person_id: dave().id, hours: '7.5' }, { person_id: maple.sue!.id, hours: '8' }],
-      items: [{ job_item_id: String(first.id), quantity: '12', crew_hours: '8' }, { job_item_id: null, quantity: '0', crew_hours: '1.5' }],
+      items: [{ job_item_id: String(first.id), quantity: '12', workers: 2, hours_each: '4' }, { job_item_id: null, quantity: '0', workers: 1, hours_each: '1.5' }],
       machines: [{ machine_id: loader.id, job_item_id: String(first.id), hours: '4' }],
     });
     expect(body.client_key).toMatch(/^[0-9a-f-]{36}$/);
@@ -186,7 +191,8 @@ describe('Fill in (D 3)', () => {
     const f = await fillIn('Monday, Dec 28');
     expect(within(f).queryByText(/ so far$/)).toBeNull();
     expect(within(f).queryByRole('combobox', { name: 'Add an item' })).toBeNull();
-    expect(within(itemCard('Other work (travel, waiting)', f)).getByLabelText('Work hours')).toBeTruthy();
+    expect(within(itemCard('Other work (travel, waiting)', f)).getByLabelText('People')).toBeTruthy();
+    expect(within(itemCard('Other work (travel, waiting)', f)).getByLabelText('Hours each')).toBeTruthy();
     type('Dave Miller', '8');
     save();
     await within(days()).findByRole('status');
@@ -327,14 +333,21 @@ describe('Correct (D 3)', () => {
     expect((within(itemCard(String(job.items[0].description))).getByLabelText(/^Quantity/) as HTMLInputElement).value).toBe('10.000');
     expect((within(f).getByRole('combobox', { name: 'Equipment' }) as HTMLSelectElement).value).toBe(loader.id);
     expect((within(f).getByLabelText('Note') as HTMLTextAreaElement).value).toBe('From the phone.');
+    const card = itemCard(String(job.items[0].description));
+    expect((within(card).getByLabelText('People') as HTMLInputElement).value).toBe('');
+    expect((within(card).getByLabelText('Hours each') as HTMLInputElement).value).toBe('');
+    expect(within(card).getByText('All 8 h are on this item.')).toBeTruthy();
     type('Dave Miller', '9.5');
+    expect(within(card).getByText('All 9.5 h are on this item.')).toBeTruthy();
     save();
     expect(await within(days()).findByRole('status')).toHaveTextContent('Saved.');
     const body = lastBody();
     expect(body.replaces).toBe(stored.id);
     expect(body.client_key).not.toBe(stored.client_key);
     expect(body.people).toEqual([{ person_id: dave().id, hours: '9.5' }]);
-    expect(body.items).toEqual([{ job_item_id: item, quantity: '10', crew_hours: '8.00' }]); // AM-552 B 1: the number as read
+    // CON-6R (AM-556 A 2): one item, no other work, its hours all of the report's: it opens as the one item,
+    // its two fields empty, and takes all the hours again (the server's one-item rule).
+    expect(body.items).toEqual([{ job_item_id: item, quantity: '10', crew_hours: '9.5' }]);
     expect(body.machines).toEqual([{ machine_id: loader.id, job_item_id: item, hours: '4.00' }]);
     await waitFor(() => expect(within(dayRow('Tuesday, Dec 29')).getByText('Corrected')).toBeTruthy());
   });

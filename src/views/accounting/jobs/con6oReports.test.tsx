@@ -133,7 +133,7 @@ describe('the days (D 1)', () => {
     const items = dayItems();
     expect(items).toHaveLength(14);
     expect(items[0].textContent).toMatch(/^Tuesday, Dec 29, 2026Sent/);
-    expect(items[0].textContent).toContain('Crew 1 · filled in by your office');
+    expect(items[0].textContent).toContain('Crew 1 · 1 person · 9.5 h · filled in by your office'); // CON-6R (AM-556 A 4): people and hours of the server
     expect(within(items[0]).getByText('Corrected')).toBeTruthy();
     expect(items[1].textContent).toBe('Monday, Dec 28, 2026MissingFill in');
     // A weekend without a report: only the day.
@@ -313,6 +313,7 @@ describe('a report opened (D 2)', () => {
     expect(within(r).queryByText('Cost by your rates')).toBeNull();
   });
 
+  // CON-6R (AM-556 B): Open opens the older version under its own line, grey, with what changed; the report that counts stays.
   it('the older versions, each with who and when; one opened says it no longer counts', async () => {
     const job = accept();
     const first = w.rs.seed('org-1', job, { people: [{ person_id: dave().id, hours: '8' }], sent_at: '2026-12-29T13:51:00+00:00' });
@@ -324,13 +325,25 @@ describe('a report opened (D 2)', () => {
     expect(r.textContent).toContain('Crew 1 · filled in by your office · Corrected');
     const older = within(r).getByRole('heading', { level: 4, name: 'Older versions' }).parentElement as HTMLElement;
     expect(within(older).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['By Dave Miller, Dec 29, 2026, 1:51 pmOpen']);
-    fireEvent.click(within(older).getByRole('button', { name: 'Open' }));
-    await waitFor(() => expect(screen.getByText('An older version. It no longer counts.')).toBeTruthy());
+    const line = within(older).getAllByRole('listitem')[0];
+    const open = within(line).getByRole('button', { name: 'Open' });
+    fireEvent.click(open);
+    const old = (await within(line).findByRole('heading', { level: 5, name: 'Older version, 1:51 pm. It no longer counts.' })).closest('section') as HTMLElement;
+    expect(old.className).toContain('bg-gray-100');
+    expect(open).toHaveTextContent('Close');
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    expect(within(within(old).getByRole('list', { name: 'What changed' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Dave Miller: 8 h → 9 h']);
+    expect(cellsOf(within(old).getByRole('table', { name: 'People' }), 1).slice(0, 2)).toEqual(['Dave Miller', '8.00']);
+    expect(within(old).queryByRole('heading', { name: 'Older versions' })).toBeNull();
     r = reportSection();
-    expect(cellsOf(within(r).getByRole('table', { name: 'People' }), 1).slice(0, 2)).toEqual(['Dave Miller', '8.00']);
-    fireEvent.click(within(r).getByRole('button', { name: 'Show the report that counts' }));
-    await waitFor(() => expect(screen.queryByText('An older version. It no longer counts.')).toBeNull());
-    expect(cellsOf(within(reportSection()).getByRole('table', { name: 'People' }), 1).slice(0, 2)).toEqual(['Dave Miller', '9.00']);
+    expect(screen.queryByText('An older version. It no longer counts.')).toBeNull();
+    const counts = within(r).getAllByRole('table', { name: 'People' }).find((t) => !old.contains(t))!;
+    expect(cellsOf(counts, 1).slice(0, 2)).toEqual(['Dave Miller', '9.00']);
+    fireEvent.click(within(old).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(within(line).queryByRole('heading', { level: 5 })).toBeNull());
+    expect(open).toHaveTextContent('Open');
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(open);
   });
 
   it('a report that could not be read: the words, Try again', async () => {
