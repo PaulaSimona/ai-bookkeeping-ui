@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Answer, Caller } from './api';
 import { dayWords } from './days';
 import { removeDraft, saveDraft, type Draft } from './draft';
-import { CREW_HOURS, DAY_HOURS, QUANTITY, shown, type Rule } from './numbers';
+import { CREW_HOURS, DAY_HOURS, QUANTITY, shown, unitsText, type Rule } from './numbers';
 import {
   OPEN_ITEMS,
   REASONS,
@@ -224,7 +224,7 @@ export function ReportForm(props: {
     );
   }
 
-  const field = (key: string, raw: string, _rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string) => {
+  const field = (key: string, raw: string, _rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string) => {
     const err = errorOf(key);
     const id = `${ids}-${key.replace(/[^\w-]/g, '_')}`;
     return (
@@ -236,6 +236,7 @@ export function ReportForm(props: {
           autoComplete="off"
           enterKeyHint="next"
           value={raw}
+          placeholder={placeholder}
           readOnly={gone}
           aria-labelledby={`${labelledBy} ${id}-u`}
           aria-invalid={err ? true : undefined}
@@ -314,9 +315,9 @@ export function ReportForm(props: {
           <label className="fp-label" htmlFor={`${ids}-why`}>
             {W.why}
           </label>
-          <input
+          <textarea
             id={`${ids}-why`}
-            type="text"
+            rows={3}
             maxLength={200}
             value={draft.why}
             readOnly={gone}
@@ -355,6 +356,7 @@ export function ReportForm(props: {
           </Block>
 
           <Block title={W.whatWasDone} id={`${ids}-what`}>
+            <p className="fp-sub fp-help">{W.workHoursHelp}</p>
             {job.items
               .filter((i) => opened.has(i.id))
               .map((i) => {
@@ -376,9 +378,17 @@ export function ReportForm(props: {
                       </span>
                       <span className="fp-cell">
                         <span id={`${ids}-ihl-${i.id}`} className="fp-label">
-                          {W.crewHours}
+                          {W.workHours}
                         </span>
-                        {field(`ih:${i.id}`, typed.h, CREW_HOURS, setItem('h'), `${ids}-it-${i.id} ${ids}-ihl-${i.id}`, W.h)}
+                        {field(
+                          `ih:${i.id}`,
+                          typed.h,
+                          CREW_HOURS,
+                          setItem('h'),
+                          `${ids}-it-${i.id} ${ids}-ihl-${i.id}`,
+                          W.h,
+                          built.allHours === i.id ? unitsText(built.peopleUnits, 2) : undefined,
+                        )}
                       </span>
                     </div>
                   </div>
@@ -407,12 +417,22 @@ export function ReportForm(props: {
                 </select>
               </div>
             )}
-            <div className="fp-line">
-              <span id={`${ids}-other`} className="fp-name">
+            <div className="fp-item">
+              <p id={`${ids}-other`} className="fp-name">
                 {W.otherWork}
-              </span>
-              {field('ih:other', draft.other, CREW_HOURS, (v) => change((d) => ({ ...d, other: v })), `${ids}-other`, W.h)}
+              </p>
+              <div className="fp-pair">
+                <span className="fp-cell">
+                  <span id={`${ids}-ohl`} className="fp-label">
+                    {W.workHours}
+                  </span>
+                  {field('ih:other', draft.other, CREW_HOURS, (v) => change((d) => ({ ...d, other: v })), `${ids}-other ${ids}-ohl`, W.h)}
+                </span>
+              </div>
             </div>
+            {built.peopleUnits > 0 && built.items > 0 && (
+              <p className="fp-sub fp-placed">{W.placed(unitsText(built.placedUnits, 2), unitsText(built.peopleUnits, 2))}</p>
+            )}
           </Block>
 
           <Block title={W.equipment} id={`${ids}-eq`}>
@@ -426,14 +446,19 @@ export function ReportForm(props: {
                     {machine.name}
                   </p>
                   <div className="fp-pair">
-                    {field(
-                      `mh:${m.row}`,
-                      m.h,
-                      DAY_HOURS,
-                      (v) => change((d) => ({ ...d, machines: d.machines.map((x) => (x.row === m.row ? { ...x, h: v } : x)) })),
-                      `${ids}-mn-${m.row}`,
-                      W.h,
-                    )}
+                    <span className="fp-cell">
+                      <span id={`${ids}-mhl-${m.row}`} className="fp-label">
+                        {W.hoursLabel}
+                      </span>
+                      {field(
+                        `mh:${m.row}`,
+                        m.h,
+                        DAY_HOURS,
+                        (v) => change((d) => ({ ...d, machines: d.machines.map((x) => (x.row === m.row ? { ...x, h: v } : x)) })),
+                        `${ids}-mn-${m.row} ${ids}-mhl-${m.row}`,
+                        W.h,
+                      )}
+                    </span>
                     <span className="fp-cell">
                       <label className="fp-label" htmlFor={`${ids}-mi-${m.row}`}>
                         {W.forWhat}
@@ -501,8 +526,9 @@ export function ReportForm(props: {
         </>
       )}
 
-      {draft.worked !== null && (
+      {draft.worked === 'yes' && (
         <>
+          {/* AM-544 3: the note is for a day with work; typed before "No work that day", it stays in the draft. */}
           <label className="fp-label fp-note-label" htmlFor={`${ids}-note`}>
             {W.note}
           </label>
@@ -517,9 +543,9 @@ export function ReportForm(props: {
               change((d) => ({ ...d, note: v }));
             }}
           />
-          {line !== said?.text && <p className="fp-sum">{line}</p>}
         </>
       )}
+      {draft.worked !== null && line !== said?.text && <p className="fp-sum">{line}</p>}
 
       <MessageLine message={said} id={`${ids}-msg`} />
 
@@ -635,11 +661,11 @@ export function ReportView({ report, job }: { report: StoredReport; job: JobDeta
             {report.items.map((i, n) =>
               i.job_item_id === null ? (
                 <li key={n}>
-                  {W.otherWork} · {shown(i.crew_hours)} {W.h}
+                  {W.otherWork} · {W.workHours} {shown(i.crew_hours)} {W.h}
                 </li>
               ) : (
                 <li key={n}>
-                  {i.description} · {shown(i.quantity)} {unitOf(i.job_item_id)} · {shown(i.crew_hours)} {W.h}
+                  {i.description} · {shown(i.quantity)} {unitOf(i.job_item_id)} · {W.workHours} {shown(i.crew_hours)} {W.h}
                 </li>
               ),
             )}

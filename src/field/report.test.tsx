@@ -8,7 +8,6 @@ import {
   JOB,
   JOB_ID,
   S,
-  crewHours,
   drafts,
   openPage,
   openToday,
@@ -20,6 +19,7 @@ import {
   setHash,
   status,
   typeFirstReport,
+  workHours,
   world,
 } from './world.testkit';
 import { W } from './words';
@@ -45,7 +45,8 @@ describe('a job (B 3)', () => {
     await openPage();
     expect(screen.getByRole('heading', { name: '26-001 · Maple St' })).toBeInTheDocument();
     expect(screen.getByText('Pour the slab first.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: `${W.todaysReport} ${W.missing}` })).toBeInTheDocument();
+    // AM-544 1: the day to report is not over: its button never says "Missing".
+    expect(screen.getByRole('button', { name: W.todaysReport })).toBeInTheDocument();
     const days = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(days).toEqual([
       'Monday 28 December Missing',
@@ -63,6 +64,25 @@ describe('a job (B 3)', () => {
     await openPage();
     expect(screen.getByRole('button', { name: new RegExp(`^${W.yesterdaysReport}`) })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: new RegExp(W.todaysReport) })).toBeNull();
+    expect(screen.getByRole('button', { name: W.yesterdaysReport })).toBeInTheDocument(); // not "Missing" (AM-544 1)
+  });
+
+  it.each([
+    ['sent', `${W.todaysReport} ${W.sent}`],
+    ['no_work', `${W.todaysReport} ${W.noWork}`],
+  ])('the big button says the state of the day when that is so: %s (AM-544 1)', async (state, name) => {
+    const days = JOB.days.map((d: any) => (d.day === '2026-12-29' ? { ...d, state, reports: ['00000000-0000-4000-8000-0000000000aa'] } : d));
+    world(server, { ...JOB, days });
+    await openPage();
+    expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  });
+
+  it('the day to report sent by another crew: the big place says so and opens nothing (AM-544 1)', async () => {
+    const days = JOB.days.map((d: any) => (d.day === '2026-12-29' ? { ...d, state: 'sent', reports: [] } : d));
+    world(server, { ...JOB, days });
+    await openPage();
+    expect(screen.queryByRole('button', { name: new RegExp(W.todaysReport) })).toBeNull();
+    expect(document.querySelector('.fp-big')).toHaveTextContent(`${W.todaysReport} ${W.otherCrew}`);
   });
 
   it('a day sent without a report of his: "Sent by another crew", nothing to open', async () => {
@@ -132,6 +152,10 @@ describe('the report (B 4, B 5)', () => {
     server.on('POST', '/api/field/reports/', reply('no_work_201'));
     const { user } = await openPage();
     await openToday(user, 'no');
+    // AM-544 3: one field for words, "Why" (a text area as wide as the page); no "Note" on a day without work.
+    expect(screen.getByRole('textbox', { name: W.why }).tagName).toBe('TEXTAREA');
+    expect(screen.queryByRole('textbox', { name: W.note })).toBeNull();
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
     expect(screen.queryByText(W.sayWhy)).toBeNull(); // not before Send
     await user.click(sendButton());
     expect(screen.getAllByText(W.sayWhy)).toHaveLength(1);
@@ -155,6 +179,117 @@ describe('the report (B 4, B 5)', () => {
     });
   });
 
+  it('a note typed before "No work that day" stays in the draft; not shown, not sent; back at Yes it is there (AM-544 3)', async () => {
+    world(server);
+    server.on('POST', '/api/field/reports/', reply('no_work_201'));
+    const { user } = await openPage();
+    await openToday(user);
+    await user.type(screen.getByRole('textbox', { name: W.note }), 'Rebar delivered.');
+    await user.click(screen.getByRole('button', { name: W.noWorkThatDay }));
+    expect(screen.queryByRole('textbox', { name: W.note })).toBeNull();
+    expect(JSON.parse(Object.values(drafts())[0]).note).toBe('Rebar delivered.');
+    await user.click(screen.getByRole('button', { name: W.yes }));
+    expect(screen.getByRole('textbox', { name: W.note })).toHaveValue('Rebar delivered.');
+    await user.click(screen.getByRole('button', { name: W.noWorkThatDay }));
+    await user.click(screen.getByRole('radio', { name: 'Weather' }));
+    await user.click(sendButton());
+    await screen.findByText(W.sentThanks('Dave'));
+    expect(posts(server)).toEqual([
+      { job_id: JOB_ID, day: '2026-12-29', client_key: expect.stringMatching(/^[0-9a-f-]{36}$/), no_work: true, no_work_reason: 'weather' },
+    ]);
+  });
+
+  it('the word "crew hours" stands nowhere in the daily report: the form and the stored report say "Work hours" (AM-545 C 1)', async () => {
+    world(server);
+    server.on('POST', '/api/field/reports/', reply('stored_201'));
+    const { user } = await openPage();
+    await openToday(user);
+    await typeFirstReport(user);
+    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1');
+    // every item and Other work: a visible "Work hours" at its field
+    expect(screen.getAllByText('Work hours', { selector: '.fp-label' })).toHaveLength(JOB.items.length + 1);
+    expect(document.body.textContent).not.toMatch(/crew hours/i);
+    await user.click(sendButton());
+    await screen.findByText(W.sentThanks('Dave'));
+    expect(screen.getByText('Slab on grade · 10 m2 · Work hours 8 h')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/crew hours/i);
+    expect(Object.values(W).filter((w) => typeof w === 'string' && /crew hours/i.test(w))).toEqual([]);
+  });
+
+  it("each person's hours stay his own: the foreman's may differ from the crew's (AM-545 C 2)", async () => {
+    world(server);
+    const { user } = await openPage();
+    await openToday(user);
+    await user.type(person('Dave Miller'), '9');
+    await user.click(screen.getByRole('button', { name: W.eightForAll }));
+    expect(person('Dave Miller')).toHaveValue('9');
+    expect(person('Ben Clarke')).toHaveValue('8');
+    expect(screen.getByText('4 people, 33 h.')).toBeInTheDocument();
+  });
+
+  it('under the items: "<n> of <total> h placed." once a person has hours and an item is filled in; quiet, never a refusal (AM-545 D 2)', async () => {
+    world(server);
+    server.on('POST', '/api/field/reports/', reply('stored_201'));
+    const { user } = await openPage();
+    await openToday(user);
+    const placed = () => document.querySelector('.fp-placed')?.textContent ?? null;
+    await user.type(quantity('Slab on grade'), '10');
+    expect(placed()).toBeNull(); // nobody has hours yet
+    await user.type(person('Dave Miller'), '8');
+    await user.type(person('Tomas Reyes'), '7,5');
+    expect(placed()).toBe('15.5 of 15.5 h placed.'); // one item: all the hours are its own (D 3)
+    await user.type(quantity('Paint'), '5');
+    expect(placed()).toBe('0 of 15.5 h placed.');
+    await user.type(workHours('Slab on grade'), '6');
+    expect(placed()).toBe('6 of 15.5 h placed.');
+    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1,5');
+    expect(placed()).toBe('7.5 of 15.5 h placed.');
+    const line = document.querySelector('.fp-placed')!;
+    expect(line.closest('[role="status"], [role="alert"]')).toBeNull();
+    expect(line).not.toHaveClass('fp-err');
+    expect(screen.getAllByText('7.5 of 15.5 h placed.')).toHaveLength(1);
+    await user.click(sendButton());
+    await screen.findByText(W.sentThanks('Dave'));
+    expect(posts(server)).toHaveLength(1);
+  });
+
+  it('exactly one item filled in, no Other work, its work hours empty: all the hours are its own, shown in grey and sent (AM-545 D 3)', async () => {
+    world(server);
+    server.on('POST', '/api/field/reports/', reply('stored_201'));
+    const { user } = await openPage();
+    await openToday(user);
+    await user.type(person('Dave Miller'), '8');
+    await user.type(person('Tomas Reyes'), '7,5');
+    await user.type(quantity('Slab on grade'), '10');
+    expect(workHours('Slab on grade')).toHaveValue('');
+    expect(workHours('Slab on grade')).toHaveAttribute('placeholder', '15.5');
+    expect(screen.getByText('2 people, 15.5 h. 1 item, all 15.5 h.')).toBeInTheDocument();
+    await user.click(sendButton());
+    await screen.findByText(W.sentThanks('Dave'));
+    expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '10', crew_hours: '15.5' }]);
+  });
+
+  it.each([
+    ['he types a number at it', async (user: any) => user.type(workHours('Slab on grade'), '4'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '4' }], '2 people, 15.5 h. 1 item.'],
+    ['he fills in a second item', async (user: any) => user.type(quantity('Paint'), '5'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: ID.paint, quantity: '5', crew_hours: '0' }], '2 people, 15.5 h. 2 items.'],
+    ['he types Other work', async (user: any) => user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '1'), [{ job_item_id: ID.slab, quantity: '10', crew_hours: '0' }, { job_item_id: null, quantity: '0', crew_hours: '1' }], '2 people, 15.5 h. 2 items.'],
+  ])('as soon as %s, only what he typed counts (AM-545 D 3)', async (_what, act2, items, line) => {
+    world(server);
+    server.on('POST', '/api/field/reports/', reply('stored_201'));
+    const { user } = await openPage();
+    await openToday(user);
+    await user.type(person('Dave Miller'), '8');
+    await user.type(person('Tomas Reyes'), '7,5');
+    await user.type(quantity('Slab on grade'), '10');
+    expect(workHours('Slab on grade')).toHaveAttribute('placeholder', '15.5');
+    await act2(user);
+    expect(workHours('Slab on grade')).not.toHaveAttribute('placeholder');
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await user.click(sendButton());
+    await screen.findByText(W.sentThanks('Dave'));
+    expect(posts(server)[0].items).toEqual(items);
+  });
+
   it('who worked: the crew with hours; "8 h for everybody" fills only empty fields', async () => {
     world(server);
     const { user } = await openPage();
@@ -168,7 +303,7 @@ describe('the report (B 4, B 5)', () => {
     expect(screen.getByText('4 people, 31.5 h.')).toBeInTheDocument();
   });
 
-  it('what was done: the items with unit, crew hours and "so far"; more than five are chosen from a list', async () => {
+  it('what was done: the items with unit, work hours and "so far"; more than five are chosen from a list', async () => {
     const items = [...JOB.items];
     for (let n = 4; n <= 7; n++) {
       items.push({ ...JOB.items[1], id: `00000000-0000-4000-8000-00000000000${n}`, position: n, description: `Item ${n}`, unit: 'm', reported_to_date: '0.000' });
@@ -176,6 +311,12 @@ describe('the report (B 4, B 5)', () => {
     world(server, { ...JOB, items });
     const { user } = await openPage();
     await openToday(user);
+    // AM-545 D 1 (in the place of AM-544 4): one quiet line under "What was done", once, above the items and the list.
+    const help = screen.getAllByText("Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.");
+    expect(help).toHaveLength(1);
+    expect(screen.getByRole('region', { name: W.whatWasDone })).toContainElement(help[0]);
+    expect(help[0].compareDocumentPosition(quantity('Slab on grade')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(help[0].compareDocumentPosition(screen.getByLabelText(W.moreItems)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('5 of 400 m2 so far')).toBeInTheDocument();
     expect(quantity('Slab on grade')).toBeInTheDocument();
     expect(quantity('Item 5', 'm')).toBeInTheDocument();
@@ -193,11 +334,12 @@ describe('the report (B 4, B 5)', () => {
     const { user } = await openPage();
     await openToday(user);
     await typeFirstReport(user);
-    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} ${W.h}` }), '.5');
+    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '.5');
     await user.type(screen.getByRole('textbox', { name: W.note }), 'Rebar delivered.');
     for (const el of screen.getAllByRole('textbox')) expect(el).toHaveAccessibleName();
     for (const el of screen.getAllByRole('combobox')) expect(el).toHaveAccessibleName();
     for (const name of ['Dave Miller', 'Tomas Reyes']) expect(person(name)).toHaveAttribute('inputmode', 'decimal');
+    expect(screen.getAllByText("Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.")).toHaveLength(1); // AM-545 D 1, also without a list to choose from
     expect(screen.getByText('2 people, 15.5 h. 2 items. Equipment 4 h.')).toBeInTheDocument();
     await user.click(sendButton());
     await screen.findByText(W.sentThanks('Dave'));
@@ -225,6 +367,11 @@ describe('the report (B 4, B 5)', () => {
     const { user } = await openPage();
     await openToday(user);
     await user.selectOptions(screen.getByLabelText(W.addEquipment), 'Excavator');
+    // AM-544 2: the hours field has its own visible label, "Hours", beside "For".
+    const pair = screen.getByText('Excavator', { selector: '.fp-name' }).closest('.fp-item')!.querySelector('.fp-pair') as HTMLElement;
+    expect(within(pair).getByText('Hours')).toBeVisible();
+    expect(within(pair).getByText(W.forWhat)).toBeVisible();
+    expect(within(pair).getByRole('textbox', { name: `Excavator Hours ${W.h}` })).toHaveAttribute('inputmode', 'decimal');
     expect(within(screen.getByLabelText(W.forWhat)).getAllByRole('option').map((o) => o.textContent)).toEqual([
       W.wholeJob,
       'Slab on grade',
@@ -233,7 +380,8 @@ describe('the report (B 4, B 5)', () => {
     ]);
     expect(screen.getByLabelText(W.forWhat)).toHaveValue('');
     await user.click(screen.getByRole('button', { name: W.remove }));
-    expect(screen.queryByRole('textbox', { name: `Excavator ${W.h}` })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: `Excavator Hours ${W.h}` })).toBeNull();
+    expect(screen.queryByText('Excavator', { selector: '.fp-name' })).toBeNull();
   });
 
   it('nothing filled in: the line says so and Send asks nothing', async () => {
@@ -318,7 +466,7 @@ describe('the answers (B 6), with the server\'s real bodies', () => {
   it('stored: "Sent. Thank you, Dave." and the report to read; the draft is taken away', async () => {
     await typedAndSent(reply('stored_201'));
     expect(await screen.findByText(W.sentThanks('Dave'))).toBeInTheDocument();
-    expect(screen.getByText('Slab on grade · 10 m2 · 8 h')).toBeInTheDocument();
+    expect(screen.getByText('Slab on grade · 10 m2 · Work hours 8 h')).toBeInTheDocument();
     expect(screen.getByText('Tomas Reyes · 7.5 h')).toBeInTheDocument();
     expect(screen.getByText('Canary loader · 4 h · Slab on grade')).toBeInTheDocument();
     expect(drafts()).toEqual({});
@@ -413,8 +561,8 @@ describe('the answers (B 6), with the server\'s real bodies', () => {
       },
     });
     await screen.findByText(S.invalid_hours.body.detail);
-    expect(crewHours('Slab on grade')).toHaveAccessibleDescription('Too many digits.');
-    expect(screen.getByRole('textbox', { name: `Canary loader ${W.h}` })).toHaveAccessibleDescription('This equipment is retired.');
+    expect(workHours('Slab on grade')).toHaveAccessibleDescription('Too many digits.');
+    expect(screen.getByRole('textbox', { name: `Canary loader Hours ${W.h}` })).toHaveAccessibleDescription('This equipment is retired.');
   });
 
   it.each(['report_locked', 'day_too_old', 'day_out_of_range'])('%s: the server\'s words', async (name) => {

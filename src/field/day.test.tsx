@@ -103,7 +103,7 @@ describe('the day changes while he types', () => {
     server.on('GET', `/api/field/jobs/${JOB_ID}/`, { status: 200, body: { ...JOB, today: '2026-12-30', offer_day: '2026-12-30', days } });
     await comeBack(REREAD_MS + 1);
     await user.click(screen.getByRole('button', { name: W.back }));
-    expect(await screen.findByRole('button', { name: `${W.todaysReport} ${W.missing}` })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: W.todaysReport })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `Tuesday 29 December ${W.notSentYet}` })).toBeInTheDocument();
   });
 

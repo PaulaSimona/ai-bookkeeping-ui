@@ -335,6 +335,8 @@ function JobScreen(props: {
   };
   const offerLook = lookOf(offer, drafts.has(offer.day));
   const offerTitle = job.offer_day === job.today ? W.todaysReport : W.yesterdaysReport;
+  // AM-544 1: the day to report is not over: its button never says "Missing" (the days before it do).
+  const offerWord = offerLook.word === W.missing ? '' : offerLook.word;
   return (
     <section>
       {onList && (
@@ -350,10 +352,10 @@ function JobScreen(props: {
       {offerLook.open ? (
         <button type="button" className="fp-primary fp-big" onClick={() => go(offer, offerLook)}>
           <span>{offerTitle}</span>
-          {offerLook.word && (
+          {offerWord && (
             <>
               {' '}
-              <span className="fp-big-sub">{offerLook.word}</span>
+              <span className="fp-big-sub">{offerWord}</span>
             </>
           )}
         </button>

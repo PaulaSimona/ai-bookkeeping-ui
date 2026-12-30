@@ -351,6 +351,19 @@ textarea {
   resize: vertical;
 }
 
+/* AM-545 D 3: the hours an item holds without his typing them, in grey (still 7:1). */
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+  font-style: italic;
+}
+
+/* AM-545 D 1 and D 2: quiet lines, never a refusal. */
+.fp-help,
+.fp-placed {
+  margin: 4px 0 8px;
+}
+
 .fp-sum {
   font-weight: 700;
   margin: 14px 0 4px;

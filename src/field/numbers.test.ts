@@ -44,7 +44,7 @@ describe('hours', () => {
     expect(parse('   ', DAY_HOURS)).toEqual({ kind: 'empty' });
   });
 
-  it("an item's crew hours may pass 24 (the crew's hours together), up to 9999.99", () => {
+  it("an item's work hours may pass 24 (everybody's hours together), up to 9999.99", () => {
     expect(parse('32', CREW_HOURS)).toEqual({ kind: 'ok', text: '32', units: 3200 });
     expect(parse('9999.99', CREW_HOURS)).toEqual({ kind: 'ok', text: '9999.99', units: 999999 });
     expect(parse('10000', CREW_HOURS)).toEqual({ kind: 'error', error: W.errTooLarge });

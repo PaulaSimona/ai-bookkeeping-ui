@@ -91,7 +91,7 @@ describe('kept on this phone', () => {
     second.unmount();
     vi.spyOn(Date, 'now').mockReturnValue(t0 + SEVEN_DAYS + 1);
     await openPage();
-    expect(screen.getByRole('button', { name: `${W.todaysReport} ${W.missing}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: W.todaysReport })).toBeInTheDocument();
     expect(drafts()).toEqual({});
   });
 
@@ -151,7 +151,7 @@ describe('storage that fails: the page works without it', () => {
   ])('a broken value (%s): a fresh form, and the value taken away', async (_n, raw) => {
     window.localStorage.setItem(NAME, raw);
     const { user } = await openPage();
-    expect(screen.getByRole('button', { name: `${W.todaysReport} ${W.missing}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: W.todaysReport })).toBeInTheDocument();
     expect(window.localStorage.getItem(NAME)).toBeNull();
     await openToday(user);
     expect(person('Dave Miller')).toHaveValue('');
@@ -182,7 +182,7 @@ describe('storage that fails: the page works without it', () => {
     // and one put under this link's name that says it is another link's
     window.localStorage.setItem(NAME, JSON.stringify(draft));
     const { user } = await openPage();
-    expect(screen.getByRole('button', { name: `${W.todaysReport} ${W.missing}` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: W.todaysReport })).toBeInTheDocument();
     await openToday(user);
     expect(person('Dave Miller')).toHaveValue('');
     expect(screen.queryByDisplayValue('theirs')).toBeNull();

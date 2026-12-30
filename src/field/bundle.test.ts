@@ -57,6 +57,12 @@ describe('the shipped page', () => {
     },
   );
 
+  it('the daily report says "Work hours", never "crew hours" (AM-545 C 1)', () => {
+    const { html, js, css } = shipped();
+    for (const text of [html, read(js!), read(css!)]) expect(text).not.toMatch(/crew\s+hours/i);
+    expect(read(js!)).toContain('Work hours');
+  });
+
   it('the page holds no "refresh" but the three names of React\'s own developer-tools hook', () => {
     const { html, js, css } = shipped();
     const REACT_OWN = new Set(['findHostInstancesForRefresh', 'scheduleRefresh', 'setRefreshHandler']);

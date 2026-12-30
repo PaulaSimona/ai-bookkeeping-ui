@@ -11,7 +11,7 @@ export type Rule = { decimals: 2 | 3; wholeDigits: number; maxUnits?: number; ma
 
 /** A person's or a machine's hours of a day: 0 to 24 (MAX_REPORT_HOURS). */
 export const DAY_HOURS: Rule = { decimals: 2, wholeDigits: 2, maxUnits: 2400, maxWords: W.errOver24 };
-/** An item's crew hours: up to 9999.99 (max_digits 6, 2 decimals). */
+/** An item's work hours (the server's crew_hours): up to 9999.99 (max_digits 6, 2 decimals). */
 export const CREW_HOURS: Rule = { decimals: 2, wholeDigits: 4 };
 /** A quantity: up to 999999999.999 (max_digits 12, 3 decimals). */
 export const QUANTITY: Rule = { decimals: 3, wholeDigits: 9 };

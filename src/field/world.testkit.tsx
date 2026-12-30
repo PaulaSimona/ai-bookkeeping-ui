@@ -54,21 +54,22 @@ export async function openToday(user: ReturnType<typeof userEvent.setup>, worked
 
 export const person = (name: string) => screen.getByRole('textbox', { name: `${name} ${W.h}` });
 export const quantity = (item: string, unit = 'm2') => screen.getByRole('textbox', { name: `${item} ${W.today} ${unit}` });
-export const crewHours = (item: string) => screen.getByRole('textbox', { name: `${item} ${W.crewHours} ${W.h}` });
+/** The hours at an item: "Work hours", everybody's hours on it added up (AM-545 C 1). */
+export const workHours = (item: string) => screen.getByRole('textbox', { name: `${item} Work hours ${W.h}` });
 export const status = () => screen.getAllByRole('status').map((s) => s.textContent).join(' | ');
 
 export function posts(server: FakeServer): any[] {
   return server.calls.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body ?? 'null'));
 }
 
-/** Dave 8, Tomas 7.5; Slab on grade 10 m2 with 8 crew hours; the Canary loader 4 h on the slab: the numbers of S.stored_201.sent. */
+/** Dave 8, Tomas 7.5; Slab on grade 10 m2 with 8 work hours; the Canary loader 4 h on the slab: the numbers of S.stored_201.sent. */
 export async function typeFirstReport(user: ReturnType<typeof userEvent.setup>) {
   await user.type(person('Dave Miller'), '8');
   await user.type(person('Tomas Reyes'), '7,5');
   await user.type(quantity('Slab on grade'), '10');
-  await user.type(crewHours('Slab on grade'), '8');
+  await user.type(workHours('Slab on grade'), '8');
   await user.selectOptions(screen.getByLabelText(W.addEquipment), 'Canary loader');
-  await user.type(screen.getByRole('textbox', { name: `Canary loader ${W.h}` }), '4');
+  await user.type(screen.getByRole('textbox', { name: `Canary loader Hours ${W.h}` }), '4');
   await user.selectOptions(screen.getByLabelText(W.forWhat), 'Slab on grade');
 }
 

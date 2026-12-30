@@ -200,6 +200,10 @@ export type Built = {
   peopleUnits: number;
   items: number;
   machineUnits: number;
+  /** AM-545 D 2: the hours at the items and at Other work, added up (with D 3's hours). */
+  placedUnits: number;
+  /** AM-545 D 3: the one item that holds all the people's hours, when that is so. */
+  allHours: string | null;
 };
 
 export type Confirm = { more: boolean; otherCrew: boolean };
@@ -220,9 +224,7 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
   if (d.replaces) body.replaces = d.replaces;
   if (confirm.more) body.confirm_more = true;
   if (confirm.otherCrew) body.confirm_other_crew = true;
-  const note = d.note.trim();
-  if (note) body.note = note;
-  const out: Built = { body, errors, places, empty: false, people: 0, peopleUnits: 0, items: 0, machineUnits: 0 };
+  const out: Built = { body, errors, places, empty: false, people: 0, peopleUnits: 0, items: 0, machineUnits: 0, placedUnits: 0, allHours: null };
 
   if (d.worked === 'no') {
     body.no_work = true;
@@ -232,6 +234,10 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
     if (why) body.no_work_note = why;
     return out;
   }
+
+  // The note is for a day with work only (AM-544 3); typed before "No work that day", it stays in the draft unsent.
+  const note = d.note.trim();
+  if (note) body.note = note;
 
   const people: NonNullable<Body['people']> = [];
   for (const p of job.people) {
@@ -244,16 +250,26 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
   }
   const items: NonNullable<Body['items']> = [];
   const itemIds = new Set(job.items.map((i) => i.id));
+  let typedHours = false;
   for (const i of job.items) {
     const typed = d.items[i.id] ?? { q: '', h: '' };
     const q = read(typed.q, QUANTITY, `iq:${i.id}`, errors);
     const h = read(typed.h, CREW_HOURS, `ih:${i.id}`, errors);
+    if (typed.h.trim()) typedHours = true;
     if (q > 0 || h > 0) {
       items.push({ job_item_id: i.id, quantity: unitsText(q, 3), crew_hours: unitsText(h, 2) });
       places[`item ${items.length}`] = { main: `iq:${i.id}`, byField: { crew_hours: `ih:${i.id}` } };
+      out.placedUnits += h;
     }
   }
+  // AM-545 D 3: exactly one item filled in, no Other work, its work hours empty: all the people's hours are its own.
+  if (items.length === 1 && !typedHours && !d.other.trim() && out.peopleUnits > 0) {
+    items[0].crew_hours = unitsText(out.peopleUnits, 2);
+    out.placedUnits = out.peopleUnits;
+    out.allHours = items[0].job_item_id;
+  }
   const other = read(d.other, CREW_HOURS, 'ih:other', errors);
+  out.placedUnits += other;
   if (other > 0) {
     items.push({ job_item_id: null, quantity: '0', crew_hours: unitsText(other, 2) });
     places[`item ${items.length}`] = { main: 'ih:other', byField: {} };
@@ -284,7 +300,7 @@ export function summary(b: Built, d: Draft): string {
   if (b.empty) return W.fillSomething;
   const parts: string[] = [];
   if (b.people) parts.push(W.summaryPeople(b.people, unitsText(b.peopleUnits, 2)));
-  if (b.items) parts.push(W.summaryItems(b.items));
+  if (b.items) parts.push(b.allHours ? W.summaryAllHours(unitsText(b.peopleUnits, 2)) : W.summaryItems(b.items));
   if (b.machineUnits) parts.push(W.summaryEquipment(unitsText(b.machineUnits, 2)));
   if (!parts.length) parts.push(W.summaryNote);
   return parts.join(' ');
