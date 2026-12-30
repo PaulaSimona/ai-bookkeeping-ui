@@ -340,6 +340,11 @@ const ownErrors = (v: Typed, shown: Record<string, PairShown>): Record<string, s
 };
 const isEmpty = (b: ReportBody) => !b.no_work && !b.people?.length && !b.items?.length && !b.machines?.length && !b.note;
 
+// F-R2: the split too, as the phone compares it: another split of the same
+// total is not the same, nor a total typed where a pair is stored; a pair typed
+// where an older server stored only the total is (its product is compared).
+const sameSplit = (stored: AnyRow, typed: AnyRow) =>
+  stored.workers == null || (typed.workers != null && stored.workers === typed.workers && same(stored.hours_each ?? '', typed.hours_each ?? ''));
 // What the server stored first is what is typed now (B 7).
 const sameAsTyped = (r: Report, b: ReportBody) => {
   if (r.no_work !== !!b.no_work || (r.note ?? '') !== (b.note ?? '')) return false;
@@ -348,7 +353,7 @@ const sameAsTyped = (r: Report, b: ReportBody) => {
   if (people.length !== r.people.length || people.some((p) => !r.people.some((x) => x.person_id === p.person_id && same(x.hours, p.hours)))) return false;
   const items = (b.items ?? []).filter(typedRow);
   const stored = r.items.filter(typedRow);
-  if (items.length !== stored.length || items.some((i) => !stored.some((x) => x.job_item_id === i.job_item_id && same(x.quantity, i.quantity) && rowUnits(x) === rowUnits(i)))) return false;
+  if (items.length !== stored.length || items.some((i) => !stored.some((x) => x.job_item_id === i.job_item_id && same(x.quantity, i.quantity) && rowUnits(x) === rowUnits(i) && sameSplit(x, i)))) return false;
   const machines = b.machines ?? [];
   return machines.length === r.machines.length && machines.every((m) => r.machines.some((x) => x.machine_id === m.machine_id && (x.job_item_id ?? null) === m.job_item_id && same(x.hours, m.hours)));
 };

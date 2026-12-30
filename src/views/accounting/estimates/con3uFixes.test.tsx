@@ -9,7 +9,7 @@
 // A → B → A (F-12); the estimate read again when the tab is visible (F-5).
 import { useContext, useEffect, type FC } from 'react';
 import { Provider } from 'react-redux';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
@@ -24,6 +24,11 @@ import { ClientSheet } from './ClientPage';
 import { REREAD_GAP_MS } from './EstimatePage';
 import { MACROS, NOT_AN_EXCEL_FILE, OLD_OR_PROTECTED_EXCEL } from './UploadParts';
 import * as T from './texts';
+
+// F-R5 (con6r_review): every wait of this file by the same measure, up to 5 s.
+// On a slow CI runner (run 52844638207) "Maple St.xls" was read in 1,056 ms,
+// past the 1,000 ms default; a right test still ends as fast as before.
+configure({ asyncUtilTimeout: 5_000 });
 
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 const h = vi.hoisted(() => ({ org: { activeOrgId: 'org-1' as string | null, activeRole: 'owner' as string | null } }));

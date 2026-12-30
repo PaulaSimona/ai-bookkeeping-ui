@@ -92,8 +92,10 @@ export const T_WHAT_CHANGED = 'What changed';
 export const changedLine = (label: string, from: string, to: string) => `${label}: ${from} → ${to}`;
 export const T_NOTE_CHANGED = 'Note changed';
 export const T_WHY_CHANGED = 'Why changed';
-export const T_NO_WORK_TO_WORKED = 'No work → worked';
-export const T_WORKED_TO_NO_WORK = 'Worked → no work';
+// AM-560 4: a day turned to no work, or back: one line, with why ("Worked → No work: rain").
+const noWorkWhy = (why: string) => `No work${why ? `: ${why}` : ''}`;
+export const workedToNoWork = (why: string) => `Worked → ${noWorkWhy(why)}`;
+export const noWorkToWorked = (why: string) => `${noWorkWhy(why)} → Worked`;
 export const T_SHOW_CURRENT = 'Show the report that counts';
 
 // ── The items' table (D 4) ───────────────────────────────────────────────────
@@ -124,6 +126,9 @@ export const T_STOPPED = 'The link is stopped.';
 export const T_LINKS_OFF = "The foreman's link is not switched on yet.";
 export const T_LINK_LOST = 'Could not reach the server. Try again.';
 export const T_LINK_FAILED = 'Could not get the link.';
+// AM-560 2 (F-R1): "E-mail the link" refused for too many: the person's 5 a day, or the user's 10 an hour.
+export const T_EMAIL_DAY_LIMIT = 'You e-mailed this link 5 times today. Try again tomorrow, or press Copy link.';
+export const T_EMAIL_HOUR_LIMIT = 'Too many e-mails in one hour. Try again later.';
 
 // ── Fill in and correct (D 3) ────────────────────────────────────────────────
 export const T_FILL_IN = 'Fill in';

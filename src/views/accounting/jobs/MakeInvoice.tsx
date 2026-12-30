@@ -76,6 +76,9 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   const [confirmAsk, setConfirmAsk] = useState(false);
   // AM-556 D: another invoice was made meanwhile: the preview is asked again for what stands typed.
   const [again, setAgain] = useState(0);
+  // AM-560 6: that answer then groups the rows (nothing left, nothing new); until then the first one does.
+  const [basis, setBasis] = useState<Preview | null>(null);
+  const regroup = useRef(false);
   // con7u_review F-6: the draft was deleted in the books meanwhile (404 with `replaces`).
   const [gone, setGone] = useState(false);
   const headRef = useRef<HTMLHeadingElement>(null);
@@ -116,6 +119,8 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
           setFigures(p);
           lastAsked.current = keyOf(p.items.map((i) => ({ job_item_id: i.job_item_id, quantity: readOk(start[i.job_item_id].raw) ?? '' })), null);
         }
+        setBasis(null);
+        regroup.current = false;
         setFirst({ kind: 'ready', preview: p });
         return;
       }
@@ -163,6 +168,10 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
         if (res?.status === 200 && isPreview(res.data)) {
           setFigures(res.data);
           setAskFailed(false);
+          if (regroup.current) {
+            regroup.current = false;
+            setBasis(res.data);
+          }
           return;
         }
         if (res?.status === 400 && Array.isArray(res.data?.problems)) {
@@ -295,6 +304,7 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
       // Nothing was made: the preview again for what is typed (kept), and the server's words.
       setTop(words ?? T.T_INVOICE_PREVIEW_FAILED);
       lastAsked.current = null;
+      regroup.current = true;
       setAgain((n) => n + 1);
       return;
     }
@@ -358,17 +368,22 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
   // con7u_review F-3: grey as soon as the figures shown are not the answer for what is typed.
   const stale = asking || bodyKey !== lastAsked.current;
   const shownItem = (id: string) => figures?.items.find((i) => i.job_item_id === id) ?? null;
+  // The answer that groups the rows: the first, or the one asked again after job_moved_on (AM-560 6).
+  const grouping = (i: PreviewItem) => basis?.items.find((x) => x.job_item_id === i.job_item_id) ?? i;
   // Items with nothing left (the server's `left`), not typed into: closed together.
-  const full = items.filter((i) => i.left != null && isZero(i.left) && isZero(readOk(fields[i.job_item_id]?.raw ?? '') ?? '1') && !over?.items[i.job_item_id]);
+  const full = items.filter((i) => {
+    const g = grouping(i);
+    return g.left != null && isZero(g.left) && isZero(readOk(fields[i.job_item_id]?.raw ?? '') ?? '1') && !over?.items[i.job_item_id];
+  });
   // AM-555 B 2: nothing to propose (proposed 0, field 0, something left, no
   // refusal, not typed into): closed together under the others; when every
   // other item is such an item, they stand open.
   const quietAll = items.filter(
     (i) =>
       !full.includes(i) &&
-      isZero(i.proposed) &&
-      i.left != null &&
-      !isZero(i.left) &&
+      isZero(grouping(i).proposed) &&
+      grouping(i).left != null &&
+      !isZero(grouping(i).left!) &&
       !typed.has(i.job_item_id) &&
       (typing.has(i.job_item_id) || isZero(readOk(fields[i.job_item_id]?.raw ?? '') ?? '1')) &&
       !fields[i.job_item_id]?.error &&
@@ -576,7 +591,11 @@ export const MakeInvoice: FC<{ job: Job; replaces: string | null; onBack: () => 
         )}
         <Banner text={top} className="mt-4" />
         <div className="mt-4">
-          <button type="submit" className={buttonCls} aria-disabled={busy || workZero || undefined}>
+          {/* AM-560 3: the press does not take the focus from the field being typed in.
+              Leaving that field regroups the rows (AM-555 B 2): taken at the mouse-down,
+              the rows above folded and the button moved before the mouse-up, which then
+              landed elsewhere, and no click came. make() reads every field as leaving would. */}
+          <button type="submit" className={buttonCls} aria-disabled={busy || workZero || undefined} onMouseDown={(e) => e.preventDefault()}>
             {busy ? T.T_MAKING_DRAFT : T.T_MAKE_DRAFT}
           </button>
         </div>

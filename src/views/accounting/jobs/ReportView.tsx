@@ -51,7 +51,13 @@ const PairLine: FC<{ i: ReportItem }> = ({ i }) =>
 export const changes = (older: Report, newer: Report, unitOf: (id: string | null) => string): string[] => {
   const out: string[] = [];
   const h = (v: string | null | undefined) => `${plain(v ?? '0')} h`;
-  if (older.no_work !== newer.no_work) out.push(older.no_work ? R.T_NO_WORK_TO_WORKED : R.T_WORKED_TO_NO_WORK);
+  // AM-560 4: worked → no work, or back, is one line and nothing else; why is
+  // the day's note when it has one, else its reason as the report says it.
+  if (older.no_work !== newer.no_work) {
+    const none = older.no_work ? older : newer;
+    const why = none.no_work_note?.trim() || (none.no_work_reason ? R.REASON_WORDS[none.no_work_reason] : '');
+    return [older.no_work ? R.noWorkToWorked(why) : R.workedToNoWork(why)];
+  }
   if (older.no_work && newer.no_work) {
     if ((older.no_work_reason ?? '') !== (newer.no_work_reason ?? ''))
       out.push(R.changedLine(R.T_WHY, older.no_work_reason ? R.REASON_WORDS[older.no_work_reason] : '—', newer.no_work_reason ? R.REASON_WORDS[newer.no_work_reason] : '—'));
