@@ -11,7 +11,7 @@ import commas from './commas.testkit.json';
 import { FakeServer } from './fake.testkit';
 import { FieldApp } from './FieldApp';
 import { CREW_HOURS, DAY_HOURS, QUANTITY, parse } from './numbers';
-import { ID, JOB, JOB_ID, S, drafts, openPage, openToday, person, posts, quantity, reply, sendButton, setHash, status, typeFirstReport, workHours, world } from './world.testkit';
+import { ID, JOB, JOB_ID, S, drafts, openPage, openToday, person, posts, quantity, reply, sendButton, setHash, status, typeFirstReport, hoursEach, peopleOf, world } from './world.testkit';
 import { W } from './words';
 
 // AM-552 B 1: the one table of texts of both screens (the office's test reads the same file).
@@ -74,7 +74,7 @@ describe('B 1: a quantity\'s commas (the table of both screens)', () => {
         const before = posts(server).length;
         if (mode.tab) {
           await user.tab();
-          expect(document.activeElement).toBe(workHours('Slab on grade'));
+          expect(document.activeElement).toBe(peopleOf('Slab on grade')); // CON-6R: the next field is People (AM-556 A 2)
         }
         await user.click(sendButton());
         if (read !== null) await waitFor(() => expect(posts(server)).toHaveLength(before + 1));
@@ -89,24 +89,26 @@ describe('B 1: a quantity\'s commas (the table of both screens)', () => {
     }, 60_000);
   }
 
-  it('"1,234 m2" sends 1234 and the draft keeps "1234"; an item\'s work hours "1,234" is still refused', async () => {
+  it('"1,234 m2" sends 1234 and the draft keeps "1234"; an item\'s hours each "1,234" is still refused', async () => {
     world(server);
     server.on('POST', '/api/field/reports/', NOT_STORED);
     const { user } = await openPage();
     await openToday(user);
     await user.type(quantity('Slab on grade'), '1,234');
-    await user.type(workHours('Slab on grade'), '1,234');
+    // CON-6R (AM-556 A 2): the item's hours are People × Hours each; nobody in "Who worked", so People is typed
+    await user.type(peopleOf('Slab on grade'), '2');
+    await user.type(hoursEach('Slab on grade'), '1,234');
     expect(quantity('Slab on grade')).toHaveValue('1234');
-    expect(workHours('Slab on grade')).toHaveAccessibleDescription(W.errDecimals2);
+    expect(hoursEach('Slab on grade')).toHaveAccessibleDescription(W.errDecimals2);
     await user.tab();
-    expect(workHours('Slab on grade')).toHaveValue('1,234'); // hours: as typed
-    await user.clear(workHours('Slab on grade'));
-    await user.type(workHours('Slab on grade'), '16');
+    expect(hoursEach('Slab on grade')).toHaveValue('1,234'); // hours: as typed
+    await user.clear(hoursEach('Slab on grade'));
+    await user.type(hoursEach('Slab on grade'), '8');
     await user.click(sendButton());
     await screen.findByText(W.notSent);
-    expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '1234', crew_hours: '16' }]);
+    expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '1234', workers: 2, hours_each: '8' }]);
     const [draft] = Object.values(drafts()).map((d) => JSON.parse(d));
-    expect(draft.items[ID.slab]).toEqual({ q: '1234', h: '16' });
+    expect(draft.items[ID.slab]).toEqual({ q: '1234', h: '', w: '2', e: '8' });
   });
 
   it('"1,234" more than the job has: the question, and Yes sends 1234 with confirm_more', async () => {
@@ -345,13 +347,13 @@ describe('B 4: the office stored a day he also typed', () => {
 
 describe('B 5: the line before Send counts the job\'s items; other work is "other work"', () => {
   it.each([
-    ['other work only', async (user: any) => user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '2'), '1 person, 8 h. Other work.'],
+    ['other work only', async (user: any) => user.type(hoursEach(W.otherWork), '2'), '1 person, 8 h. Other work.'],
     [
       'two items and other work',
       async (user: any) => {
         await user.type(quantity('Slab on grade'), '10');
         await user.type(quantity('Paint'), '5');
-        await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '2');
+        await user.type(hoursEach(W.otherWork), '2');
       },
       '1 person, 8 h. 2 items, other work.',
     ],
@@ -372,7 +374,9 @@ describe('B 5: the line before Send counts the job\'s items; other work is "othe
     await openToday(user);
     await user.type(quantity('Slab on grade'), '10');
     await user.type(quantity('Paint'), '5');
-    await user.type(screen.getByRole('textbox', { name: `${W.otherWork} Work hours ${W.h}` }), '2');
+    // CON-6R (AM-556 A 2): nobody in "Who worked": People is typed
+    await user.type(peopleOf(W.otherWork), '1');
+    await user.type(hoursEach(W.otherWork), '2');
     expect(within(document.body).getByText('2 items, other work.', { selector: '.fp-sum' })).toBeInTheDocument();
     await user.click(sendButton());
     await screen.findByText(W.notSent);

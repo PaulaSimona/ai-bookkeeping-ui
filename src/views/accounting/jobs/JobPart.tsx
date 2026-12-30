@@ -79,7 +79,7 @@ import { PaperPicker, usePaper } from './PaperParts';
 import * as T from './texts';
 import { DailyReports, useDailyDays, type Ask } from './DailyReports';
 import { ForemanLink } from './ForemanLink';
-import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, firstName } from './reportTexts';
+import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, T_EMAIL_LINK, firstName } from './reportTexts';
 import { T_REPORTED } from './reportTexts';
 import { Figures, LinkSaid, NeedsYou, Row, RowPart, SecondButton, missingLine, useLinkCopy, useRows, type Line } from './JobRows';
 import { invoicePath, isZero, useJobPreview } from '@/hooks/useProgressInvoice';
@@ -301,6 +301,10 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
 
   // ── Needs you today (open job only) ──
   const lines: Line[] = [];
+  const workReady = open && preview.kind === 'preview' && !isZero(preview.preview.proposed_total);
+  const drafts = open && preview.kind === 'preview' ? preview.preview.earlier.filter((e) => e.state === 'draft') : [];
+  // con7u_review F-5 (AM-556 F): one blue button always: "Make invoice", else "Open", else the first line's.
+  const firstBlue = !workReady && drafts.length === 0;
   const missing = open ? missingLine(days.value, job) : null;
   if (missing) {
     lines.push({
@@ -309,6 +313,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
       button: (
         <SecondButton
           words={T_FILL_IN}
+          blue={firstBlue}
           onPress={() => {
             rows.open('reports', false);
             if (missing.day) setAsk((a) => ({ day: missing.day!, n: (a?.n ?? 0) + 1 }));
@@ -321,8 +326,6 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   // list, a deleted one never in it). One: "Open" opens it in the books; two
   // or more: "Open" opens the row "Invoices". "Open" is blue only when there
   // is no "Make invoice".
-  const workReady = open && preview.kind === 'preview' && !isZero(preview.preview.proposed_total);
-  const drafts = open && preview.kind === 'preview' ? preview.preview.earlier.filter((e) => e.state === 'draft') : [];
   if (drafts.length > 0) {
     const one = drafts.length === 1 ? drafts[0] : null;
     const press = () => {
@@ -355,7 +358,14 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   }
   // AM-553 B 3: "none" or "new" on an open job; the link is never read before a press.
   if (open && job.foreman && (job.foreman_link === 'none' || job.foreman_link === 'new')) {
-    lines.push({ key: 'link', words: T.sendTheLink(firstName(job.foreman.full_name)), button: <SecondButton words={T_COPY_LINK} busy={link.busy} onPress={() => void link.copy()} /> });
+    // AM-556 C 2: "E-mail the link" when he has an address, else "Copy link".
+    const blue = firstBlue && lines.length === 0;
+    const button = job.foreman.email ? (
+      <SecondButton words={T_EMAIL_LINK} busy={link.busy} blue={blue} onPress={() => void link.email()} />
+    ) : (
+      <SecondButton words={T_COPY_LINK} busy={link.busy} blue={blue} onPress={() => void link.copy()} />
+    );
+    lines.push({ key: 'link', words: T.sendTheLink(firstName(job.foreman.full_name)), button });
   }
 
   const counts = (days.value.kind === 'days' ? days.value.pages[days.value.pages.length - 1].reports : null) ?? job.reports ?? null;
@@ -391,7 +401,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
 
         <Card className="mt-5">
           {!undone && (
-            <Row k="reports" rows={rows} title={T_DAILY_REPORTS} fact={counts ? T.reportsFact(counts.sent, counts.missing) : null}>
+            <Row k="reports" rows={rows} title={T_DAILY_REPORTS} fact={counts ? T.reportsFact(counts.sent, counts.no_work, counts.missing) : null}>
               {/* CON-6O (AM-542 D): the daily reports (not an undone job). */}
               <DailyReports job={job} days={days} ask={ask} onJobChanged={() => void rereadJob()} />
             </Row>

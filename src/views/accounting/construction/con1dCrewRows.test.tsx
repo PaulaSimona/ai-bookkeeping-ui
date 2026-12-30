@@ -306,6 +306,24 @@ describe('AM-549 D: "New crew" is the blue main button at the right of the headi
     expect(isOpen('Night')).toBe(true);
   });
 
+  // CON-6R (con1d_review F-D1): a row opened before "New crew" stays open beside the new one.
+  it('a row opened before "New crew" stays open; the new crew stands open too', async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await ready();
+    await user.click(rowButton('Misc Crew'));
+    expect(isOpen('Misc Crew')).toBe(true);
+    await user.click(newCrewButton());
+    const form = screen.getByRole('form', { name: NEW_CREW_BUTTON });
+    await user.type(within(form).getByLabelText('Crew name'), 'Night');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(isOpen('Night')).toBe(true));
+    await waitFor(() => expect(crewReads()).toHaveLength(2));
+    expect(isOpen('Misc Crew')).toBe(true);
+    expect(within(box('Misc Crew')).getByText('Dana Ruiz')).toBeVisible();
+    expect(isOpen('Grading')).toBe(false);
+  });
+
   it('a lost answer: the crew found by the read stands open', async () => {
     w.answerNext('POST', (u) => u.endsWith('/crews/'), LOST);
     const user = userEvent.setup();

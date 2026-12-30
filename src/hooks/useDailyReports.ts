@@ -54,6 +54,9 @@ export interface DayReport extends Filled {
   no_work: boolean;
   more_than_job: boolean;
   corrected: boolean;
+  // AM-556 A 1 (CON-7C): the people of the report and their hours, the server's.
+  people_count?: number;
+  people_hours?: string;
 }
 export interface Day {
   day: string;
@@ -82,6 +85,9 @@ export interface ReportItem {
   description: string;
   quantity: string;
   crew_hours: string;
+  // AM-556 A 1 (CON-7C): the row's people and hours each, null when not sent.
+  workers?: number | null;
+  hours_each?: string | null;
   labour_cost_by_rates: string;
   equipment_cost_by_rates: string;
 }
@@ -168,10 +174,12 @@ export interface ReportBody {
   note?: string;
   confirm_more?: boolean;
   confirm_other_crew?: boolean;
-  items?: { job_item_id: string | null; quantity: string; crew_hours: string }[];
+  // AM-556 A 1: People × Hours each, or the total as before; never both.
+  items?: ReportBodyItem[];
   people?: { person_id: string; hours: string }[];
   machines?: { machine_id: string; job_item_id: string | null; hours: string }[];
 }
+export type ReportBodyItem = { job_item_id: string | null; quantity: string } & ({ workers: number; hours_each: string } | { crew_hours: string });
 const onlyKeys = (body: ReportBody): Partial<ReportBody> => {
   const out: Record<string, unknown> = {};
   for (const key of REPORT_KEYS) if ((body as unknown as Record<string, unknown>)[key] !== undefined) out[key] = (body as unknown as Record<string, unknown>)[key];
@@ -188,6 +196,8 @@ export const sendReport = (body: ReportBody) => api.post(REPORTS_URL, onlyKeys(b
 export const showLink = (personId: string) => api.get(personLinkUrl(personId));
 export const makeLink = (personId: string) => api.post(personLinkUrl(personId), {});
 export const stopLink = (personId: string) => api.delete(personLinkUrl(personId));
+// AM-556 C 1: the server e-mails the person's link to the person's stored address; the answer carries no link.
+export const emailLink = (personId: string) => api.post(`${personLinkUrl(personId)}email/`, {});
 
 export const isReport = (data: unknown): data is Report =>
   !!data && typeof data === 'object' && typeof (data as Report).id === 'string' && Array.isArray((data as Report).people) && !!(data as Report).cost_by_rates;

@@ -37,9 +37,15 @@ export const W = {
   eightForAll: '8 h for everybody',
   whatWasDone: 'What was done',
   today: 'Today',
-  // AM-545 C 1: the hours at an item and at Other work are everybody's hours on it, added up.
-  workHours: 'Work hours',
-  workHoursHelp: "Work hours: everybody's hours on it, added up. 4 people for 2 hours is 8 h.",
+  // AM-545 C 1: the hours at an item and at Other work are everybody's hours on it (the report sent says it).
+  // AM-556 A 2: each item and Other work: People and Hours each, the total under them.
+  people: 'People',
+  hoursEach: 'Hours each',
+  total: (hours: string) => `Total ${hours} h`,
+  allOnItem: (hours: string) => `All ${hours} h are on this item.`,
+  whoTotal: (n: number, hours: string) => `${n} ${n === 1 ? 'person' : 'people'}, ${hours} h`,
+  // AM-556 A 3: the report sent, under an item's work hours.
+  peopleTimes: (n: number, hours: string) => `${n} ${n === 1 ? 'person' : 'people'} × ${hours} h`,
   placed: (placedHours: string, total: string) => `${placedHours} of ${total} h placed.`,
   soFar: (toDate: string, total: string, unit: string) => `${toDate} of ${total} ${unit} so far`,
   moreItems: 'More items',
@@ -69,6 +75,9 @@ export const W = {
   errDecimals3: 'At most 3 decimals.',
   errOver24: 'At most 24 h.',
   errTooLarge: 'Too large.',
+  // AM-556 A 1, 2: People is a whole number from 1 to 60; Hours each needs People.
+  errPeople: 'Type a whole number from 1 to 60.',
+  errPeopleMissing: 'Type how many people.',
 
   // The answers (B 6, B 7, B 9)
   sentThanks: (firstName: string) => `Sent. Thank you, ${firstName}.`,

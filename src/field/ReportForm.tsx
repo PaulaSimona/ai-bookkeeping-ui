@@ -4,8 +4,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Answer, Caller } from './api';
 import { dayWords } from './days';
-import { removeDraft, saveDraft, type Draft } from './draft';
-import { CREW_HOURS, DAY_HOURS, QUANTITY, parse, shown, unitsText, type Rule } from './numbers';
+import { removeDraft, saveDraft, type Draft, type ItemTyped, type PairTyped } from './draft';
+import { DAY_HOURS, HOURS_EACH, QUANTITY, parse, shown, unitsText, type Rule } from './numbers';
 import {
   OPEN_ITEMS,
   REASONS,
@@ -13,6 +13,7 @@ import {
   build,
   machineRow,
   newKey,
+  readOldDraft,
   sameAsSent,
   summary,
   type Built,
@@ -48,7 +49,8 @@ export function ReportForm(props: {
   onBack: () => void;
 }) {
   const { job, firstName, call, reread, onBack } = props;
-  const [draft, setDraft] = useState<Draft>(props.initial);
+  // AM-556 A 2: a draft of the old kind is read as a report sent before.
+  const [draft, setDraft] = useState<Draft>(() => readOldDraft(props.initial, job));
   const [confirm, setConfirm] = useState<Confirm>(NO_CONFIRM);
   const [sending, setSending] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
@@ -231,7 +233,7 @@ export function ReportForm(props: {
     );
   }
 
-  const field = (key: string, raw: string, rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string) => {
+  const field = (key: string, raw: string, rule: Rule, set: (v: string) => void, labelledBy: string, suffix: string, placeholder?: string, errBelow = false) => {
     const err = errorOf(key);
     const id = `${ids}-${key.replace(/[^\w-]/g, '_')}`;
     // A quantity, on leaving the field: the number as it is read, "1,234" → "1234" (AM-552 B 1). Hours: as typed.
@@ -259,13 +261,80 @@ export function ReportForm(props: {
         <span id={`${id}-u`} className="fp-unit">
           {suffix}
         </span>
-        {err && (
+        {err && !errBelow && (
           <span id={`${id}-e`} className="fp-err">
             {err}
           </span>
         )}
       </span>
     );
+  };
+
+  // AM-556 A 2: "People" follows "Who worked" until he types into it (then it is his).
+  const peopleField = (key: string, row: string, set: (v: string) => void, labelledBy: string) => {
+    const err = errorOf(key);
+    const id = `${ids}-${key.replace(/[^\w-]/g, '_')}`;
+    const r = built.rows[row];
+    return (
+      <span className="fp-num fp-num-small">
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          enterKeyHint="next"
+          value={r?.people ?? ''}
+          readOnly={gone}
+          aria-labelledby={labelledBy}
+          aria-invalid={err ? true : undefined}
+          aria-describedby={err ? `${id}-e` : undefined}
+          onFocus={(e) => r?.following && r.people && e.currentTarget.select()}
+          onChange={(e) => set(e.target.value)}
+        />
+      </span>
+    );
+  };
+  // Typing into People or Hours each: the pair is his, a total kept goes (AM-556 A 2).
+  const setPair = (row: string, part: 'w' | 'e') => (v: string) =>
+    change((d) => {
+      if (row === 'other') return { ...d, other: '', otherPair: { ...(d.otherPair ?? {}), [part]: v } };
+      const was: ItemTyped = d.items[row] ?? { q: '', h: '' };
+      return { ...d, items: { ...d.items, [row]: { ...was, h: '', [part]: v } } };
+    });
+  // AM-557 2: the two fields stay level; a mistake's words stand under both.
+  const pairCells = (row: string, typed: PairTyped, nameId: string) => {
+    const errs = (['iw', 'ie'] as const).map((k) => [`${ids}-${k}_${row.replace(/[^\w-]/g, '_')}-e`, errorOf(`${k}:${row}`)] as const);
+    return (
+      <>
+        <span className="fp-pair fp-together">
+          <span className="fp-cell">
+            <span id={`${ids}-iwl-${row}`} className="fp-label">
+              {W.people}
+            </span>
+            {peopleField(`iw:${row}`, row, setPair(row, 'w'), `${nameId} ${ids}-iwl-${row}`)}
+          </span>
+          <span className="fp-cell">
+            <span id={`${ids}-iel-${row}`} className="fp-label">
+              {W.hoursEach}
+            </span>
+            {field(`ie:${row}`, typed.e ?? '', HOURS_EACH, setPair(row, 'e'), `${nameId} ${ids}-iel-${row}`, W.h, undefined, true)}
+          </span>
+        </span>
+        {errs.map(([id, err]) =>
+          err ? (
+            <span key={id} id={id} className="fp-err">
+              {err}
+            </span>
+          ) : null,
+        )}
+      </>
+    );
+  };
+  // Under a row: "Total 28 h" (the pair, or a total kept); one item alone: "All 33 h are on this item.".
+  const rowLine = (row: string) => {
+    const r = built.rows[row];
+    if (built.allHours === row) return <p className="fp-sub fp-total">{W.allOnItem(unitsText(built.peopleUnits, 2))}</p>;
+    return r && r.total !== null ? <p className="fp-sub fp-total">{W.total(unitsText(r.total, 2))}</p> : null;
   };
 
   const opened = new Set([...job.items.slice(0, OPEN_ITEMS).map((i) => i.id), ...draft.opened]);
@@ -366,16 +435,16 @@ export function ReportForm(props: {
                 {field(`p:${p.id}`, draft.people[p.id] ?? '', DAY_HOURS, (v) => change((d) => ({ ...d, people: { ...d.people, [p.id]: v } })), `${ids}-pn-${p.id}`, W.h)}
               </div>
             ))}
+            {/* AM-556 A 2: under "Who worked", the total. */}
+            {built.people > 0 && <p className="fp-sub fp-total">{W.whoTotal(built.people, unitsText(built.peopleUnits, 2))}</p>}
           </Block>
 
           <Block title={W.whatWasDone} id={`${ids}-what`}>
-            <p className="fp-sub fp-help">{W.workHoursHelp}</p>
             {job.items
               .filter((i) => opened.has(i.id))
               .map((i) => {
-                const typed = draft.items[i.id] ?? { q: '', h: '' };
-                const setItem = (part: 'q' | 'h') => (v: string) =>
-                  change((d) => ({ ...d, items: { ...d.items, [i.id]: { ...(d.items[i.id] ?? { q: '', h: '' }), [part]: v } } }));
+                const typed: ItemTyped = draft.items[i.id] ?? { q: '', h: '' };
+                const setQ = (v: string) => change((d) => ({ ...d, items: { ...d.items, [i.id]: { ...(d.items[i.id] ?? { q: '', h: '' }), q: v } } }));
                 return (
                   <div className="fp-item" key={i.id}>
                     <p id={`${ids}-it-${i.id}`} className="fp-name">
@@ -387,23 +456,11 @@ export function ReportForm(props: {
                         <span id={`${ids}-iql-${i.id}`} className="fp-label">
                           {W.today}
                         </span>
-                        {field(`iq:${i.id}`, typed.q, QUANTITY, setItem('q'), `${ids}-it-${i.id} ${ids}-iql-${i.id}`, i.unit)}
+                        {field(`iq:${i.id}`, typed.q, QUANTITY, setQ, `${ids}-it-${i.id} ${ids}-iql-${i.id}`, i.unit)}
                       </span>
-                      <span className="fp-cell">
-                        <span id={`${ids}-ihl-${i.id}`} className="fp-label">
-                          {W.workHours}
-                        </span>
-                        {field(
-                          `ih:${i.id}`,
-                          typed.h,
-                          CREW_HOURS,
-                          setItem('h'),
-                          `${ids}-it-${i.id} ${ids}-ihl-${i.id}`,
-                          W.h,
-                          built.allHours === i.id ? unitsText(built.peopleUnits, 2) : undefined,
-                        )}
-                      </span>
+                      {pairCells(i.id, typed, `${ids}-it-${i.id}`)}
                     </div>
+                    {rowLine(i.id)}
                   </div>
                 );
               })}
@@ -434,14 +491,8 @@ export function ReportForm(props: {
               <p id={`${ids}-other`} className="fp-name">
                 {W.otherWork}
               </p>
-              <div className="fp-pair">
-                <span className="fp-cell">
-                  <span id={`${ids}-ohl`} className="fp-label">
-                    {W.workHours}
-                  </span>
-                  {field('ih:other', draft.other, CREW_HOURS, (v) => change((d) => ({ ...d, other: v })), `${ids}-other ${ids}-ohl`, W.h)}
-                </span>
-              </div>
+              <div className="fp-pair">{pairCells('other', draft.otherPair ?? {}, `${ids}-other`)}</div>
+              {rowLine('other')}
             </div>
             {built.peopleUnits > 0 && built.items > 0 && (
               <p className="fp-sub fp-placed">{W.placed(unitsText(built.placedUnits, 2), unitsText(built.peopleUnits, 2))}</p>
@@ -671,17 +722,17 @@ export function ReportView({ report, job }: { report: StoredReport; job: JobDeta
         <>
           <h3>{W.whatWasDone}</h3>
           <ul className="fp-plain">
-            {report.items.map((i, n) =>
-              i.job_item_id === null ? (
-                <li key={n}>
-                  {W.otherWork} · {W.workHours} {shown(i.crew_hours)} {W.h}
-                </li>
-              ) : (
-                <li key={n}>
-                  {i.description} · {shown(i.quantity)} {unitOf(i.job_item_id)} · {W.workHours} {shown(i.crew_hours)} {W.h}
-                </li>
-              ),
-            )}
+            {report.items.map((i, n) => (
+              <li key={n}>
+                <span className="fp-block-line">
+                  {i.job_item_id === null
+                    ? `${W.otherWork} · ${W.total(shown(i.crew_hours))}`
+                    : `${i.description} · ${shown(i.quantity)} ${unitOf(i.job_item_id)} · ${W.total(shown(i.crew_hours))}`}
+                </span>
+                {/* AM-556 A 3: under the item's total, "4 people × 7 h" (the server's two numbers). AM-557 6: "Total", as the form says it. */}
+                {i.workers !== null && i.hours_each !== null && <span className="fp-block-line fp-sub">{W.peopleTimes(i.workers, shown(i.hours_each))}</span>}
+              </li>
+            ))}
           </ul>
         </>
       )}

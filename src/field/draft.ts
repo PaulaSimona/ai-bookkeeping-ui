@@ -12,6 +12,15 @@ const ID = /^[0-9a-f-]{36}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export type MachineRow = { row: string; id: string; item: string | null; h: string };
+/**
+ * An item as typed (AM-556 A 2): `q` the quantity; `w` "People", present only
+ * once he typed into it (absent: it follows "Who worked"); `e` "Hours each";
+ * `h` a total kept from a report sent before, or from a draft of the old kind,
+ * that did not divide into a pair: sent again until he types People or Hours each.
+ */
+export type ItemTyped = { q: string; h: string; w?: string; e?: string };
+/** Other work as typed: the same pair, no quantity (`h` of the old kind lives in Draft.other). */
+export type PairTyped = { w?: string; e?: string };
 
 export type Draft = {
   v: 1;
@@ -26,10 +35,14 @@ export type Draft = {
   why: string;
   note: string;
   people: Record<string, string>;
-  items: Record<string, { q: string; h: string }>;
+  items: Record<string, ItemTyped>;
   opened: string[]; // the items opened beyond the first five
-  other: string; // "Other work (travel, waiting)": hours only
+  other: string; // "Other work (travel, waiting)": a total kept (see ItemTyped.h)
+  otherPair?: PairTyped; // Other work's People and Hours each (AM-556 A 2)
   machines: MachineRow[];
+  // AM-556 A 2: 1 = items hold People × Hours each. Absent: a draft of the old
+  // kind, whose `h` and `other` are totals (read once by report.ts readOldDraft).
+  pairs?: 1;
 };
 
 /** The tag of a link: a hash of the secret, under its own label (so it is never the server's stored hash). */
@@ -53,14 +66,17 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /** A stored value as a Draft, or null when it is broken in any way. */
 export function asDraft(v: unknown): Draft | null {
   if (!isObj(v) || v.v !== 1) return null;
-  const { link, job, day, saved, key, replaces, worked, reason, why, note, people, items, opened, other, machines } = v;
+  const { link, job, day, saved, key, replaces, worked, reason, why, note, people, items, opened, other, otherPair, pairs, machines } = v;
   if (!isText(link) || !isText(job) || !ID.test(job) || !isText(day) || !DAY.test(day)) return null;
   if (typeof saved !== 'number' || !Number.isFinite(saved) || !isText(key) || !ID.test(key)) return null;
   if (!(replaces === null || (isText(replaces) && ID.test(replaces)))) return null;
   if (!(worked === null || worked === 'yes' || worked === 'no')) return null;
   if (!isText(reason) || !isText(why) || !isText(note) || !isText(other)) return null;
   if (!isObj(people) || !Object.entries(people).every(([k, x]) => ID.test(k) && isText(x))) return null;
-  if (!isObj(items) || !Object.entries(items).every(([k, x]) => ID.test(k) && isObj(x) && isText(x.q) && isText(x.h))) return null;
+  const pairOk = (x: Record<string, unknown>) => (x.w === undefined || isText(x.w)) && (x.e === undefined || isText(x.e));
+  if (!isObj(items) || !Object.entries(items).every(([k, x]) => ID.test(k) && isObj(x) && isText(x.q) && isText(x.h) && pairOk(x))) return null;
+  if (!(otherPair === undefined || (isObj(otherPair) && pairOk(otherPair)))) return null;
+  if (!(pairs === undefined || pairs === 1)) return null;
   if (!Array.isArray(opened) || !opened.every((x) => isText(x) && ID.test(x))) return null;
   if (!Array.isArray(machines)) return null;
   for (const m of machines) {
