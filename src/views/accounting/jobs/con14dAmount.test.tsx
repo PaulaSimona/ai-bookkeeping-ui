@@ -10,7 +10,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import { type StubJob } from '@/test/jobsStub';
 
 vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
@@ -171,7 +171,8 @@ describe('View: the tab is opened at the press', () => {
   const withPaper = async () => {
     const job = accept();
     const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-    await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+    await findJobHeading(job.job_number);
+    openRow('Work, prices and papers'); // CON-7U: the part stands in this row
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, pdf('signed.pdf'));
     await screen.findByText('signed.pdf');

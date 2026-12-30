@@ -26,6 +26,11 @@
 // the project's reference; the report waits for nothing of it) and, at the
 // end, "Undo the acceptance"; the Edit of a project held by a job keeps its
 // reference and customer as the job set them. Everybody else: no call more.
+// CON-7U (AM-550 C): once the job is found, the page is the job's page: the
+// project's heading, details and Edit ("Edit the project") stand at the end of
+// the row "Work, prices and papers", the report in the row "Costs in the
+// books". Every other page (no job, the job still found or not read, not the
+// owner, construction off) stays as it is.
 import { useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
@@ -38,6 +43,7 @@ import { formatIsoDate } from '@/utils/dates';
 import { takeJobHanded, type Handed, type Job } from '@/hooks/useJobs';
 import { useConstructionSettings } from '@/hooks/useConstructionSetup';
 import { JobOpened } from '@/views/accounting/jobs/JobOpened';
+import { T_EDIT_PROJECT } from '@/views/accounting/jobs/texts';
 import { JobPart, JobUndo, heldNumber, useProjectJob } from '@/views/accounting/jobs/JobPart';
 import { lineCategoryLabel } from './AssignControls';
 import { formatMoney } from './money';
@@ -383,65 +389,66 @@ const ProjectReportBody: FC<{
   const canEdit = project !== null && canWriteProjects(activeRole) && project.status !== 'archived';
   const shownTo = data?.window.to ?? '';
 
-  return (
-    <>
-      {project && (
-        <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="min-w-0 break-words text-[26px] font-semibold tracking-[-0.025em] text-gray-900">
-              {`${project.number} · ${project.name}`}
-            </h1>
-            {canEdit && !editing && (
-              <button
-                type="button"
-                aria-label={`Edit ${project.name}`}
-                className={`no-print ${secondaryButtonCls}`}
-                onClick={() => {
-                  setNotice(null);
-                  setEditing(true);
-                }}
-              >
-                Edit
-              </button>
-            )}
-          </div>
-          <dl role="group" aria-label="Project details" className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
-            <Detail term="Number">{project.number}</Detail>
-            <Detail term="Reference">{project.reference || NONE}</Detail>
-            <Detail term="Customer">{project.customer_name ?? NONE}</Detail>
-            <Detail term="Job type">{project.project_type_name ?? NONE}</Detail>
-            <Detail term="Status">
-              <StatusBadge variant={STATUS_VARIANT[project.status as ProjectStatus] ?? 'neutral'}>
-                {statusLabel(project.status)}
-              </StatusBadge>
-            </Detail>
-            <Detail term="Dates">
-              <span>{day(project.start_date)}</span>
-              {' – '}
-              <span>{day(project.end_date)}</span>
-            </Detail>
-          </dl>
-          <NoticeBanner notice={notice} className="mt-4" />
-          {canEdit && editing && (
-            <div className="no-print">
-              <ProjectForm
-                project={project}
-                heldBy={jobsOn ? heldNumber(pj) : null}
-                onAttempt={() => setNotice(null)}
-                onRefused={(refusal) => setNotice(noticeOf(refusal))}
-                onSaved={() => {
-                  setEditing(false);
-                  refetch();
-                }}
-                onClose={() => setEditing(false)}
-              />
-            </div>
+  const head = (level: 'h1' | 'h3') =>
+    project && (
+      <>
+        <div className={`flex flex-wrap items-start justify-between gap-3${level === 'h3' ? ' mt-8 border-t border-gray-200 pt-4' : ''}`}>
+          {level === 'h1' ? (
+            <h1 className="min-w-0 break-words text-[26px] font-semibold tracking-[-0.025em] text-gray-900">{`${project.number} · ${project.name}`}</h1>
+          ) : (
+            <h3 className="min-w-0 break-words text-base font-semibold text-gray-900">{`${project.number} · ${project.name}`}</h3>
           )}
-        </>
-      )}
+          {canEdit && !editing && (
+            <button
+              type="button"
+              aria-label={level === 'h1' ? `Edit ${project.name}` : undefined}
+              className={`no-print ${secondaryButtonCls}`}
+              onClick={() => {
+                setNotice(null);
+                setEditing(true);
+              }}
+            >
+              {level === 'h1' ? 'Edit' : T_EDIT_PROJECT}
+            </button>
+          )}
+        </div>
+        <dl role="group" aria-label="Project details" className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+          <Detail term="Number">{project.number}</Detail>
+          <Detail term="Reference">{project.reference || NONE}</Detail>
+          <Detail term="Customer">{project.customer_name ?? NONE}</Detail>
+          <Detail term="Job type">{project.project_type_name ?? NONE}</Detail>
+          <Detail term="Status">
+            <StatusBadge variant={STATUS_VARIANT[project.status as ProjectStatus] ?? 'neutral'}>
+              {statusLabel(project.status)}
+            </StatusBadge>
+          </Detail>
+          <Detail term="Dates">
+            <span>{day(project.start_date)}</span>
+            {' – '}
+            <span>{day(project.end_date)}</span>
+          </Detail>
+        </dl>
+        <NoticeBanner notice={notice} className="mt-4" />
+        {canEdit && editing && (
+          <div className="no-print">
+            <ProjectForm
+              project={project}
+              heldBy={jobsOn ? heldNumber(pj) : null}
+              onAttempt={() => setNotice(null)}
+              onRefused={(refusal) => setNotice(noticeOf(refusal))}
+              onSaved={() => {
+                setEditing(false);
+                refetch();
+              }}
+              onClose={() => setEditing(false)}
+            />
+          </div>
+        )}
+      </>
+    );
 
-      {jobsOn && <JobPart pj={pj} today={jobs?.today ?? null} onProject={refetch} />}
-
+  const report = (
+    <>
       <div className="mt-6">
         <DateRange from={from} to={to} shownTo={shownTo} onFrom={setFrom} onTo={setTo} />
         {data && <p className="mt-2 text-sm text-gray-600">{windowWords(data.window.from, data.window.to)}</p>}
@@ -468,6 +475,28 @@ const ProjectReportBody: FC<{
           <Disclosures items={data.disclosures} />
         </>
       )}
+    </>
+  );
+
+  // CON-7U: the job's page.
+  if (jobsOn && pj.state?.kind === 'job') {
+    return (
+      <JobPart
+        pj={pj}
+        today={jobs?.today ?? null}
+        onProject={refetch}
+        parts={{ project: head('h3'), costs: report, costsFact: data ? formatMoney(data.direct_cost.total) : null }}
+      />
+    );
+  }
+
+  return (
+    <>
+      {head('h1')}
+
+      {jobsOn && <JobPart pj={pj} today={jobs?.today ?? null} onProject={refetch} />}
+
+      {report}
       {jobsOn && <JobUndo pj={pj} onProject={refetch} />}
     </>
   );

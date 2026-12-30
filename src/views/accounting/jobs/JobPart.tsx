@@ -32,6 +32,15 @@
 // focus goes to the sentence that says what happened, or to the job's heading
 // (F-12); phones as the setup shows them, and how and when the client
 // accepted, with the note, in the head (F-14).
+//
+// CON-7U commit 1 (AM-550 B, C): the job's page says first what needs the
+// owner today, then three figures, then closed rows (JobRows.tsx). Every part
+// above stands in a row, unchanged inside: People and dates and the e-mail in
+// "Crew and foreman's link"; the head's details, the items, the paper, Close
+// the job, Undo the acceptance and the project (with "Edit the project") in
+// "Work, prices and papers"; the daily reports in their row; the project's
+// report in "Costs in the books". The head: the job's name, "Job … · client",
+// its state.
 import { createContext, useContext, useEffect, useId, useRef, useState, type FC, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
@@ -68,9 +77,12 @@ import { Banner, ConfirmDialog, Field, button2Cls, buttonCls, fieldCls, linkCls,
 import { PeopleFields, emailWords, useJobLists, type PeopleValues } from './PeopleFields';
 import { PaperPicker, usePaper } from './PaperParts';
 import * as T from './texts';
-import { DailyReports } from './DailyReports';
+import { DailyReports, useDailyDays, type Ask } from './DailyReports';
 import { ForemanLink } from './ForemanLink';
+import { T_FILL_IN, T_COPY_LINK, T_DAILY_REPORTS, firstName } from './reportTexts';
 import { T_REPORTED } from './reportTexts';
+import { Figures, LinkSaid, NeedsYou, Row, SecondButton, missingLine, useLinkCopy, useRows, type Line } from './JobRows';
+import { useJobPreview } from '@/hooks/useProgressInvoice';
 
 // ── Finding the job and holding it ───────────────────────────────────────────
 type JobState = { kind: 'loading' } | { kind: 'none' } | { kind: 'failed' } | { kind: 'job'; job: Job };
@@ -189,7 +201,16 @@ const fieldProblems = (res: Res, fields: string[]): { at: Record<string, string>
 };
 
 // ── The part ─────────────────────────────────────────────────────────────────
-export const JobPart: FC<{ pj: ProjectJob; today: string | null; onProject: () => void }> = ({ pj, today, onProject }) => {
+// CON-7U: what the project's page hands to the job's page: the project's
+// heading, details and Edit (row "Work, prices and papers", at the end), and
+// its report (row "Costs in the books", with its short fact).
+export interface ProjectParts {
+  project: ReactNode;
+  costs: ReactNode;
+  costsFact: string | null;
+}
+
+export const JobPart: FC<{ pj: ProjectJob; today: string | null; onProject: () => void; parts?: ProjectParts }> = ({ pj, today, onProject, parts }) => {
   const { state } = pj;
   if (!state || state.kind === 'none') return null;
   if (state.kind === 'loading') return <p className="mt-6 text-sm text-gray-500">{T.T_JOB_LOADING}</p>;
@@ -207,7 +228,7 @@ export const JobPart: FC<{ pj: ProjectJob; today: string | null; onProject: () =
       </Card>
     );
   }
-  return <JobView key={state.job.id} job={state.job} pj={pj} today={today} onProject={onProject} />;
+  return <JobView key={state.job.id} job={state.job} pj={pj} today={today} onProject={onProject} parts={parts} />;
 };
 
 const Detail: FC<{ term: string; children: ReactNode }> = ({ term, children }) => (
@@ -217,7 +238,7 @@ const Detail: FC<{ term: string; children: ReactNode }> = ({ term, children }) =
   </div>
 );
 
-const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: () => void }> = ({ job, pj, today, onProject }) => {
+const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: () => void; parts?: ProjectParts }> = ({ job, pj, today, onProject, parts }) => {
   const open = job.status === 'open';
   const undone = job.status === 'undone';
   // A word after a write: what the server answered, or that the answer was
@@ -230,6 +251,14 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
   const peopleRef = useRef<HTMLHeadingElement>(null);
   const differs = job.items_total !== job.contract_amount;
   const orgRef = useOrgNow();
+  const rows = useRows();
+  // CON-7U: the days, read once for "Needs you today" and the row (not an undone job).
+  const days = useDailyDays(job.id, !undone);
+  const [ask, setAsk] = useState<Ask>(null);
+  // The preview with {} (AM-551 A): invoiced, left (not an undone job).
+  const [previewRound] = useState(0);
+  const preview = useJobPreview(job.id, !undone, previewRound);
+  const link = useLinkCopy(job.foreman);
 
   const take = (next: Job) => {
     pj.setJob(next);
@@ -259,15 +288,40 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
     announce(words, true);
   };
 
+  // ── Needs you today (open job only) ──
+  const lines: Line[] = [];
+  const missing = open ? missingLine(days.value, job) : null;
+  if (missing) {
+    lines.push({
+      key: 'missing',
+      words: missing.words,
+      button: (
+        <SecondButton
+          words={T_FILL_IN}
+          onPress={() => {
+            rows.open('reports', false);
+            if (missing.day) setAsk((a) => ({ day: missing.day!, n: (a?.n ?? 0) + 1 }));
+          }}
+        />
+      ),
+    });
+  }
+  // AM-553 B 3: "none" or "new" on an open job; the link is never read before a press.
+  if (open && job.foreman && (job.foreman_link === 'none' || job.foreman_link === 'new')) {
+    lines.push({ key: 'link', words: T.sendTheLink(firstName(job.foreman.full_name)), button: <SecondButton words={T_COPY_LINK} busy={link.busy} onPress={() => void link.copy()} /> });
+  }
+
+  const counts = (days.value.kind === 'days' ? days.value.pages[days.value.pages.length - 1].reports : null) ?? job.reports ?? null;
+
   return (
     <Answered.Provider value={pj.answered}>
-      <section aria-labelledby={JOB_TITLE_ID} className="mt-6">
-        <Card padding>
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 id={JOB_TITLE_ID} ref={titleRef} tabIndex={-1} className="text-lg font-semibold text-gray-900 focus:outline-none">
-              {T.jobTitle(job.job_number)}
-            </h2>
-            <span className="min-w-0 break-words text-sm text-gray-800">{job.job_name}</span>
+      <section aria-labelledby={JOB_TITLE_ID} className="mt-2">
+        <div>
+          <h1 id={JOB_TITLE_ID} ref={titleRef} tabIndex={-1} className="break-words text-[28px] font-semibold leading-tight tracking-[-0.025em] text-gray-900 focus:outline-none">
+            {job.job_name}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="min-w-0 break-words text-base text-gray-800">{T.jobLine(job.job_number, job.client_name)}</span>
             <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800">{T.STATE_WORDS[job.status] ?? job.status}</span>
           </div>
           {undone && (
@@ -278,76 +332,97 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
               </Link>
             </p>
           )}
-          <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Detail term={T.T_CLIENT}>{job.client_name || T.T_NONE}</Detail>
-            <Detail term={T.T_SITE}>{job.site_address || T.T_NONE}</Detail>
-            <Detail term={T.T_ESTIMATE}>
-              <Link to={`${estimatePath(job.estimate_id)}?v=${job.version_no}`} className={linkCls}>
-                {T.estimateVersion(job.estimate_number, job.version_no)}
-              </Link>
-            </Detail>
-            {differs ? (
-              <>
-                <Detail term={`${T.T_CONTRACT} · ${T.T_ACCEPTED_AMOUNT}`}>{money(job.contract_amount)}</Detail>
-                <Detail term={`${T.T_CONTRACT} · ${T.T_ITEMS_SUM}`}>{money(job.items_total)}</Detail>
-              </>
-            ) : (
-              <Detail term={T.T_CONTRACT}>{money(job.contract_amount)}</Detail>
-            )}
-            <Detail term={T.T_HOLDBACK}>{T.percentWords(job.holdback_percent)}</Detail>
-            <Detail term={T.T_DAYS_TO_PAY}>{String(job.payment_days)}</Detail>
-            <Detail term={T.T_PO_NUMBER}>{job.client_po || T.T_NONE}</Detail>
-          </dl>
-          {/* F-14: how and when the client accepted, and the note the foreman got. */}
-          {job.acceptance_date && <p className="mt-3 text-sm text-gray-800">{T.acceptedBy(job.acceptance_kind, longDay(job.acceptance_date))}</p>}
-          {job.note && (
-            <dl className="mt-3">
-              <Detail term={T.T_JOB_NOTE}>
-                <span className="whitespace-pre-line">{job.note}</span>
-              </Detail>
-            </dl>
-          )}
           {said && (
             <p ref={saidRef} tabIndex={-1} role={said.alert ? 'alert' : 'status'} className="mt-4 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-900 focus:outline-none">
               {said.words}
             </p>
           )}
-        </Card>
+        </div>
 
-        <People
-          job={job}
-          open={open}
-          editing={editing}
-          onEditing={setEditing}
-          headingRef={peopleRef}
-          onJob={take}
-          onClear={clear}
-          onAnnounce={announce}
-          onState={onState}
-          onOffer={setOffer}
-        />
-        {open && <Email job={job} offer={offer} onOffer={setOffer} onJob={take} onState={onState} />}
-        <PaperOfJob job={job} undone={undone} onJob={take} onState={onState} />
-        <Items job={job} />
-        {!undone && (
-          <Closing
-            job={job}
-            pj={pj}
-            today={today}
-            onJob={take}
-            onClear={clear}
-            onAnnounce={announce}
-            onState={onState}
-            onChangePeople={() => {
-              pj.setCloseOpen(false);
-              setEditing(true);
-              focusLater(() => peopleRef.current);
-            }}
-          />
-        )}
+        <NeedsYou lines={lines} after={<LinkSaid said={link.said} byHand={link.byHand} />} />
+        <Figures job={job} preview={undone ? { kind: 'failed' } : preview} />
+
+        <Card className="mt-5">
+          {!undone && (
+            <Row k="reports" rows={rows} title={T_DAILY_REPORTS} fact={counts ? T.reportsFact(counts.sent, counts.missing) : null}>
+              {/* CON-6O (AM-542 D): the daily reports (not an undone job). */}
+              <DailyReports job={job} days={days} ask={ask} onJobChanged={() => void rereadJob()} />
+            </Row>
+          )}
+          <Row k="crew" rows={rows} title={T.T_ROW_CREW} fact={job.foreman?.full_name ?? T.T_NO_FOREMAN}>
+            <People
+              job={job}
+              open={open}
+              editing={editing}
+              onEditing={setEditing}
+              headingRef={peopleRef}
+              onJob={take}
+              onClear={clear}
+              onAnnounce={announce}
+              onState={onState}
+              onOffer={setOffer}
+            />
+            {open && <Email job={job} offer={offer} onOffer={setOffer} onJob={take} onState={onState} />}
+          </Row>
+          <Row k="work" rows={rows} title={T.T_ROW_WORK} fact={T.itemsFact(job.items.length, job.client_po)}>
+            <Card padding className="mt-4">
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Detail term={T.T_CLIENT}>{job.client_name || T.T_NONE}</Detail>
+                <Detail term={T.T_SITE}>{job.site_address || T.T_NONE}</Detail>
+                <Detail term={T.T_ESTIMATE}>
+                  <Link to={`${estimatePath(job.estimate_id)}?v=${job.version_no}`} className={linkCls}>
+                    {T.estimateVersion(job.estimate_number, job.version_no)}
+                  </Link>
+                </Detail>
+                {differs ? (
+                  <>
+                    <Detail term={`${T.T_CONTRACT} · ${T.T_ACCEPTED_AMOUNT}`}>{money(job.contract_amount)}</Detail>
+                    <Detail term={`${T.T_CONTRACT} · ${T.T_ITEMS_SUM}`}>{money(job.items_total)}</Detail>
+                  </>
+                ) : (
+                  <Detail term={T.T_CONTRACT}>{money(job.contract_amount)}</Detail>
+                )}
+                <Detail term={T.T_HOLDBACK}>{T.percentWords(job.holdback_percent)}</Detail>
+                <Detail term={T.T_DAYS_TO_PAY}>{String(job.payment_days)}</Detail>
+                <Detail term={T.T_PO_NUMBER}>{job.client_po || T.T_NONE}</Detail>
+              </dl>
+              {/* F-14: how and when the client accepted, and the note the foreman got. */}
+              {job.acceptance_date && <p className="mt-3 text-sm text-gray-800">{T.acceptedBy(job.acceptance_kind, longDay(job.acceptance_date))}</p>}
+              {job.note && (
+                <dl className="mt-3">
+                  <Detail term={T.T_JOB_NOTE}>
+                    <span className="whitespace-pre-line">{job.note}</span>
+                  </Detail>
+                </dl>
+              )}
+            </Card>
+            <Items job={job} />
+            <PaperOfJob job={job} undone={undone} onJob={take} onState={onState} />
+            {!undone && (
+              <Closing
+                job={job}
+                pj={pj}
+                today={today}
+                onJob={take}
+                onClear={clear}
+                onAnnounce={announce}
+                onState={onState}
+                onChangePeople={() => {
+                  pj.setCloseOpen(false);
+                  setEditing(true);
+                  rows.open('crew', false);
+                  focusLater(() => peopleRef.current);
+                }}
+              />
+            )}
+            <JobUndo pj={pj} onProject={onProject} />
+            {parts?.project}
+          </Row>
+          <Row k="costs" rows={rows} title={T.T_ROW_COSTS} fact={parts?.costsFact ?? null}>
+            {parts?.costs}
+          </Row>
+        </Card>
       </section>
-      {/* CON-6O (AM-542 D): the daily reports, below the job (not an undone one). */}
-      {!undone && <DailyReports job={job} onJobChanged={() => void rereadJob()} />}
     </Answered.Provider>
   );
 };

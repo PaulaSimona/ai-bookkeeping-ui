@@ -10,7 +10,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { LOST, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, LOST, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import type { StubJob } from '@/test/jobsStub';
 import { seedMachine, seedPerson, seedPersonRate } from '@/test/constructionStub';
 import { constructionOrg } from '@/test/estimatesHarness';
@@ -55,7 +55,8 @@ const accept = (over: Record<string, unknown> = {}, est = maple.e): StubJob => {
 };
 const openProject = async (job: StubJob) => {
   const view = renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
+  openRow('Daily reports'); // CON-7U: the part stands in this row
   await waitFor(() => expect(within(days()).queryByText('Loading the daily reports…')).toBeNull());
   return view;
 };
@@ -153,7 +154,8 @@ describe('Fill in (D 3)', () => {
     await screen.findByRole('heading', { level: 4, name: 'Report of Monday, Dec 28, 2026' });
     await waitFor(() => expect(dayRow('Monday, Dec 28').textContent).toMatch(/^Monday, Dec 28, 2026Sent/));
     await waitFor(() => expect(within(days()).getByText('Sent 1 · No work 0 · Missing 19')).toBeTruthy());
-    const part = screen.getByRole('heading', { level: 2, name: /^Job / }).closest('section') as HTMLElement;
+    openRow('Work, prices and papers'); // CON-7U: the items stand in this row
+    const part = screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement;
     await waitFor(() => expect(within(within(part).getByRole('table')).getAllByRole('row')[1].textContent).toContain(`12 ${first.unit}`));
     void gone;
   });

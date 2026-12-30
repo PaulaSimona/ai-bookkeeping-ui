@@ -14,7 +14,11 @@
 // are read again. A closed job: everything to read, nothing to fill in.
 //
 // An answer after another business was chosen does nothing (useOrgNow).
-import { useId, useRef, useState, type FC } from 'react';
+//
+// CON-7U (AM-550 C): the job's page reads the days (useDailyDays) and hands
+// them in, so "Needs you today" and this row read them once; its "Fill in"
+// (`ask`) opens the form of that day here. Nothing else changes inside.
+import { useEffect, useId, useRef, useState, type FC } from 'react';
 import { Card } from '@/components/t2/Card';
 import { DAYS_AT_ONCE, useJobDays, useReport, type Day, type DayReport, type Report } from '@/hooks/useDailyReports';
 import type { Job } from '@/hooks/useJobs';
@@ -159,9 +163,18 @@ const DayRow: FC<{
   );
 };
 
-export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job, onJobChanged }) => {
+// The job's days, read once for the whole page; `reread` after a store.
+export const useDailyDays = (jobId: string, on: boolean) => {
   const [revision, setRevision] = useState(0);
-  const { value, loadNext, retry } = useJobDays(job.id, revision);
+  const days = useJobDays(jobId, revision, on);
+  return { ...days, reread: () => setRevision((n) => n + 1) };
+};
+export type DailyDays = ReturnType<typeof useDailyDays>;
+// "Fill in" pressed elsewhere on the page: that day's form opens here (`n` counts the presses).
+export type Ask = { day: string; n: number } | null;
+
+export const DailyReports: FC<{ job: Job; days: DailyDays; ask?: Ask; onJobChanged?: () => void }> = ({ job, days: read, ask = null, onJobChanged }) => {
+  const { value, loadNext, retry } = read;
   const [shown, setShown] = useState(DAYS_AT_ONCE);
   const [opened, setOpened] = useState<Opened>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -184,11 +197,23 @@ export const DailyReports: FC<{ job: Job; onJobChanged?: () => void }> = ({ job,
   };
   const stored = (r: Report, day: string) => {
     setOpened({ kind: 'report', from: r.id, reportId: r.id, day, handed: r, said: R.T_SAVED });
-    setRevision((n) => n + 1);
+    read.reread();
     onJobChanged?.();
     // The focus goes to the word that says what happened.
     focusLater(() => document.getElementById(DAILY_REPORTS_ID)?.querySelector<HTMLElement>('[role="status"]'));
   };
+
+  // CON-7U: the form of the asked day opens (shown, if it was further down).
+  const askN = ask?.n ?? 0;
+  useEffect(() => {
+    if (!ask || !canWrite) return;
+    const at = days.findIndex((d) => d.day === ask.day);
+    if (at >= shown) setShown(Math.ceil((at + 1) / DAYS_AT_ONCE) * DAYS_AT_ONCE);
+    opener.current = null;
+    setOpened({ kind: 'fill', from: ask.day, day: ask.day });
+    // Only a new press opens it again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askN]);
 
   return (
     <section id={DAILY_REPORTS_ID} aria-labelledby={`${DAILY_REPORTS_ID}-title`} className="mt-4">

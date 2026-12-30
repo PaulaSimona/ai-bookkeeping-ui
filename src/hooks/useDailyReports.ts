@@ -202,13 +202,15 @@ export type DaysState =
   | { kind: 'failed' }
   | { kind: 'days'; pages: DaysPage[]; more: 'idle' | 'loading' | 'failed' };
 
-export const useJobDays = (jobId: string, revision: number) => {
+// CON-7U: `on` false (an undone job) reads nothing.
+export const useJobDays = (jobId: string, revision: number, on = true) => {
   const orgRef = useOrgNow();
   const [round, setRound] = useState(0);
   const key = `${jobId}|${revision}|${round}`;
   const [held, setHeld] = useState<{ key: string; value: DaysState } | null>(null);
 
   useEffect(() => {
+    if (!on) return undefined;
     let gone = false;
     const org = orgRef.current;
     setHeld((prev) => (prev && prev.key.startsWith(`${jobId}|`) && prev.value.kind === 'days' ? { key, value: prev.value } : { key, value: { kind: 'loading' } }));
@@ -221,7 +223,7 @@ export const useJobDays = (jobId: string, revision: number) => {
     };
     // `key` carries the job, the revision and the round.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, on]);
 
   const value: DaysState = held && held.key === key ? held.value : { kind: 'loading' };
   const loadNext = async () => {

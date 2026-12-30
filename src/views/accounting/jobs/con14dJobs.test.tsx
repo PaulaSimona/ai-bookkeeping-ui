@@ -5,7 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/utils/api';
-import { renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
+import { findJobHeading, openRow, renderJobs, seedMapleJob, wireJobs, type ApiMock, type JobWired } from '@/test/jobsHarness';
 import { type StubJob } from '@/test/jobsStub';
 import { type StubEstimate } from '@/test/estimatesStub';
 
@@ -85,9 +85,11 @@ const accept = (over: Record<string, unknown> = {}): StubJob => {
 };
 const openProject = async (job: StubJob) => {
   renderJobs({ path: `/accounting/projects/${job.project.id}` });
-  await screen.findByRole('heading', { level: 2, name: `Job ${job.job_number}` });
+  await findJobHeading(job.job_number);
+  openRow("Crew and foreman's link"); // CON-7U: the part stands in this row
 };
-const part = () => screen.getByRole('heading', { level: 2, name: /^Job / }).closest('section') as HTMLElement;
+// CON-7U (AM-550 C 1): the job's heading is its name (h1).
+const part = () => screen.getByRole('heading', { level: 1 }).closest('section') as HTMLElement;
 const dd = (term: string) => within(part()).getByText(term, { selector: 'dt' }).nextElementSibling!.textContent;
 const openChange = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Change' }));

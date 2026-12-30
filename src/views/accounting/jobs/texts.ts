@@ -216,3 +216,21 @@ export const heldBy = (number: string) => `Set by job ${number}.`;
 export const T_OPEN_PROJECT = 'Open the project';
 export const T_PHONE = 'Phone';
 export const T_EMAIL_ADDRESS = 'E-mail';
+
+// ── CON-7U commit 1: the job's page (AM-550 C) ───────────────────────────────
+export const jobLine = (number: string, client: string) => (client ? `Job ${number} · ${client}` : `Job ${number}`);
+export const T_NEEDS_YOU = 'Needs you today';
+export const missingDay = (day: string) => `No daily report for ${day}`;
+export const missingCount = (n: number) => (n === 1 ? '1 daily report is missing' : `${n} daily reports are missing`);
+// AM-553 B 4: the same words for a woman or a man.
+export const sendTheLink = (first: string) => `Send ${first} the link`;
+export const T_FIG_CONTRACT = 'Contract';
+export const T_FIG_INVOICED = 'Invoiced';
+export const T_FIG_LEFT = 'Left';
+export const T_ROW_INVOICES = 'Invoices';
+export const T_ROW_CREW = "Crew and foreman's link";
+export const T_ROW_WORK = 'Work, prices and papers';
+export const T_ROW_COSTS = 'Costs in the books';
+export const reportsFact = (sent: number, missing: number) => `${sent} sent, ${missing} missing`;
+export const itemsFact = (n: number, po: string) => `${n === 1 ? '1 item' : `${n} items`}${po ? `, PO ${po}` : ''}`;
+export const T_EDIT_PROJECT = 'Edit the project';

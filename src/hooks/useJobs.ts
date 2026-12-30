@@ -126,6 +126,10 @@ export interface Job {
   items: JobItem[];
   // CON-6 (AM-532 H), the owner's answer: the days sent, without work and missing.
   reports?: { sent: number; no_work: number; missing: number };
+  // AM-553 A 3 (CON-7b commit 4), the owner's answer of one job: the foreman's
+  // link as its row says ("off": not switched on on the server; "none": no live
+  // link; "new": nobody opened it yet; "used"); null without a foreman.
+  foreman_link?: 'off' | 'none' | 'new' | 'used' | null;
 }
 // job_serializers.owner_row: one row of jobs/.
 export interface JobRow {
