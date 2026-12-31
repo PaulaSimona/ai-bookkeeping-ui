@@ -187,8 +187,9 @@ describe('point 1: under 768 px each line is a block', () => {
     expect(list.className).toBe(PHONE_ONLY);
     const items = within(list).getAllByRole('listitem');
     expect(items.map((li) => li.textContent)).toEqual([
-      '2026-12-22Electronic funds transfer (EFT)$123,456.78',
-      '2026-12-23—$50.00',
+      // INV-5U (AM-558 C 3): the dates in words (was 2026-12-22, 2026-12-23).
+      'Dec 22, 2026Electronic funds transfer (EFT)$123,456.78',
+      'Dec 23, 2026—$50.00',
     ]);
     expect(items[0].className).toContain('flex-wrap');
   });
@@ -217,12 +218,14 @@ describe('point 2: under 768 px the title alone, the buttons below it', () => {
     }
   });
 
-  it('an issued invoice: every button at least 44 px high, the order as before', async () => {
+  // INV-5U (AM-558 C 3): after "Issue" the blue button is "Send", first on a phone (was: no button first).
+  it('an issued invoice: every button at least 44 px high; Send first, the others in their order', async () => {
     await open(invoice());
     for (const name of ['PDF', 'Send', 'Record payment', 'Credit note', 'Void']) {
       const b = screen.getByRole('button', { name });
       expect(b.className.split(' ')).toContain('not-print:max-md:min-h-11');
-      expect(b.className).not.toContain('order-first');
+      if (name === 'Send') expect(b.className.split(' ')).toContain('not-print:max-md:order-first');
+      else expect(b.className).not.toContain('order-first');
     }
   });
 

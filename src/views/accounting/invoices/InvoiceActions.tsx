@@ -5,7 +5,7 @@
 // dialog stays open so the user can correct and retry). Success + PDF feedback
 // render via a LOCAL toast (BankConnections convention) — the global useToast is
 // dead (unrendered) and deliberately NOT used here. Money is display-only.
-import { type FC, type ReactNode, useCallback, useRef, useState } from 'react';
+import { type FC, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { Card } from '@/components/t2/Card';
@@ -26,6 +26,16 @@ import {
 import type { AccountType } from '@/types/account';
 import type { InvoiceLineInput, SalesInvoice, TaxTreatment } from '@/types/salesInvoice';
 import { LINE_ROW, PHONE_FIELD, PHONE_FULL, PHONE_LABEL, PHONE_LABELLED } from './InvoiceForm';
+import {
+  SEND_ANSWER_ACCOUNTANT,
+  onItsWay,
+  SEND_ANSWER_OWNER,
+  SEND_HINT,
+  SEND_NO_ADDRESS,
+  SEND_TITLE,
+  SEND_TO,
+  sendOnlyThisTime,
+} from './invoiceWords';
 
 // S98 G61d (AM-493): the bar's buttons on a phone (under 768 px, never on
 // paper): each at least 44 px high, the main one (Issue) first. From 768 px up
@@ -42,7 +52,11 @@ interface Props {
   invoice: SalesInvoice;
   canWrite: boolean;
   counterpartyEmail?: string;
+  // AM-559 B: the owner's answer line, or the accountant's.
+  owner?: boolean;
   onChanged: () => void;
+  // AM-562 2: the read after a send, which keeps the page (a failed one changes nothing).
+  onSent?: () => void;
 }
 
 const detailOf = (res: any, fallback = 'That action could not be completed.'): string =>
@@ -71,7 +85,7 @@ export const LocalToast: FC<{ toast: ToastFeedback | null }> = ({ toast }) => {
 const InlineError: FC<{ error?: string | null }> = ({ error }) =>
   error ? <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null;
 
-export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEmail, onChanged }) => {
+export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEmail, owner = false, onChanged, onSent }) => {
   const navigate = useNavigate();
   const { openPdf, isOpening } = useInvoicePdf();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -79,6 +93,15 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
   const [feedback, setFeedback] = useState<ToastFeedback | null>(null);
   const [busy, setBusy] = useState(false);
   const timer = useRef<number | null>(null);
+  // INV-5U (AM-558 C 4): one send at a time; the focus back on "Send" when its dialog closes.
+  const sending = useRef(false);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const [sentId, setSentId] = useState<string | null>(null);
+  const lastDialog = useRef<Dialog>(null);
+  useEffect(() => {
+    if (lastDialog.current === 'send' && dialog === null) sendButton.current?.focus();
+    lastDialog.current = dialog;
+  }, [dialog]);
 
   const flash = useCallback((message: string, variant: ToastFeedback['variant']) => {
     if (timer.current) window.clearTimeout(timer.current);
@@ -94,6 +117,9 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
   const isIssuedLike = ['issued', 'sent', 'partial', 'paid'].includes(invoice.status);
   const canVoid = invoice.status === 'issued' || invoice.status === 'sent';
   const canPay = ['issued', 'sent', 'partial'].includes(invoice.status);
+  // AM-562 2: once the server took "Send" (202), "Send" is the second kind,
+  // also while the server still says Issued (its mail thread marks it a moment later).
+  const sendIsMain = invoice.status === 'issued' && sentId !== invoice.id;
 
   const pdfLabel = isDraft ? 'Preview (draft)' : 'PDF';
 
@@ -119,6 +145,19 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
     }
   };
 
+  const send = async (recipient: string) => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await run(() => sendInvoice(invoice.id, recipient), onItsWay(recipient), () => {
+        setSentId(invoice.id);
+        (onSent ?? onChanged)();
+      });
+    } finally {
+      sending.current = false;
+    }
+  };
+
   const doPdf = async () => {
     const r = await openPdf(invoice.id);
     if (!r.ok) flash(r.detail ?? 'Could not open the PDF.', 'error');
@@ -137,7 +176,8 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
         )}
         {canWrite && isIssuedLike && (
           <>
-            <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('send')}>Send</button>
+            {/* INV-5U (AM-558 C 3): after "Issue" the blue button is "Send"; after "Send" there is none. */}
+            <button ref={sendButton} className={sendIsMain ? primaryBtn + PHONE_BTN + PHONE_MAIN : secondaryBtn + PHONE_BTN} onClick={() => openDialog('send')}>Send</button>
             {canPay && <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('payment')}>Record payment</button>}
             <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('credit')}>Credit note</button>
             {canVoid && <button className={secondaryBtn + PHONE_BTN} onClick={() => openDialog('void')}>Void</button>}
@@ -181,8 +221,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyEma
         )}
 
         {dialog === 'send' && (
-          <SendDialog busy={busy} error={dialogError} placeholder={counterpartyEmail} onClose={closeDialog}
-            onConfirm={(recipient) => run(() => sendInvoice(invoice.id, recipient || undefined), 'Send queued.')} />
+          <SendDialog busy={busy} error={dialogError} clientEmail={counterpartyEmail} owner={owner} onClose={closeDialog} onConfirm={send} />
         )}
       </div>
 
@@ -263,21 +302,66 @@ const PaymentDialog: FC<{ busy: boolean; error?: string | null; onClose: () => v
 
 // ── Send ────────────────────────────────────────────────────────────────────
 
-const SendDialog: FC<{ busy: boolean; error?: string | null; placeholder?: string; onClose: () => void; onConfirm: (recipient: string) => void }> = ({ busy, error, placeholder, onClose, onConfirm }) => {
-  const [recipient, setRecipient] = useState('');
+// INV-5U (AM-558 C 4, AM-559 B): one field "Send to", filled with the
+// client's address; what is typed here changes this sending only, and says so
+// when it differs (capitals aside). Under it, where the client's answer goes.
+// The field has the focus; Enter sends; Escape and Cancel close. An address
+// the field's own e-mail check refuses is not sent.
+const SendDialog: FC<{
+  busy: boolean;
+  error?: string | null;
+  clientEmail?: string;
+  owner: boolean;
+  onClose: () => void;
+  onConfirm: (recipient: string) => void;
+}> = ({ busy, error, clientEmail, owner, onClose, onConfirm }) => {
+  const client = (clientEmail ?? '').trim();
+  const [to, setTo] = useState(client);
+  const typed = to.trim();
+  const differs = client !== '' && typed !== '' && typed.toLowerCase() !== client.toLowerCase();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busy || !typed) return;
+    if (!e.currentTarget.checkValidity()) {
+      e.currentTarget.reportValidity();
+      return;
+    }
+    onConfirm(typed);
+  };
   return (
-    <Modal title="Send invoice" onClose={onClose}>
-      <p className="mb-2 text-sm text-gray-600">
-        The issued PDF is emailed to the customer. Leave blank to use the customer's invoice email;
-        or enter a different address to change the delivery route (the PDF is unchanged).
-      </p>
-      <label className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-gray-500">Recipient (optional override)</span>
-        <input className={inputCls} type="email" placeholder={placeholder || 'customer@example.com'}
-          value={recipient} onChange={(e) => setRecipient(e.target.value)} />
-      </label>
-      <InlineError error={error} />
-      <DialogButtons busy={busy} confirmLabel="Send" onCancel={onClose} onConfirm={() => onConfirm(recipient.trim())} />
+    <Modal title={SEND_TITLE} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label htmlFor="invoice-send-to" className="text-xs font-medium text-gray-500">{SEND_TO}</label>
+        <input
+          id="invoice-send-to"
+          className={`${inputCls} mt-1 w-full`}
+          type="email"
+          required
+          autoFocus
+          autoComplete="email"
+          aria-describedby="invoice-send-to-where invoice-send-to-only invoice-send-to-answer"
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+        />
+        <p id="invoice-send-to-where" className="mt-1.5 text-sm text-gray-600">{client ? SEND_HINT : SEND_NO_ADDRESS}</p>
+        {differs && <p id="invoice-send-to-only" className="mt-1 text-sm text-amber-800">{sendOnlyThisTime(client)}</p>}
+        <p id="invoice-send-to-answer" className="mt-1.5 text-sm text-gray-500">{owner ? SEND_ANSWER_OWNER : SEND_ANSWER_ACCOUNTANT}</p>
+        <InlineError error={error} />
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className={secondaryBtn} onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className={primaryBtn} disabled={busy || !typed}>{busy ? 'Working…' : 'Send'}</button>
+        </div>
+      </form>
     </Modal>
   );
 };

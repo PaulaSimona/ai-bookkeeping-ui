@@ -3,7 +3,7 @@
 // functions use the wrapped api client (auto JWT + X-Org-Id). The interceptor
 // RESOLVES non-401 errors, so callers status-check the resolved response — never
 // rely on catch. No money math anywhere here (display strings only).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
 import type {
   InvoiceCreatePayload,
@@ -22,28 +22,36 @@ export const useSalesInvoice = (id: string | undefined) => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  // INV-5U (AM-562 2): a reread keeps the page as it is while it reads, and
+  // a failed one changes nothing (only a good answer replaces the invoice).
+  const quiet = useRef(false);
 
-  const refetch = useCallback(() => setRevision((r) => r + 1), []);
+  const refetch = useCallback(() => { quiet.current = false; setRevision((r) => r + 1); }, []);
+  const reread = useCallback(() => { quiet.current = true; setRevision((r) => r + 1); }, []);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
-    setIsLoading(true);
-    setError(null);
+    const keep = quiet.current;
+    quiet.current = false;
+    if (!keep) {
+      setIsLoading(true);
+      setError(null);
+    }
     api.get(`${BASE}${id}/`)
       .then((res) => {
         if (cancelled || res == null) return;
         if (res.status === 200) setInvoice(res.data as SalesInvoice);
-        else { setInvoice(null); setError(res.data?.detail ?? 'Failed to load invoice'); }
+        else if (!keep) { setInvoice(null); setError(res.data?.detail ?? 'Failed to load invoice'); }
       })
       .catch((err) => {
-        if (!cancelled) setError(err?.response?.data?.detail ?? 'Failed to load invoice');
+        if (!cancelled && !keep) setError(err?.response?.data?.detail ?? 'Failed to load invoice');
       })
       .finally(() => { if (!cancelled) setIsLoading(false); });
     return () => { cancelled = true; };
   }, [id, revision]);
 
-  return { invoice, isLoading, error, refetch };
+  return { invoice, isLoading, error, refetch, reread };
 };
 
 // ── Counterparty options (name lookup + create-form picker) ────────────────────
