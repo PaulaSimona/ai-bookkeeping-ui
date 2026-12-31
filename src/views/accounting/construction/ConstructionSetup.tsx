@@ -36,6 +36,7 @@ import { MachinesSection } from './MachinesSection';
 import { OvertimeSection } from './OvertimeSection';
 import { goToPart, linkCls } from './parts';
 import { PeopleSection, personAnchor } from './PeopleSection';
+import { ScheduleSection } from './ScheduleSection';
 
 export const STEPS = [
   { id: 'people', label: 'People' },
@@ -45,6 +46,8 @@ export const STEPS = [
   { id: 'areas', label: 'Areas' },
   { id: 'overtime', label: 'Overtime' },
 ];
+// CON-8c: only on a server that has the schedule (its settings say plan_by).
+const SCHEDULE_STEP = { id: 'schedule', label: 'Schedule' };
 
 export const NOT_COUNTED_TWICE_TITLE = 'So a cost is not counted twice';
 
@@ -163,7 +166,7 @@ export const ConstructionSetup: FC<{
         </ul>
         <p className="mt-3 text-xs text-gray-600">
           {'Then: '}
-          {STEPS.slice(3).map((step, i) => (
+          {[...STEPS.slice(3), ...(settings.plan_by === null ? [] : [SCHEDULE_STEP])].map((step, i) => (
             <span key={step.id}>
               {i > 0 && ' · '}
               <button type="button" onClick={() => goToPart(step.id)} className={linkCls}>
@@ -191,6 +194,7 @@ export const ConstructionSetup: FC<{
       <WorkTypesSection workTypes={workTypes} />
       <AreasSection areas={areas} />
       <OvertimeSection settings={settings} save={save} refetch={refetchSettings} />
+      {settings.plan_by !== null && <ScheduleSection settings={settings} save={save} today={today} />}
       <NotCountedTwice />
     </>
   );
