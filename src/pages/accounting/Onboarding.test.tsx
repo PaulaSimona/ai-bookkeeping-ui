@@ -95,6 +95,8 @@ const picker = () => screen.getByRole('combobox', { name: 'Account' });
 // To the opening-balances form with one empty line.
 const openBalancesForm = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(await screen.findByRole('button', { name: /Enter opening balances/ }));
+  // AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+  await screen.findByRole('combobox', { name: 'Account' });
   await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
 };
 

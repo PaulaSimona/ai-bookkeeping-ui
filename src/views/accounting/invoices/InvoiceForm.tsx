@@ -67,7 +67,7 @@ export const InvoiceForm: FC = () => {
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
 
-  const { role } = useOrgMe();
+  const { role, isLoading: roleLoading, error: roleError, refetch: readRoleAgain } = useOrgMe();
   const canWrite = role === 'owner' || role === 'accountant';
   const { options: counterparties, refetch: refetchCounterparties } = useCounterpartyOptions();
   // Every active account of the active org, all pages; the picker narrows
@@ -161,6 +161,14 @@ export const InvoiceForm: FC = () => {
     }
   };
 
+  // AM-561 3: while the role is read, the page's quiet loading words; the
+  // refusal only once the answer says so; a failed read is said as such.
+  if (roleLoading) {
+    return <div className="min-h-screen bg-gray-50 px-6 py-8 text-gray-500">Loading…</div>;
+  }
+  if (role === undefined && roleError) {
+    return <CouldNotLoad onRetry={readRoleAgain} />;
+  }
   if (!canWrite) {
     return <Blocked message="You do not have permission to create invoices." onBack={() => navigate('/accounting/invoices')} />;
   }
@@ -319,6 +327,15 @@ const Field: FC<{ label: string; children: ReactNode }> = ({ label, children }) 
     <span className="text-xs font-medium text-gray-500">{label}</span>
     {children}
   </label>
+);
+
+const CouldNotLoad: FC<{ onRetry: () => void }> = ({ onRetry }) => (
+  <div className="min-h-screen bg-gray-50 px-6 py-8">
+    <div className="mx-auto max-w-2xl">
+      <div role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">Could not load this page.</div>
+      <button className={secondaryBtn + ' mt-4'} onClick={onRetry}>Try again</button>
+    </div>
+  </div>
 );
 
 const Blocked: FC<{ message: string; onBack: () => void }> = ({ message, onBack }) => (

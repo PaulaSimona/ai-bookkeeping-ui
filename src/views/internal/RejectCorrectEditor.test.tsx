@@ -132,8 +132,11 @@ const renderEditor = (entry: ReviewEntry = DRAFT) => {
 };
 
 const pickers = () => screen.getAllByRole('combobox', { name: 'Account' });
-const ready = () =>
-  waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
+// AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+const ready = async () => {
+  await screen.findAllByRole('combobox', { name: 'Account' });
+  await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
+};
 
 beforeEach(() => {
   get.mockReset();

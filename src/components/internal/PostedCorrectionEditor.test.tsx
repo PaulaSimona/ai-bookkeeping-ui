@@ -159,6 +159,8 @@ const reasonInput = () => screen.getByPlaceholderText(/Why this entry is wrong/)
 
 const ready = async () => {
   await screen.findByText('Corrected lines');
+  // AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+  await screen.findAllByRole('combobox', { name: 'Account' });
   await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
 };
 

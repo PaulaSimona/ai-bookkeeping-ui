@@ -77,6 +77,8 @@ describe('PostedCorrectionEditor — the Reason placeholder', () => {
       />,
     );
     await screen.findByText('Corrected lines');
+    // AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+    await screen.findByPlaceholderText(/Why this entry is wrong/);
     await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
 
     const reason = screen.getByPlaceholderText(

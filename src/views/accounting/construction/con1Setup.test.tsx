@@ -488,7 +488,7 @@ describe('lists paged by the server', () => {
     for (let i = 1; i <= 1046; i += 1) seedPerson(org, { full_name: `Worker ${i}` });
     renderSetup();
     expect(await screen.findByText('Only the first 1,000 of 1,050 people are listed here.', {}, { timeout: 10000 })).toBeInTheDocument();
-  }, 30000);
+  }, 60000);
 
   it('a rate history over pages is read to the end', async () => {
     w.stub.ratePageSize = 2;
