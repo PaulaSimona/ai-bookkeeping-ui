@@ -40,12 +40,14 @@ export const jobEnd = (job: ScheduleJob): string | null => {
 };
 
 // "All" ends with the last week that holds something: four weeks at least,
-// twenty-six at most (the server's longest window).
+// twenty-six at most (the server's longest window). On a weekend that opens on
+// the week that comes the answer begins a week earlier: twenty-five.
 export const shownSpan = (view: View, from: string, data: ScheduleWindow | null): Span => {
   if (view !== 'all') return { from, to: plusDays(from, stepDays(view) - 1) };
   const ends = data ? [...data.bookings.map((b) => b.last_day), ...data.jobs.map((j) => jobEnd(j) ?? j.start_date)] : [];
   const last = ends.reduce((a, b) => (b > a ? b : a), from);
-  const weeks = Math.min(26, Math.max(4, Math.floor(daysFrom(from, last) / 7) + 1));
+  const most = data && daysFrom(data.from, from) === 7 ? 25 : 26;
+  const weeks = Math.min(most, Math.max(4, Math.floor(daysFrom(from, last) / 7) + 1));
   return { from, to: plusDays(from, weeks * 7 - 1) };
 };
 
@@ -69,10 +71,31 @@ export const worksOn = (b: Pick<Booking, 'first_day' | 'last_day' | 'saturday' |
   return w < 5 || (w === 5 ? b.saturday : b.sunday);
 };
 
+// Does the booking work on any day from `first` to `last`? (R-12: the first
+// or the last day of a booking may be a Sunday that nobody works.)
+export const worksWithin = (b: Booking, first: string, last: string, off: Map<string, string>): boolean => {
+  const end = b.last_day < last ? b.last_day : last;
+  for (let day = b.first_day > first ? b.first_day : first; day <= end; day = plusDays(day, 1)) if (worksOn(b, day, off)) return true;
+  return false;
+};
+export const worksBefore = (b: Booking, day: string, off: Map<string, string>) => worksWithin(b, b.first_day, plusDays(day, -1), off);
+export const worksAfter = (b: Booking, day: string, off: Map<string, string>) => worksWithin(b, plusDays(day, 1), b.last_day, off);
+
 // A new company, or weeks without a job: the page says so once.
 export const noJobAtAll = (data: ScheduleWindow) => data.jobs.length === 0 && data.asked.length === 0 && data.first.without === 0;
 
 export const daysOffOf = (data: ScheduleWindow) => new Map(data.days_off.map((d) => [d.day, d.name]));
+
+// The week the page opens on (AM-577 A 7): today's; on a Saturday or a Sunday
+// on which no crew works, the week that comes. Null: the answer does not hold
+// today, so it cannot say who works.
+export const openingWeek = (data: ScheduleWindow): string | null => {
+  const monday = mondayOf(data.today);
+  if (weekday(data.today) < 5) return monday;
+  if (data.from > data.today || data.to < data.today) return null;
+  const off = daysOffOf(data);
+  return data.bookings.some((b) => b.crew_id !== null && worksOn(b, data.today, off)) ? monday : plusDays(monday, 7);
+};
 
 // Monday to Friday; a Saturday or Sunday only where a booking works it, or
 // where a job has no other day at all.
@@ -178,8 +201,18 @@ export const cutAt = (piece: Piece, red: (column: number) => boolean): Piece[] =
 // what is missing.
 const RED: ConflictKind[] = ['crew_twice', 'machine_twice', 'machine_in_repair'];
 export const isRed = (kind: ConflictKind) => RED.includes(kind);
-export const redOf = (conflicts: Conflict[], bookingId: string, span: Span): Conflict[] =>
-  conflicts.filter((c) => isRed(c.kind) && c.booking_ids.includes(bookingId) && touches(c.first_day, c.last_day, span));
+// AM-577 A 1: the server gives one stretch, over a weekend too; a booking is
+// red on a day of it only when it works that day and, for two places at once,
+// another booking of the conflict does too.
+export const redOf = (conflicts: Conflict[], booking: Booking, span: Span, bookings: Booking[], off: Map<string, string>): Conflict[] =>
+  conflicts.filter((c) => {
+    if (!isRed(c.kind) || !c.booking_ids.includes(booking.id) || !touches(c.first_day, c.last_day, span)) return false;
+    const others = c.kind === 'machine_in_repair' ? null : bookings.filter((b) => b.id !== booking.id && c.booking_ids.includes(b.id));
+    const last = c.last_day < span.to ? c.last_day : span.to;
+    for (let day = c.first_day > span.from ? c.first_day : span.from; day <= last; day = plusDays(day, 1))
+      if (worksOn(booking, day, off) && (!others || others.some((b) => worksOn(b, day, off)))) return true;
+    return false;
+  });
 
 const AHEAD_DAYS = 28;
 // The window that is held names everything of the four weeks from today, or

@@ -105,11 +105,13 @@ describe('the bars', () => {
     expect(cutAt({ at: 0, wide: 3 }, () => true)).toEqual([{ at: 0, wide: 3 }]);
   });
   it('red: two places at once and a machine in repair, on the days it is true, and nothing else', () => {
-    const c = (kind: Conflict['kind']): Conflict => ({ kind, crew_id: null, machine_id: null, job_id: null, first_day: '2027-01-12', last_day: '2027-01-12', booking_ids: ['b1'] });
+    const c = (kind: Conflict['kind']): Conflict => ({ kind, crew_id: null, machine_id: null, job_id: null, first_day: '2027-01-12', last_day: '2027-01-12', booking_ids: ['b1', 'b3'] });
+    const [b1, b2, b3] = ['b1', 'b2', 'b3'].map((id) => booking({ id, last_day: '2027-01-15' }));
+    const red = (b: Booking, span: typeof WEEK) => redOf(all, b, span, [b1, b2, b3], new Map()).map((x) => x.kind);
     const all = (['crew_twice', 'machine_twice', 'machine_in_repair', 'job_no_crew', 'crew_nobody', 'crew_no_foreman'] as const).map(c);
-    expect(redOf(all, 'b1', FOUR).map((x) => x.kind)).toEqual(['crew_twice', 'machine_twice', 'machine_in_repair']);
-    expect(redOf(all, 'b1', WEEK)).toEqual([]);
-    expect(redOf(all, 'b2', FOUR)).toEqual([]);
+    expect(red(b1, FOUR)).toEqual(['crew_twice', 'machine_twice', 'machine_in_repair']);
+    expect(red(b1, WEEK)).toEqual([]);
+    expect(red(b2, FOUR)).toEqual([]);
   });
   it('the next four weeks: by name while they are held, else the server\'s short list', () => {
     const one: Conflict = { kind: 'crew_twice', crew_id: 'c1', machine_id: null, job_id: null, first_day: '2027-02-02', last_day: '2027-02-02', booking_ids: [] };

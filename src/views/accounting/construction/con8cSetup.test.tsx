@@ -59,7 +59,7 @@ describe('"How do you plan your crews?"', () => {
   for (const [name, answer, words] of [
     ['400', { status: 400, data: { plan_by: ['Not a valid choice.'] } }, 'Not a valid choice.'],
     ['403', { status: 403, data: { code: 'construction_not_available', detail: "Construction is not part of this business's plan." } }, "Construction is not part of this business's plan."],
-    ['no answer', DROPPED, 'Could not save your answer.'],
+    ['no answer', DROPPED, 'No answer came. Look at the page, then try again.'],
   ] as const) {
     it(`${name}: the words, and the choice goes back`, async () => {
       renderSetup();
@@ -70,6 +70,38 @@ describe('"How do you plan your crews?"', () => {
       expect(within(box).getByRole('radio', { name: 'By the day' })).not.toBeChecked();
     });
   }
+});
+
+describe('R-6: the answer to "By the day" is lost on its way back', () => {
+  // The server has it; the page hears nothing.
+  const lose = () => {
+    const mock = api as unknown as ApiMock;
+    const serve = mock.patch.getMockImplementation()!;
+    mock.patch.mockImplementationOnce(async (...a: unknown[]) => void (await serve(...a)));
+  };
+  it('the settings are read again and the page shows what the server has', async () => {
+    w.ss.of().plan_by = 'hour';
+    renderSetup();
+    const box = await part();
+    expect(within(box).getByRole('radio', { name: 'By the hour' })).toBeChecked();
+    lose();
+    await userEvent.click(within(box).getByRole('radio', { name: 'By the day' }));
+    expect(await within(box).findByRole('alert')).toHaveTextContent('No answer came. Look at the page, then try again.');
+    await waitFor(() => expect(within(box).getByRole('radio', { name: 'By the day' })).toBeChecked());
+    expect(w.ss.of().plan_by).toBe('day');
+  });
+  it('the line is still down: the set-up stays, and what is half typed too', async () => {
+    renderSetup();
+    const box = await part();
+    await userEvent.type(within(box).getByLabelText('Name'), 'Family');
+    lose();
+    w.answerNext('GET', 'settings/', DROPPED);
+    await userEvent.click(within(box).getByRole('radio', { name: 'By the day' }));
+    expect(await within(box).findByRole('alert')).toHaveTextContent('No answer came. Look at the page, then try again.');
+    await waitFor(() => expect(w.sent().filter((s) => s === 'GET /construction/settings/').length).toBeGreaterThan(1));
+    expect(box).toBeInTheDocument();
+    expect(within(box).getByLabelText('Name')).toHaveValue('Family');
+  });
 });
 
 describe('"Days you do not work"', () => {
@@ -110,7 +142,22 @@ describe('"Days you do not work"', () => {
     expect(await within(box).findByRole('alert')).toHaveTextContent('At most 500 days.');
     w.answerNext('POST', 'days-off/', DROPPED);
     await add(box, '2027-02-15', 'Family Day');
-    await waitFor(() => expect(within(box).getByRole('alert')).toHaveTextContent('Could not add this day.'));
+    await waitFor(() => expect(within(box).getByRole('alert')).toHaveTextContent('No answer came. Look at the page, then try again.'));
+  });
+  it('R-6: the answer is lost and the day was added, or taken out: "No answer came", and the list is right', async () => {
+    const mock = api as unknown as ApiMock;
+    renderSetup();
+    const box = await part();
+    const serve = mock.post.getMockImplementation()!;
+    mock.post.mockImplementationOnce(async (...a: unknown[]) => void (await serve(...a)));
+    await add(box, '2027-02-15', 'Family Day');
+    expect(await within(box).findByRole('alert')).toHaveTextContent('No answer came. Look at the page, then try again.');
+    const button = await within(box).findByRole('button', { name: 'Take out Mon Feb 15 · Family Day' });
+    const remove = mock.delete.getMockImplementation()!;
+    mock.delete.mockImplementationOnce(async (...a: unknown[]) => void (await remove(...a)));
+    await userEvent.click(button);
+    expect(await within(box).findByText('No day yet.')).toBeInTheDocument();
+    expect(within(box).getByRole('alert')).toHaveTextContent('No answer came. Look at the page, then try again.');
   });
   it('taken out by somebody else (404): it goes, without a word; refused: the words', async () => {
     const row = w.ss.dayOff('2027-02-15', 'Family Day');

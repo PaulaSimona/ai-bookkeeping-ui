@@ -8,7 +8,8 @@
 // addresses send them, without a word and without a call of the schedule.
 //
 // The days shown stand in the address (?from=…&show=…&card=…), so Back from a
-// job finds the same week. "Today" is the server's.
+// job finds the same week. "Today" is the server's. Without a week in the
+// address the page opens on today's, on a free weekend on the one that comes.
 import { useCallback, useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
@@ -20,7 +21,7 @@ import { DENIED_PATH } from '@/views/accounting/construction/ConstructionSetupPa
 import { button2Cls, linkCls, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
 import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
 import { CrewsGrid, WideCards } from './Cards';
-import { askDays, columnsOf, daysOffOf, isDay, mondayOf, noJobAtAll, plusDays, shownSpan, stepDays, touches, type Span, type View } from './days';
+import { askDays, columnsOf, daysOffOf, isDay, mondayOf, noJobAtAll, openingWeek, plusDays, shownSpan, stepDays, touches, weekday, type Span, type View } from './days';
 import type { Model } from './model';
 import { PhoneList, TABS, type Tab } from './PhoneList';
 import * as T from './texts';
@@ -57,6 +58,8 @@ const usePrinting = (): boolean => {
   return printing;
 };
 
+const WEEKS = { mondayOf, openingWeek };
+
 type Said = { words: string; bad: boolean } | null;
 type Res = { status?: number; data?: any } | null | undefined;
 
@@ -89,14 +92,14 @@ const Schedule: FC = () => {
   // ── The days shown ──
   const view: View = params.get('show') === '4' ? '4' : params.get('show') === 'all' ? 'all' : '1';
   const tab: Tab = TABS.find((t) => t.tab === params.get('card'))?.tab ?? 'crews';
-  const [serverDay, setServerDay] = useState<string | null>(null);
-  const thisWeek = mondayOf(serverDay ?? companyToday(settings));
   const asked = params.get('from');
-  const from = isDay(asked) ? mondayOf(asked) : thisWeek;
-  const { data, state, reread, place } = useScheduleWindow(from, askDays(view));
-  useEffect(() => {
-    if (data) setServerDay(data.today);
-  }, [data]);
+  const chosen = isDay(asked) ? mondayOf(asked) : null;
+  const guess = companyToday(settings);
+  const { data, state, opens, old, reread, place, pause, resume } = useScheduleWindow(chosen, askDays(view), guess, WEEKS);
+  const today = data?.today ?? guess;
+  // Before the first answer nobody knows who works on a weekend.
+  const home = opens ?? (weekday(today) < 5 ? mondayOf(today) : null);
+  const from = chosen ?? home ?? mondayOf(today);
 
   const change = useCallback(
     (next: { from?: string | null; show?: View; card?: Tab }) =>
@@ -112,9 +115,9 @@ const Schedule: FC = () => {
       ),
     [setParams],
   );
-  const go = (monday: string) => {
+  const go = (monday: string | null) => {
     setPointed([]);
-    change({ from: monday === thisWeek ? null : monday });
+    change({ from: monday === home ? null : monday });
   };
 
   // ── What is drawn ──
@@ -131,6 +134,7 @@ const Schedule: FC = () => {
   const openJob = async (jobId: string, dates = false) => {
     if (opening.current) return;
     opening.current = true;
+    pause();
     setSaid({ words: T.S_OPENING, bad: false });
     let res: Res;
     try {
@@ -141,40 +145,52 @@ const Schedule: FC = () => {
     opening.current = false;
     if (!alive.current) return;
     if (res?.status === 200 && isJob(res.data)) navigate(`${projectPath(res.data.project_id)}${dates ? '?row=crew' : ''}`);
-    else setSaid(res === null ? null : { words: T.S_OPEN_FAILED, bad: true });
+    else {
+      setSaid(res === null ? null : { words: T.S_OPEN_FAILED, bad: true });
+      resume();
+    }
   };
 
+  // His own press: no other read while its answer is on its way.
+  const send = (call: () => Promise<Res>) =>
+    write.run(() => {
+      pause();
+      return call();
+    });
   const refused = (res: Res, fallback: string) => {
     setSaid({ words: res ? readSetupRefusal(res, fallback).banner ?? fallback : T.S_NO_ANSWER, bad: true });
     reread();
   };
   const makeFirst = async () => {
     setSaid(null);
-    const res = await write.run(() => makeFirstSchedule() as Promise<Res>);
+    const res = await send(() => makeFirstSchedule() as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) {
       setSaid({ words: T.madeWords(res.data.made, res.data.more === true), bad: false });
       reread();
     } else refused(res, T.S_FIRST_FAILED);
+    resume();
   };
   const putAway = async (job: ScheduleJob) => {
     setSaid(null);
-    const res = await write.run(() => machinesNotNeeded(job.id) as Promise<Res>);
+    const res = await send(() => machinesNotNeeded(job.id) as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) {
       place(job.id, res.data.machines_to_place ?? []);
       setSaid({ words: T.putAwayWords(job), bad: false });
     } else refused(res, T.S_NOT_NEEDED_FAILED);
+    resume();
   };
   const answerPlan = async (plan_by: PlanBy) => {
     setPlanError(null);
-    const res = (await write.run(() => save({ plan_by }) as Promise<Res>)) as Res | 'busy';
+    const res = await send(() => save({ plan_by }) as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) reread();
     else {
       const refusal = readSetupRefusal(res, T.S_PLAN_FAILED, ['plan_by']);
       setPlanError(refusal.fields.plan_by ?? refusal.banner ?? T.S_PLAN_FAILED);
     }
+    resume();
   };
 
   // A chip: the window goes to its week, then the bars it names are outlined
@@ -183,7 +199,7 @@ const Schedule: FC = () => {
     const monday = mondayOf(to.first_day);
     setPointed([]);
     setGoal(to);
-    change({ from: touches(to.first_day, to.first_day, span) ? undefined : monday === thisWeek ? null : monday, card: cardOf(to.kind) });
+    change({ from: touches(to.first_day, to.first_day, span) ? undefined : monday === home ? null : monday, card: cardOf(to.kind) });
   };
   useEffect(() => {
     if (!goal || !held || !touches(goal.first_day, goal.first_day, span)) return;
@@ -218,7 +234,7 @@ const Schedule: FC = () => {
 
   if (state === 'gone') return <Navigate to={DENIED_PATH} replace />;
   const m: Model | null = model && { ...model, openJob: (id, dates) => void openJob(id, dates), putAway: (job) => void putAway(job), busy: write.busy };
-  const now = held?.today ?? serverDay ?? companyToday(settings);
+  const now = today;
   // One sheet a week; "All" is one sheet of weeks.
   const sheets: Model[] = !m || !printing ? [] : view === 'all' ? [m] : Array.from({ length: stepDays(view) / 7 }, (_, i) => {
     const week = { from: plusDays(span.from, i * 7), to: plusDays(span.from, i * 7 + 6) };
@@ -242,8 +258,9 @@ const Schedule: FC = () => {
             <button type="button" className={step} aria-label={T.stepWords(view, false)} onClick={() => go(plusDays(from, stepDays(view)))}>
               <span aria-hidden="true">›</span>
             </button>
-            {from !== thisWeek && (
-              <button type="button" className={button2Cls} onClick={() => go(thisWeek)}>
+            {/* On a free weekend "the next week" leads back from the week that is over. */}
+            {from !== home && from !== mondayOf(today) && (
+              <button type="button" className={button2Cls} onClick={() => go(null)}>
                 {T.S_THIS_WEEK}
               </button>
             )}
@@ -270,6 +287,11 @@ const Schedule: FC = () => {
           </div>
         </div>
 
+        {old && state !== 'failed' && (
+          <p role="status" className="mt-2 text-sm text-gray-700">
+            {T.S_OLD}
+          </p>
+        )}
         {state === 'failed' ? (
           <div role="alert" className="mt-6 rounded-2xl border border-gray-200 bg-white p-6">
             <p className="text-base font-medium text-gray-900">{T.S_FAILED}</p>
@@ -311,7 +333,6 @@ const Schedule: FC = () => {
       </div>
       {sheets.map((sheet, i) => (
         <section key={sheet.span.from} data-sheet={sheet.span.from} className={`hidden print:block ${i > 0 ? 'break-before-page' : ''}`}>
-          <h1 className="mb-2 text-xl font-semibold">{T.sheetTitle(sheet.view, sheet.span, now)}</h1>
           <CrewsGrid m={sheet} paper />
         </section>
       ))}

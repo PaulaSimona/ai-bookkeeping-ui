@@ -104,37 +104,134 @@ const isWindow = (data: unknown): data is ScheduleWindow =>
 // One window, read again at every change of its days. The answer of an older
 // read never replaces a newer one. The last good answer is kept while the next
 // is on its way: the page draws from it as long as it holds the days shown.
+//
+// AM-577 A 3, a page that is never old: when the window is looked at again and
+// its last read is older than FRESH_MS, or the day has turned since, it is read
+// once more, quietly: what is shown stays until the new answer is there, and
+// stays when none comes (`old`). One read at a time, and none while an answer
+// of the owner's own press is on its way (pause, resume). Nothing polls: the
+// one timer goes off after midnight, for a page that nobody has left.
 export type WindowState = {
   data: ScheduleWindow | null;
   state: 'reading' | 'ready' | 'failed' | 'gone';
+  // The week the page opens on, as the last answer that knows it says.
+  opens: string | null;
+  // The page was looked at again and could not be read again.
+  old: boolean;
 };
-export const useScheduleWindow = (from: string, days: number) => {
-  const [held, setHeld] = useState<WindowState>({ data: null, state: 'reading' });
-  const [round, setRound] = useState(0);
+export interface Weeks {
+  mondayOf: (day: string) => string;
+  openingWeek: (data: ScheduleWindow) => string | null;
+}
+const FRESH_MS = 5 * 60_000;
+const AFTER_MIDNIGHT_MS = 60_000;
+// The answer names the company's day, not its time zone: that it has turned is
+// known from the browser's own midnight.
+const midnightAfter = (time: number) => new Date(time).setHours(24, 0, 0, 0);
+
+// `chosen`: the Monday the owner chose, or null for the week the page opens
+// on. `guess`: the company's day before the first answer.
+export const useScheduleWindow = (chosen: string | null, days: number, guess: string, weeks: Weeks) => {
+  const [held, setHeld] = useState<WindowState>({ data: null, state: 'reading', opens: null, old: false });
   const newest = useRef(0);
+  const day = useRef(guess);
+  // The last good read: when it was sent.
+  const good = useRef<number | null>(null);
+  const flying = useRef<'no' | 'quiet' | 'asked'>('no');
+  // How many of his own presses wait for their answer.
+  const paused = useRef(0);
+  // A quiet read that has to wait for the owner's own answer.
+  const owed = useRef(false);
+  // A quiet read that began before his press: its answer is older than it.
+  const outdated = useRef(false);
+
+  const read = async (quiet: boolean) => {
+    newest.current += 1;
+    const mine = newest.current;
+    flying.current = quiet ? 'quiet' : 'asked';
+    outdated.current = false;
+    owed.current = false;
+    if (!quiet) setHeld((prev) => ({ ...prev, state: 'reading' }));
+    const sent = Date.now();
+    let res: { status?: number; data?: unknown } | null | undefined;
+    try {
+      let from = chosen ?? weeks.mondayOf(day.current);
+      // Twice at most: the answer may say that the company is in another week.
+      for (let once = true; ; once = false) {
+        // eslint-disable-next-line no-await-in-loop
+        res = await api.get(SCHEDULE_URL, { params: { from, days } });
+        if (newest.current !== mine) return;
+        const now: string = res?.status === 200 && isWindow(res.data) ? res.data.today : day.current;
+        day.current = now;
+        if (!once || chosen !== null || weeks.mondayOf(now) === from) break;
+        from = weeks.mondayOf(now);
+      }
+    } catch {
+      if (newest.current !== mine) return;
+      res = undefined;
+    }
+    flying.current = 'no';
+    if (outdated.current) {
+      owed.current = true;
+      look.current();
+      return;
+    }
+    if (res === null) return;
+    const data = res?.status === 200 && isWindow(res.data) ? res.data : null;
+    if (data) {
+      good.current = sent;
+      setHeld((prev) => ({ data, state: 'ready', opens: weeks.openingWeek(data) ?? (prev.data?.today === data.today ? prev.opens : null), old: false }));
+    } else if (quiet) setHeld((prev) => ({ ...prev, old: true }));
+    else {
+      good.current = null;
+      setHeld((prev) => (res?.status === 404 ? { ...prev, data: null, state: 'gone' } : { ...prev, state: 'failed' }));
+    }
+  };
+  // The newest of both, for the listeners and for answers that come late.
+  const now = useRef(read);
+  now.current = read;
+  const look = useRef(() => {});
+  look.current = () => {
+    if (good.current === null || flying.current !== 'no') return;
+    const time = Date.now();
+    if (!owed.current && time - good.current <= FRESH_MS && time < midnightAfter(good.current)) return;
+    if (paused.current > 0) owed.current = true;
+    else void now.current(true);
+  };
 
   useEffect(() => {
-    const mine = ++newest.current;
-    const keep = (next: (prev: WindowState) => WindowState) => {
-      if (newest.current === mine) setHeld(next);
-    };
-    keep((prev) => ({ ...prev, state: 'reading' }));
-    const failed = () => keep((prev) => ({ ...prev, state: 'failed' }));
-    api
-      .get(SCHEDULE_URL, { params: { from, days } })
-      .then((res) => {
-        if (res === null) return;
-        if (res?.status === 200 && isWindow(res.data)) keep(() => ({ data: res.data, state: 'ready' }));
-        else if (res?.status === 404) keep(() => ({ data: null, state: 'gone' }));
-        else failed();
-      })
-      .catch(failed);
+    void now.current(false);
     return () => {
       newest.current += 1;
+      flying.current = 'no';
     };
-  }, [from, days, round]);
+  }, [chosen, days]);
 
-  const reread = useCallback(() => setRound((r) => r + 1), []);
+  const { data } = held;
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === 'visible') look.current();
+    };
+    document.addEventListener('visibilitychange', seen);
+    window.addEventListener('focus', seen);
+    const timer = data ? window.setTimeout(seen, midnightAfter(Date.now()) - Date.now() + AFTER_MIDNIGHT_MS) : undefined;
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      window.removeEventListener('focus', seen);
+      window.clearTimeout(timer);
+    };
+  }, [data]);
+
+  const reread = useCallback(() => void now.current(false), []);
+  // Around a press of the owner's that is answered by the server.
+  const pause = useCallback(() => {
+    paused.current += 1;
+    if (flying.current === 'quiet') outdated.current = true;
+  }, []);
+  const resume = useCallback(() => {
+    paused.current -= 1;
+    if (paused.current === 0 && owed.current) look.current();
+  }, []);
   // The server's own answer to "Not needed", put into the window that is held.
   const place = useCallback(
     (jobId: string, machines: ScheduleJob['machines_to_place']) =>
@@ -143,5 +240,5 @@ export const useScheduleWindow = (from: string, days: number) => {
       ),
     [],
   );
-  return { ...held, reread, place };
+  return { ...held, reread, place, pause, resume };
 };

@@ -3,9 +3,10 @@
 // settings answer says plan_by (a server with the schedule). A press on "By
 // the day" or "By the hour" saves at once; a day off is a day and a name.
 import { useId, useState, type FC, type FormEvent } from 'react';
-import { useConstructionList, type ConstructionSettings, type PlanBy, type SettingsPayload } from '@/hooks/useConstructionSetup';
+import api from '@/utils/api';
+import { CONSTRUCTION_SETTINGS_URL, useConstructionList, type ConstructionSettings, type PlanBy, type SettingsPayload } from '@/hooks/useConstructionSetup';
 import { DAYS_OFF_URL, addDayOff, takeOutDayOff, type DayOff } from '@/hooks/useSchedule';
-import { S_BY_DAY, S_BY_HOUR, S_PLAN_FAILED, S_PLAN_HINT, S_PLAN_QUESTION, listDayOf } from '@/views/accounting/schedule/texts';
+import { S_BY_DAY, S_BY_HOUR, S_NO_ANSWER, S_PLAN_FAILED, S_PLAN_HINT, S_PLAN_QUESTION, listDayOf } from '@/views/accounting/schedule/texts';
 import { Banner, button2Cls, buttonCls, Field, fieldCls, readSetupRefusal, SetupSection, TryAgainList, useFocusFirstError, useOneWrite } from './parts';
 
 type Res = { status?: number; data?: any } | null | undefined;
@@ -18,7 +19,19 @@ const PLANS: { value: PlanBy; words: string }[] = [
   { value: 'hour', words: S_BY_HOUR },
 ];
 
-const PlanBySetting: FC<{ settings: ConstructionSettings; save: (payload: SettingsPayload) => Promise<Res> }> = ({ settings, save }) => {
+// No answer came: the server may have it all the same (R-6). The settings are
+// read again only when the line is up: a failed read would take the whole
+// set-up away, with what is half typed in it.
+const readAgain = async (refetch: () => void) => {
+  try {
+    const res: Res = await api.get(CONSTRUCTION_SETTINGS_URL);
+    if (res?.status === 200) refetch();
+  } catch {
+    // Still down: what is shown stays, and the words say that no answer came.
+  }
+};
+
+const PlanBySetting: FC<{ settings: ConstructionSettings; save: (payload: SettingsPayload) => Promise<Res>; refetch: () => void }> = ({ settings, save, refetch }) => {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   // What was pressed shows at once; a refusal puts the server's answer back.
@@ -36,6 +49,11 @@ const PlanBySetting: FC<{ settings: ConstructionSettings; save: (payload: Settin
     if (res === 'busy') return;
     if (res?.status === 200) {
       setSaved(true);
+      return;
+    }
+    if (!res) {
+      setError(S_NO_ANSWER);
+      void readAgain(refetch);
       return;
     }
     const refusal = readSetupRefusal(res, S_PLAN_FAILED, ['plan_by']);
@@ -100,7 +118,8 @@ const DaysOff: FC<{ today: string }> = ({ today }) => {
 
   const refuse = (res: Res, fallback: string) => {
     const field = CODE_FIELD[res?.data?.code as string];
-    if (field) setFields({ [field]: res!.data.detail });
+    if (!res) setBanner(S_NO_ANSWER);
+    else if (field) setFields({ [field]: res.data.detail });
     else {
       const refusal = readSetupRefusal(res, fallback, ['day', 'name']);
       setFields(refusal.fields);
@@ -174,9 +193,9 @@ const DaysOff: FC<{ today: string }> = ({ today }) => {
   );
 };
 
-export const ScheduleSection: FC<{ settings: ConstructionSettings; save: (payload: SettingsPayload) => Promise<Res>; today: string }> = ({ settings, save, today }) => (
+export const ScheduleSection: FC<{ settings: ConstructionSettings; save: (payload: SettingsPayload) => Promise<Res>; refetch: () => void; today: string }> = ({ settings, save, refetch, today }) => (
   <SetupSection id="schedule" title="Schedule">
-    <PlanBySetting settings={settings} save={save} />
+    <PlanBySetting settings={settings} save={save} refetch={refetch} />
     <DaysOff today={today} />
   </SetupSection>
 );

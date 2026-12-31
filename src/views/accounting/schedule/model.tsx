@@ -3,8 +3,8 @@
 // they share.
 import { useId, type FC, type ReactNode } from 'react';
 import { Hidden, button2Cls, linkCls } from '@/views/accounting/construction/parts';
-import type { Booking, Conflict, ScheduleCrew, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
-import { jobEnd, lanesOf, plusDays, redOf, touches, type Bar, type Column, type Span, type View } from './days';
+import type { AskedJob, Booking, Conflict, ScheduleCrew, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
+import { jobEnd, lanesOf, plusDays, redOf, touches, worksWithin, type Bar, type Column, type Span, type View } from './days';
 import * as T from './texts';
 
 export interface Model {
@@ -28,15 +28,18 @@ const byName = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: tru
 
 export const jobOf = (m: Model, jobId: string) => m.data.jobs.find((j) => j.id === jobId);
 export const lanesFor = (m: Model, bookings: Booking[]): Bar[][] => lanesOf(bookings, m.columns, m.off);
+// Who works in the days shown, not whose booking only touches them (R-12).
+const worksHere = (m: Model) => (b: Booking) => worksWithin(b, m.span.from, m.span.to, m.off);
+export const redHere = (m: Model, b: Booking, span: Span = m.span) => redOf(m.conflicts, b, span, m.data.bookings, m.off);
 export const crewsOf = (m: Model): { crew: ScheduleCrew; label: string; bookings: Booking[] }[] =>
   m.data.crews
-    .map((crew) => ({ crew, label: m.crewLabel(crew.id), bookings: m.data.bookings.filter((b) => b.crew_id === crew.id && touches(b.first_day, b.last_day, m.span)) }))
+    .map((crew) => ({ crew, label: m.crewLabel(crew.id), bookings: m.data.bookings.filter((b) => b.crew_id === crew.id).filter(worksHere(m)) }))
     .filter((r) => r.crew.active || r.bookings.length > 0)
     .sort((a, b) => byName(a.label, b.label));
 export const machinesOf = (m: Model) =>
   m.data.machines
     .map((machine) => {
-      const bookings = m.data.bookings.filter((b) => b.machine_id === machine.id && touches(b.first_day, b.last_day, m.span));
+      const bookings = m.data.bookings.filter((b) => b.machine_id === machine.id).filter(worksHere(m));
       return { machine, bookings, booked: lanesFor(m, bookings).length > 0 };
     })
     .sort((a, b) => byName(a.machine.name, b.machine.name));
@@ -51,12 +54,20 @@ export const crewsOn = (m: Model, job: ScheduleJob): string[] => {
   return [...ids].map(m.crewLabel).sort(byName);
 };
 
+// The jobs that need a date: those the server asks about, and a job on the
+// schedule whose finish was taken away (R-7).
+export const askedOf = (m: Model): AskedJob[] => {
+  const known = new Set(m.data.asked.map((a) => a.job_id));
+  const lost = m.data.jobs.filter((j) => j.status === 'open' && j.finish_date === null && !known.has(j.id));
+  return [...m.data.asked, ...lost.map((j) => ({ job_id: j.id, job_number: j.job_number, job_name: j.job_name, ask: 'finish' as const }))];
+};
+
 // "Crew 2 on 27-001 Maple St, Mon Jan 4 to Fri Jan 15. Crew 2 on two jobs, Tue Jan 12."
 export const bookingSentence = (m: Model, b: Booking, who: string): string => {
   const job = jobOf(m, b.job_id);
   const hours = T.hoursOf(b, m.byHour);
-  const wrong = redOf(m.conflicts, b.id, m.span).map((c) => T.conflictWords(c, m.data, m.crewLabel));
-  return [`${who} on ${job ? T.jobTitle(job) : 'a job'}, ${T.longSpanOf(b.first_day, b.last_day, m.now)}${hours ? `, ${hours}` : ''}`, ...wrong].join('. ') + '.';
+  const wrong = redHere(m, b).map((c) => T.conflictWords(c, m.data, m.crewLabel));
+  return [`${who} on ${job ? T.jobTitle(job) : 'a job'}, ${T.longSpanOf(b.first_day, b.last_day, m.now)}${hours ? `, ${hours}` : ''}${job?.status === 'closed' ? ', closed' : ''}`, ...wrong].join('. ') + '.';
 };
 export const crewAmber = (m: Model, crewId: string): string | null => {
   const c = m.conflicts.find((x) => x.crew_id === crewId && (x.kind === 'crew_nobody' || x.kind === 'crew_no_foreman'));

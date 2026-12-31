@@ -194,7 +194,7 @@ export const ConstructionSetup: FC<{
       <WorkTypesSection workTypes={workTypes} />
       <AreasSection areas={areas} />
       <OvertimeSection settings={settings} save={save} refetch={refetchSettings} />
-      {settings.plan_by !== null && <ScheduleSection settings={settings} save={save} today={today} />}
+      {settings.plan_by !== null && <ScheduleSection settings={settings} save={save} refetch={refetchSettings} today={today} />}
       <NotCountedTwice />
     </>
   );

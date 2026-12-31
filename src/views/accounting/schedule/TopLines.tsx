@@ -7,7 +7,7 @@ import type { Conflict, ConflictKind } from '@/hooks/useSchedule';
 import type { PlanBy } from '@/hooks/useConstructionSetup';
 import { AskedList } from './Cards';
 import { conflictsAhead, isRed } from './days';
-import type { Model } from './model';
+import { askedOf, type Model } from './model';
 import * as T from './texts';
 
 export type Pointed = Pick<Conflict, 'kind' | 'first_day' | 'last_day'> & Partial<Conflict>;
@@ -101,7 +101,8 @@ export const NeedsLine: FC<{ m: Model; onGo: (to: Pointed) => void; onFirst: () 
     const count = named ? new Set(mine.map((i) => i.to.job_id ?? i.to.crew_id)).size : mine.length === 1 ? 1 : null;
     needs.push({ key: kind, words: T.missingTitle(kind, count), colour: 'amber', days: true, list: <Chips key={kind} red={false} items={mine} onGo={onGo} /> });
   }
-  if (data.asked.length) needs.push({ key: 'asked', words: T.askedTitle(data.asked.length), colour: 'amber', list: <AskedList m={m} /> });
+  const asked = askedOf(m);
+  if (asked.length) needs.push({ key: 'asked', words: T.askedTitle(asked.length), colour: 'amber', list: <AskedList m={m} jobs={asked} /> });
   if (data.first.ready)
     needs.push({
       key: 'first',

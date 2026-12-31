@@ -4,9 +4,9 @@ import type { FC, ReactNode } from 'react';
 import type { Booking, ScheduleJob } from '@/hooks/useSchedule';
 import { useState } from 'react';
 import { button2Cls } from '@/views/accounting/construction/parts';
-import { jobEnd, redOf } from './days';
+import { jobEnd } from './days';
 import { MachineState, NeedsDate, NoCrews, Panel, SetupLink, jobSentence } from './Cards';
-import { AmberWords, Grey, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, machinesOf, type Model } from './model';
+import { AmberWords, Grey, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, machinesOf, redHere, type Model } from './model';
 import * as T from './texts';
 import { tintOf, type Tint } from './tints';
 
@@ -45,7 +45,7 @@ const BookingLines: FC<{ m: Model; bookings: Booking[]; who: string }> = ({ m, b
     <>
       {order.map((b) => {
         const job = jobOf(m, b.job_id);
-        const red = redOf(m.conflicts, b.id, m.span);
+        const red = redHere(m, b);
         const hours = T.hoursOf(b, m.byHour);
         return (
           <Line key={b.id} id={b.id} red={red.length > 0} tint={tintOf(job?.job_number ?? '')} pointed={m.pointed.includes(b.id)} sentence={bookingSentence(m, b, who)} onOpen={() => m.openJob(b.job_id)}>

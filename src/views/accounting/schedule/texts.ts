@@ -21,6 +21,8 @@ export const S_OPENING = 'Opening the job…';
 export const S_OPEN_FAILED = 'Could not open this job. Try again.';
 export const S_NO_ANSWER = 'No answer came. Look at the page, then try again.';
 export const S_CLOSE = 'Close';
+// The page was looked at again and could not be read again (AM-577 A 3).
+export const S_OLD = 'Could not read this page again. It may be old.';
 
 export const S_PLAN_QUESTION = 'How do you plan your crews?';
 export const S_BY_DAY = 'By the day';
@@ -90,6 +92,9 @@ const both = (first: string, last: string, now: string, from: string, to: string
 // "Jan 4 to 15", "Jan 28 to Feb 3", "Dec 28 to Jan 8", "Jan 4"
 export const spanOf = (first: string, last: string, now: string): string =>
   first === last ? dayOf(first, now) : both(first, last, now, monthDay(first), first.slice(0, 7) === last.slice(0, 7) ? number(last) : monthDay(last));
+// The month above its weeks, in "All".
+export const monthHead = (iso: string) => month(iso);
+export const numberHead = (iso: string) => number(iso);
 // The same with the names of the days: "Mon Jan 4 to Fri Jan 15".
 export const longSpanOf = (first: string, last: string, now: string): string =>
   first === last ? longDayOf(first, now) : both(first, last, now, `${WEEKDAYS[weekday(first)]} ${monthDay(first)}`, `${WEEKDAYS[weekday(last)]} ${monthDay(last)}`);
@@ -127,6 +132,8 @@ export const barWord = (c: Conflict, data: ScheduleWindow): string => {
   const n = jobsIn(c, data.bookings);
   return n < 2 ? 'Booked twice' : `${n} jobs`;
 };
+// The same where one narrow column has room for the number only: how many at once.
+export const barNumber = (c: Conflict, data: ScheduleWindow): string => String(Math.max(jobsIn(c, data.bookings), 2));
 
 // "Crew 2 on two jobs, Mon Jan 25"
 export const conflictWords = (c: Conflict, data: ScheduleWindow, crewLabel: (id: string) => string): string => {

@@ -4,10 +4,10 @@ import { useState, type FC, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { button2Cls, linkCls } from '@/views/accounting/construction/parts';
 import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
-import type { Booking } from '@/hooks/useSchedule';
-import { cutAt, jobEnd, jobPieces, noJobAtAll, redOf, type Bar } from './days';
+import type { AskedJob, Booking } from '@/hooks/useSchedule';
+import { cutAt, jobEnd, jobPieces, noJobAtAll, worksAfter, worksBefore, type Bar } from './days';
 import { BarBox, GridTable, type Cell, type GridRow } from './GridTable';
-import { AmberWords, Grey, JobButton, Red, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, lanesFor, machinesOf, type Model } from './model';
+import { AmberWords, Grey, JobButton, Red, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, lanesFor, machinesOf, redHere, type Model } from './model';
 import * as T from './texts';
 import { tintOf } from './tints';
 
@@ -26,15 +26,19 @@ export const Panel: FC<{ id: string; title: string; right?: ReactNode; children:
 );
 
 const bars = (m: Model, bookings: Booking[], who: string, paper: boolean): Cell[][] => {
-  const wrong = (booking: Booking, column: number) => redOf(m.conflicts, booking.id, { from: m.columns[column].first, to: m.columns[column].last });
+  const wrong = (booking: Booking, column: number) => redHere(m, booking, { from: m.columns[column].first, to: m.columns[column].last });
   const cell = ({ booking, piece }: Bar, _: number, lane: Bar[]): Cell => {
     const mine = lane.filter((b) => b.booking.id === booking.id);
     const job = jobOf(m, booking.job_id);
     const here = { from: m.columns[piece.at].first, to: m.columns[piece.at + piece.wide - 1].last };
-    const red = redOf(m.conflicts, booking.id, here);
-    const word = red.length ? T.barWord(red.find((c) => c.kind !== 'machine_in_repair') ?? red[0], m.data) : null;
+    const red = redHere(m, booking, here);
+    const twice = red.find((c) => c.kind !== 'machine_in_repair');
     const hours = T.hoursOf(booking, m.byHour);
     const narrow = m.columns.length > 8;
+    // One narrow column has room for the number only (R-14); the sentence says
+    // the rest, and "In repair now" stands at the machine's name.
+    const tight = narrow && piece.wide === 1;
+    const word = !red.length ? null : !tight ? T.barWord(twice ?? red[0], m.data) : twice ? T.barNumber(twice, m.data) : null;
     return {
       ...piece,
       node: (
@@ -43,10 +47,10 @@ const bars = (m: Model, bookings: Booking[], who: string, paper: boolean): Cell[
           tone={red.length ? 'red' : 'plain'}
           tint={tintOf(job?.job_number ?? '')}
           sentence={bookingSentence(m, booking, who)}
-          before={booking.first_day < m.span.from && piece === mine[0].piece}
-          after={booking.last_day > m.span.to && piece === mine[mine.length - 1].piece}
+          before={worksBefore(booking, m.span.from, m.off) && piece === mine[0].piece}
+          after={worksAfter(booking, m.span.to, m.off) && piece === mine[mine.length - 1].piece}
           pointed={m.pointed.includes(booking.id)}
-          tight={narrow && piece.wide === 1}
+          tight={tight}
           onOpen={paper ? undefined : () => m.openJob(booking.job_id)}
         >
           {narrow ? (
@@ -57,9 +61,9 @@ const bars = (m: Model, bookings: Booking[], who: string, paper: boolean): Cell[
               <span className="block truncate text-xs">{job?.job_number}</span>
             </>
           )}
-          {hours && <span className="block text-xs">{hours}</span>}
+          {hours && !tight && <span className="block text-xs">{hours}</span>}
           {word && <span className="block text-xs font-bold text-red-700">{word}</span>}
-          {job?.status === 'closed' && <span className="block text-xs">{T.S_CLOSED}</span>}
+          {job?.status === 'closed' && !tight && <span className="block text-xs">{T.S_CLOSED}</span>}
         </BarBox>
       ),
     };
@@ -156,9 +160,9 @@ const EquipmentCard: FC<{ m: Model }> = ({ m }) => {
 
 // "Needs a date": the open jobs that cannot be on the schedule until the
 // owner answers. The press opens the job, at its dates.
-export const AskedList: FC<{ m: Model }> = ({ m }) => (
+export const AskedList: FC<{ m: Model; jobs: AskedJob[] }> = ({ m, jobs }) => (
   <ul className="mt-1 divide-y divide-amber-200">
-    {m.data.asked.map((a) => (
+    {jobs.map((a) => (
       <li key={a.job_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <span className="min-w-0 text-sm text-gray-900">
           <span className="block break-words font-semibold">{T.jobTitle(a)}</span>
@@ -173,7 +177,7 @@ export const NeedsDate: FC<{ m: Model }> = ({ m }) =>
   m.data.asked.length === 0 ? null : (
     <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
       <h3 className="text-base font-semibold text-amber-900">{T.S_NEEDS_DATE}</h3>
-      <AskedList m={m} />
+      <AskedList m={m} jobs={m.data.asked} />
     </div>
   );
 
