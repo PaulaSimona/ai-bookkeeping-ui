@@ -530,12 +530,12 @@ describe('G63 the link "Use the Document Organizer instead"', () => {
     await signedInWithGrowth();
     await expectTheBoxWithTheLink();
     server.dismissAnswer = 'hold';
-    const started = Date.now();
+    const started = performance.now(); // a real wait: "now" of the tests stands still (AM-576)
     await pressTheLink();
     await new Promise((r) => setTimeout(r, 4000));
     expect(location()).toBe('/accounting/subscription?size=growth');
     await waitFor(() => expect(location()).toBe('/dashboard'), { timeout: 4000 });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(4900);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(4900);
   });
 
   it('off while a start is out: disabled, a press sends nothing', async () => {
