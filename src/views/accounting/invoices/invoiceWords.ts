@@ -88,6 +88,9 @@ export const SEND_TITLE = 'Send invoice';
 export const SEND_TO = 'Send to';
 export const SEND_HINT = 'We e-mail the PDF to this address.';
 export const SEND_NO_ADDRESS = 'This client has no e-mail address yet. Type one.';
+// AM-565 1: no address known, and the client was not read (archived, past the
+// customers' list's 200 names, the list failed or still on its way).
+export const SEND_TYPE_ADDRESS = "Type your client's e-mail address.";
 export const sendOnlyThisTime = (clientAddress: string) => `Only for this time. The client's address stays ${clientAddress}.`;
 export const SEND_ANSWER_OWNER = "Your client's answer goes to your e-mail address.";
 export const SEND_ANSWER_ACCOUNTANT = "Your client's answer goes to the business owner's e-mail address.";

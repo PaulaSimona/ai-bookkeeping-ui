@@ -38,6 +38,7 @@ import {
   SEND_TITLE,
   SEND_TITLE_CREDIT,
   SEND_TO,
+  SEND_TYPE_ADDRESS,
   T_DUE_NOW,
   T_TOTAL,
   isHeld,
@@ -138,11 +139,11 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
   const isCredit = invoice.kind === 'credit_note';
   const canPay = !isCredit && ['issued', 'sent', 'partial'].includes(invoice.status);
   const canCredit = invoice.kind === 'invoice';
-  // INV-5W (AM-564 B 1): the invoice's own address when the server gives it;
-  // an older server: the client's, undefined while he was not read.
-  const sendTo = invoice.bill_to_email ?? counterpartyEmail;
   // INV-5W (AM-564 B 3): the server's figure of the draft; none, or a refusal: no amount.
   const figures = isDraft && invoice.figures && !invoice.figures.refused ? invoice.figures : null;
+  // AM-565 2: the refusal in its own words, in place of the amount, from the
+  // start. Pressed and refused in the same words: said once, as the answer.
+  const refusal = isDraft ? invoice.figures?.refused?.detail : undefined;
   // AM-562 2: once the server took "Send" (202), "Send" is the second kind,
   // also while the server still says Issued (its mail thread marks it a moment later).
   const sendIsMain = invoice.status === 'issued' && sentId !== invoice.id;
@@ -213,6 +214,9 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
 
         {dialog === 'issue' && (
           <Modal title={ISSUE_TITLE} onClose={closeDialog}>
+            {refusal && refusal !== dialogError && (
+              <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 [overflow-wrap:anywhere]">{refusal}</p>
+            )}
             {figures?.total != null && (
               <p className="text-base font-semibold tabular-nums text-gray-900">
                 {isHeld(figures.holdback, figures.tax_waits === true) ? T_DUE_NOW : T_TOTAL} {fmtMoney(figures.total, figures.currency ?? undefined)}
@@ -250,7 +254,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
         )}
 
         {dialog === 'send' && (
-          <SendDialog title={isCredit ? SEND_TITLE_CREDIT : SEND_TITLE} busy={busy} error={dialogError} clientEmail={sendTo} owner={owner} onClose={closeDialog} onConfirm={send} />
+          <SendDialog title={isCredit ? SEND_TITLE_CREDIT : SEND_TITLE} busy={busy} error={dialogError} invoiceEmail={invoice.bill_to_email} clientEmail={counterpartyEmail} owner={owner} onClose={closeDialog} onConfirm={send} />
         )}
       </div>
 
@@ -335,21 +339,26 @@ const PaymentDialog: FC<{ busy: boolean; error?: string | null; onClose: () => v
 // client's address; what is typed here changes this sending only, and says so
 // when it differs (capitals aside). Under it, where the client's answer goes.
 // The field has the focus; Enter sends; Escape and Cancel close. An address
-// the field's own e-mail check refuses is not sent. INV-5W (AM-564 B 1): "no
-// e-mail address yet" only when that was read ('' and not undefined); until
-// something is typed the field shows the address, also when it comes late.
+// the field's own e-mail check refuses is not sent. INV-5W (AM-564 B 1, AM-565
+// 1): the first address there is: the invoice's own (frozen at the issue), else
+// the client's of today, also when the list comes late and nothing was typed.
+// "No e-mail address yet" only when the client was read (clientEmail is not
+// undefined). What "stays" is his address of today; not read: the one filled in.
 const SendDialog: FC<{
   title: string;
   busy: boolean;
   error?: string | null;
+  invoiceEmail?: string | null;
   clientEmail?: string;
   owner: boolean;
   onClose: () => void;
   onConfirm: (recipient: string) => void;
-}> = ({ title, busy, error, clientEmail, owner, onClose, onConfirm }) => {
-  const client = (clientEmail ?? '').trim();
+}> = ({ title, busy, error, invoiceEmail, clientEmail, owner, onClose, onConfirm }) => {
+  const today = clientEmail?.trim();
+  const known = (invoiceEmail ?? '').trim() || (today ?? '');
+  const client = today ?? known;
   const [own, setOwn] = useState<string | null>(null);
-  const to = own ?? client;
+  const to = own ?? known;
   const typed = to.trim();
   const differs = client !== '' && typed !== '' && typed.toLowerCase() !== client.toLowerCase();
   useEffect(() => {
@@ -386,7 +395,7 @@ const SendDialog: FC<{
           value={to}
           onChange={(e) => setOwn(e.target.value)}
         />
-        <p id="invoice-send-to-where" className="mt-1.5 text-sm text-gray-600">{clientEmail !== undefined && client === '' ? SEND_NO_ADDRESS : SEND_HINT}</p>
+        <p id="invoice-send-to-where" className="mt-1.5 text-sm text-gray-600">{known ? SEND_HINT : today === undefined ? SEND_TYPE_ADDRESS : SEND_NO_ADDRESS}</p>
         {differs && <p id="invoice-send-to-only" className="mt-1 text-sm text-amber-800">{sendOnlyThisTime(client)}</p>}
         <p id="invoice-send-to-answer" className="mt-1.5 text-sm text-gray-500">{owner ? SEND_ANSWER_OWNER : SEND_ANSWER_ACCOUNTANT}</p>
         <InlineError error={error} />

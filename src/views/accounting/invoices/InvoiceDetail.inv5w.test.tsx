@@ -25,6 +25,8 @@ const post = api.post as unknown as Mock<(url: string, body?: unknown) => Promis
 
 const HINT = 'We e-mail the PDF to this address.';
 const NO_ADDRESS = 'This client has no e-mail address yet. Type one.';
+// AM-565 1: neither address, and the client is not in the list: nothing is said about whether he has one.
+const TYPE_IT = "Type your client's e-mail address.";
 const ISSUE_WORDS = 'It gets its number and goes into your books. After that it cannot be changed: a mistake is corrected with a credit note.';
 const PDF_LISTS = 'The PDF lists what this invoice bills.';
 const CLIENT = 'Harbourview Property Group';
@@ -211,8 +213,19 @@ describe('B 1: "Send to"', () => {
     press('Send');
     expect(field().value).toBe('');
     expect(screen.queryByText(NO_ADDRESS)).toBeNull();
-    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.queryByText(HINT)).toBeNull();
+    expect(screen.getByText(TYPE_IT)).toBeTruthy();
     expect(within(box('Send invoice')).getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it.each(unread)('the key is "", %s: the same', async (_what, answer) => {
+    clients = answer;
+    await open(issued({ bill_to_email: '' }));
+    press('Send');
+    expect(field().value).toBe('');
+    expect(screen.queryByText(NO_ADDRESS)).toBeNull();
+    expect(screen.queryByText(HINT)).toBeNull();
+    expect(screen.getByText(TYPE_IT)).toBeTruthy();
   });
 
   const late = async () => {
@@ -236,6 +249,86 @@ describe('B 1: "Send to"', () => {
     fireEvent.change(field(), { target: { value } });
     await arrive();
     expect(field().value).toBe(value);
+  });
+});
+
+describe('AM-565 1: the first address there is, and the one the client has today', () => {
+  const ONLY = /^Only for this time/;
+  const stays = (a: string) => `Only for this time. The client's address stays ${a}.`;
+  const FROZEN = 'frozen@harbourview.example';
+  const TODAY = 'today@harbourview.example';
+  const openSend = async (key: string, answer: () => Promise<unknown>) => {
+    clients = answer;
+    await open(issued({ bill_to_email: key }));
+    press('Send');
+  };
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+
+  it('the two equal: filled, no word about another address; another one typed: his address stays', async () => {
+    await openSend(TODAY, list(row(TODAY)));
+    expect(field().value).toBe(TODAY);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.queryByText(ONLY)).toBeNull();
+    type('site@harbourview.example');
+    expect(screen.getByText(stays(TODAY))).toBeTruthy();
+  });
+
+  it('the two different: filled with the frozen one; the words name the address of today, never the frozen one as his', async () => {
+    await openSend(FROZEN, list(row(TODAY)));
+    expect(field().value).toBe(FROZEN);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.getByText(stays(TODAY))).toBeTruthy();
+    type('site@harbourview.example');
+    expect(screen.getByText(stays(TODAY))).toBeTruthy();
+    expect(screen.queryByText(stays(FROZEN))).toBeNull();
+    type(TODAY);
+    expect(screen.queryByText(ONLY)).toBeNull();
+  });
+
+  it('only the frozen one (the client read, he has none today): filled; no word of an address that "stays"', async () => {
+    await openSend(FROZEN, list(row('')));
+    expect(field().value).toBe(FROZEN);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.queryByText(NO_ADDRESS)).toBeNull();
+    type('site@harbourview.example');
+    expect(screen.queryByText(ONLY)).toBeNull();
+  });
+
+  it('only the one of today (added after the issue): filled with it and sent there; never "no e-mail address yet"', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
+    await openSend('', list(row(TODAY)));
+    expect(field().value).toBe(TODAY);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    expect(screen.queryByText(NO_ADDRESS)).toBeNull();
+    expect(screen.queryByText(ONLY)).toBeNull();
+    fireEvent.submit(field().form!);
+    await screen.findByText(`The invoice is on its way to ${TODAY}.`);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/send/', { recipient: TODAY }]]);
+  });
+
+  it('only the one of today, the list late: the neutral words, then the untouched field is filled', async () => {
+    let answer: (v: unknown) => void = () => {};
+    await openSend('', () => new Promise((res) => { answer = res; }));
+    expect(field().value).toBe('');
+    expect(screen.getByText(TYPE_IT)).toBeTruthy();
+    await act(async () => answer({ status: 200, data: { results: [row(TODAY)] } }));
+    expect(field().value).toBe(TODAY);
+    expect(screen.queryByText(TYPE_IT)).toBeNull();
+  });
+
+  it('neither, the client read: "This client has no e-mail address yet. Type one."', async () => {
+    await openSend('', list(row('')));
+    expect(field().value).toBe('');
+    expect(screen.getByText(NO_ADDRESS)).toBeTruthy();
+    expect(screen.queryByText(TYPE_IT)).toBeNull();
+  });
+
+  it('the client not read, the frozen one there: another one typed: the address the field was filled with stays', async () => {
+    await openSend(FROZEN, list(OTHER));
+    expect(field().value).toBe(FROZEN);
+    expect(screen.queryByText(ONLY)).toBeNull();
+    type('site@harbourview.example');
+    expect(screen.getByText(stays(FROZEN))).toBeTruthy();
   });
 });
 
@@ -343,14 +436,48 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
     expect(lines()[0]).toBe('Total US$9,999.99');
   });
 
-  it('a draft the server refuses: no amount; pressed, its words in the window', async () => {
-    const words = 'No tax rate for this line on Dec 30, 2026: set up GST/HST in Taxes first.';
-    post.mockResolvedValue({ status: 400, data: { detail: words } });
-    await open(draft({ ...FIGURES, lines: [], subtotal: null, tax: null, total: null, refused: { detail: words } }));
+  // AM-565 2: a draft the server refuses.
+  const REFUSED = 'No tax rate for this line on Dec 30, 2026: set up GST/HST in Taxes first.';
+  const refused = () => draft({ ...FIGURES, lines: [], subtotal: null, tax: null, total: null, refused: { detail: REFUSED } });
+  const issueIt = () => fireEvent.click(within(box('Issue invoice')).getByRole('button', { name: 'Issue' }));
+  const red = () => Array.from(box('Issue invoice').querySelectorAll('.bg-red-50')).map((e) => e.textContent);
+
+  it('a draft the server refuses: its words in place of the amount, before anything is pressed; "Issue" stays', async () => {
+    await open(refused());
     press('Issue');
-    expect(lines()).toEqual([`To ${CLIENT}`, ISSUE_WORDS]);
-    fireEvent.click(within(box('Issue invoice')).getByRole('button', { name: 'Issue' }));
-    expect(await within(box('Issue invoice')).findByText(words)).toBeTruthy();
+    expect(lines()).toEqual([REFUSED, `To ${CLIENT}`, ISSUE_WORDS]);
+    expect(box('Issue invoice').textContent).not.toMatch(/Total|Due now|\$/);
+    expect(within(box('Issue invoice')).getByRole('button', { name: 'Issue' })).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('pressed and refused in the same words: said once in the window, as the answer', async () => {
+    post.mockResolvedValue({ status: 400, data: { detail: REFUSED } });
+    await open(refused());
+    press('Issue');
+    expect(red()).toEqual([]);
+    issueIt();
+    await waitFor(() => expect(red()).toEqual([REFUSED]));
+    expect(within(box('Issue invoice')).getAllByText(REFUSED)).toHaveLength(1);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/issue/', {}]]);
+  });
+
+  it('pressed and never answered: the reason stays beside the new words', async () => {
+    post.mockResolvedValue(undefined);
+    await open(refused());
+    press('Issue');
+    issueIt();
+    await waitFor(() => expect(red()).toEqual(['Request was cancelled — please retry.']));
+    expect(lines()[0]).toBe(REFUSED);
+  });
+
+  it('put right in another window: pressed, it is issued', async () => {
+    post.mockResolvedValue({ status: 200, data: {} });
+    await open(refused());
+    press('Issue');
+    issueIt();
+    await waitFor(() => expect(windowOf('Issue invoice')).toBeNull());
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('an older server (no figures): the text without the amount', async () => {
