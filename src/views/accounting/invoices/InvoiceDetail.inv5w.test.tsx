@@ -1,6 +1,6 @@
 // INV-5W commit 1 (AM-564 B 1 to B 6, B 9): before "Issue" and "Send" the owner
-// sees for how much and to whom. "Send to" is filled with the invoice's own
-// address (bill_to_email); no window closes while its request is on its way;
+// sees for how much and to whom. "Send to" is filled with the client's address
+// of today, else the invoice's own (bill_to_email; AM-566 1); no window closes while its request is on its way;
 // "Issue invoice" says the server's amount and the client; each kind offers what
 // the server takes; a holdback invoice shows what it bills; a zero-rated or
 // exempt line says so. The two keys: inv5f_report.md "FOR THE SCREENS".
@@ -21,7 +21,9 @@ vi.mock('@/components/accounting/BillFromBanner', () => ({ BillFromBanner: () =>
 vi.mock('./ProgressDraft', async (orig) => ({ ...(await orig<typeof import('./ProgressDraft')>()), ProgressDraftParts: () => null }));
 
 const get = api.get as unknown as Mock<(url: string, config?: unknown) => Promise<unknown>>;
-const post = api.post as unknown as Mock<(url: string, body?: unknown) => Promise<unknown>>;
+const post = api.post as unknown as Mock<(url: string, body?: unknown, config?: unknown) => Promise<unknown>>;
+// AM-566 5: the time limit given with the five requests.
+const LIMIT = { timeout: 60000 };
 
 const HINT = 'We e-mail the PDF to this address.';
 const NO_ADDRESS = 'This client has no e-mail address yet. Type one.';
@@ -126,6 +128,9 @@ const barButtons = () => {
   return Array.from(bar.children).filter((e) => e.tagName === 'BUTTON').map((b) => b.textContent);
 };
 
+// AM-566 2: the window first reads the invoice again.
+const pressIssue = async () => { press('Issue'); await settle(); };
+
 describe('DENY: nothing untrue before "Issue" and "Send"', () => {
   it('an archived client who has an address: never "no e-mail address yet"; the invoice\'s own address is in the field', async () => {
     clients = list(OTHER);
@@ -162,7 +167,6 @@ describe('DENY: nothing untrue before "Issue" and "Send"', () => {
 describe('B 1: "Send to"', () => {
   it.each<[string, () => Promise<unknown>]>([
     ['the list failed', () => Promise.resolve({ status: 500, data: {} })],
-    ['the client has another address today', list(row('new@harbourview.example'), OTHER)],
     ['the client has none today', list(row(''), OTHER)],
   ])('the key has an address, %s: filled with the invoice\'s own; sent there', async (_what, answer) => {
     post.mockResolvedValue({ status: 202, data: {} });
@@ -173,7 +177,7 @@ describe('B 1: "Send to"', () => {
     expect(screen.getByText(HINT)).toBeTruthy();
     fireEvent.submit(field().form!);
     await screen.findByText('The invoice is on its way to frozen@harbourview.example.');
-    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/send/', { recipient: 'frozen@harbourview.example' }]]);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/send/', { recipient: 'frozen@harbourview.example' }, LIMIT]]);
   });
 
   it('the key is "": the field empty, "This client has no e-mail address yet. Type one."', async () => {
@@ -252,7 +256,7 @@ describe('B 1: "Send to"', () => {
   });
 });
 
-describe('AM-565 1: the first address there is, and the one the client has today', () => {
+describe('AM-565 1, AM-566 1: the address the client has today, else the invoice\'s own', () => {
   const ONLY = /^Only for this time/;
   const stays = (a: string) => `Only for this time. The client's address stays ${a}.`;
   const FROZEN = 'frozen@harbourview.example';
@@ -273,16 +277,65 @@ describe('AM-565 1: the first address there is, and the one the client has today
     expect(screen.getByText(stays(TODAY))).toBeTruthy();
   });
 
-  it('the two different: filled with the frozen one; the words name the address of today, never the frozen one as his', async () => {
+  it('the two different (corrected after the issue): filled with the one of today, sent there; no word about another one', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
     await openSend(FROZEN, list(row(TODAY)));
-    expect(field().value).toBe(FROZEN);
+    expect(field().value).toBe(TODAY);
     expect(screen.getByText(HINT)).toBeTruthy();
-    expect(screen.getByText(stays(TODAY))).toBeTruthy();
-    type('site@harbourview.example');
-    expect(screen.getByText(stays(TODAY))).toBeTruthy();
-    expect(screen.queryByText(stays(FROZEN))).toBeNull();
+    expect(screen.queryByText(ONLY)).toBeNull();
+    expect(document.body.textContent).not.toContain(FROZEN);
+    fireEvent.submit(field().form!);
+    await screen.findByText(`The invoice is on its way to ${TODAY}.`);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/send/', { recipient: TODAY }, LIMIT]]);
+  });
+
+  it('the two different, another one typed (the old one too): the words name the address of today, never the frozen one as his', async () => {
+    await openSend(FROZEN, list(row(TODAY)));
+    for (const other of ['site@harbourview.example', FROZEN]) {
+      type(other);
+      expect(screen.getByText(stays(TODAY))).toBeTruthy();
+      expect(screen.queryByText(stays(FROZEN))).toBeNull();
+    }
     type(TODAY);
     expect(screen.queryByText(ONLY)).toBeNull();
+  });
+
+  const lateList = async (key: string) => {
+    let answer: (v: unknown) => void = () => {};
+    await openSend(key, () => new Promise((res) => { answer = res; }));
+    return (...rows: Row[]) => act(async () => answer({ status: 200, data: { results: rows } }));
+  };
+  it('the list late: the invoice\'s own first; untouched, it takes the one of today when it comes, and is sent there', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
+    const arrive = await lateList(FROZEN);
+    expect(field().value).toBe(FROZEN);
+    expect(screen.getByText(HINT)).toBeTruthy();
+    await arrive(row(TODAY));
+    expect(field().value).toBe(TODAY);
+    expect(screen.queryByText(ONLY)).toBeNull();
+    fireEvent.submit(field().form!);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toEqual({ recipient: TODAY });
+  });
+
+  it.each<[string, Row[]]>([['he has none today', [row('')]], ['he is not in it', [OTHER]]])('the list late, %s: the invoice\'s own stays', async (_what, rows) => {
+    const arrive = await lateList(FROZEN);
+    await arrive(...rows);
+    expect(field().value).toBe(FROZEN);
+    expect(screen.getByText(HINT)).toBeTruthy();
+  });
+
+  it('the list late, another one typed: no word of what "stays" before he was read; then the one of today; what he typed is sent', async () => {
+    post.mockResolvedValue({ status: 202, data: {} });
+    const arrive = await lateList(FROZEN);
+    type('site@harbourview.example');
+    expect(screen.queryByText(ONLY)).toBeNull();
+    await arrive(row(TODAY));
+    expect(field().value).toBe('site@harbourview.example');
+    expect(screen.getByText(stays(TODAY))).toBeTruthy();
+    fireEvent.submit(field().form!);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toEqual({ recipient: 'site@harbourview.example' });
   });
 
   it('only the frozen one (the client read, he has none today): filled; no word of an address that "stays"', async () => {
@@ -303,7 +356,7 @@ describe('AM-565 1: the first address there is, and the one the client has today
     expect(screen.queryByText(ONLY)).toBeNull();
     fireEvent.submit(field().form!);
     await screen.findByText(`The invoice is on its way to ${TODAY}.`);
-    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/send/', { recipient: TODAY }]]);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/send/', { recipient: TODAY }, LIMIT]]);
   });
 
   it('only the one of today, the list late: the neutral words, then the untouched field is filled', async () => {
@@ -323,12 +376,13 @@ describe('AM-565 1: the first address there is, and the one the client has today
     expect(screen.queryByText(TYPE_IT)).toBeNull();
   });
 
-  it('the client not read, the frozen one there: another one typed: the address the field was filled with stays', async () => {
+  it('the client not read, the frozen one there: another one typed: no word of what "stays"', async () => {
     await openSend(FROZEN, list(OTHER));
     expect(field().value).toBe(FROZEN);
     expect(screen.queryByText(ONLY)).toBeNull();
     type('site@harbourview.example');
-    expect(screen.getByText(stays(FROZEN))).toBeTruthy();
+    expect(screen.queryByText(ONLY)).toBeNull();
+    expect(field().value).toBe('site@harbourview.example');
   });
 });
 
@@ -378,6 +432,7 @@ describe('B 2: no window closes while its request is on its way; after a refusal
         : normal(url, config));
     await open(inv());
     press(button);
+    await settle(); // AM-566 2: "Issue" is grey until the invoice was read again.
     await send(box(title));
     expect(post).toHaveBeenCalledTimes(1);
     for (const [how, close] of ways) {
@@ -411,7 +466,7 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
 
   it('a plain draft: "Total $630.00" in bold, the client, what happens; Cancel and Issue', async () => {
     await open(draft(FIGURES));
-    press('Issue');
+    await pressIssue();
     expect(lines()).toEqual(['Total $630.00', `To ${CLIENT}`, ISSUE_WORDS]);
     expect(within(box('Issue invoice')).getByText('Total $630.00').className.split(' ')).toContain('font-semibold');
     expect(within(box('Issue invoice')).getAllByRole('button').map((b) => b.textContent)).toEqual(['✕', 'Cancel', 'Issue']);
@@ -420,19 +475,19 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
 
   it('with a holdback: "Due now $12,322.80"', async () => {
     await open(draft(HELD, { project_id: 'prj-1', holdback_percent: '10.00' }));
-    press('Issue');
+    await pressIssue();
     expect(lines()).toEqual(['Due now $12,322.80', `To ${CLIENT}`, ISSUE_WORDS]);
   });
 
   it('a holdback without a waiting tax: still "Due now"', async () => {
     await open(draft({ ...HELD, tax_waits: false, tax_on_holdback: '0.00', tax: '0.00', total: '11736.00' }));
-    press('Issue');
+    await pressIssue();
     expect(lines()[0]).toBe('Due now $11,736.00');
   });
 
   it("the server's figure as it came, in its currency (a forged one too)", async () => {
     await open(draft({ ...FIGURES, currency: 'USD', total: '9999.99' }));
-    press('Issue');
+    await pressIssue();
     expect(lines()[0]).toBe('Total US$9,999.99');
   });
 
@@ -444,7 +499,7 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
 
   it('a draft the server refuses: its words in place of the amount, before anything is pressed; "Issue" stays', async () => {
     await open(refused());
-    press('Issue');
+    await pressIssue();
     expect(lines()).toEqual([REFUSED, `To ${CLIENT}`, ISSUE_WORDS]);
     expect(box('Issue invoice').textContent).not.toMatch(/Total|Due now|\$/);
     expect(within(box('Issue invoice')).getByRole('button', { name: 'Issue' })).toBeEnabled();
@@ -454,27 +509,27 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
   it('pressed and refused in the same words: said once in the window, as the answer', async () => {
     post.mockResolvedValue({ status: 400, data: { detail: REFUSED } });
     await open(refused());
-    press('Issue');
+    await pressIssue();
     expect(red()).toEqual([]);
     issueIt();
     await waitFor(() => expect(red()).toEqual([REFUSED]));
     expect(within(box('Issue invoice')).getAllByText(REFUSED)).toHaveLength(1);
-    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/issue/', {}]]);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-1/issue/', {}, LIMIT]]);
   });
 
   it('pressed and never answered: the reason stays beside the new words', async () => {
     post.mockResolvedValue(undefined);
     await open(refused());
-    press('Issue');
+    await pressIssue();
     issueIt();
-    await waitFor(() => expect(red()).toEqual(['Request was cancelled — please retry.']));
-    expect(lines()[0]).toBe(REFUSED);
+    await waitFor(() => expect(red()).toEqual(['We got no answer. Look at the invoice before you try again.']));
+    await waitFor(() => expect(lines()[0]).toBe(REFUSED));
   });
 
   it('put right in another window: pressed, it is issued', async () => {
     post.mockResolvedValue({ status: 200, data: {} });
     await open(refused());
-    press('Issue');
+    await pressIssue();
     issueIt();
     await waitFor(() => expect(windowOf('Issue invoice')).toBeNull());
     expect(post).toHaveBeenCalledTimes(1);
@@ -482,7 +537,7 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
 
   it('an older server (no figures): the text without the amount', async () => {
     await open(without(draft(null), 'figures', 'bill_to_email', 'holdback_lines'));
-    press('Issue');
+    await pressIssue();
     expect(lines()).toEqual([`To ${CLIENT}`, ISSUE_WORDS]);
     expect(box('Issue invoice').textContent).not.toMatch(/\$|—/);
   });
@@ -490,7 +545,7 @@ describe('B 3: "Issue invoice" says for how much and to whom', () => {
   it('the client not read: no "To" line, nothing made up', async () => {
     clients = list(OTHER);
     await open(draft(FIGURES));
-    press('Issue');
+    await pressIssue();
     expect(lines()).toEqual(['Total $630.00', ISSUE_WORDS]);
   });
 });
@@ -618,7 +673,7 @@ describe('B 9: a client\'s name with a very long word breaks inside the page', (
     expect(subtitle.previousElementSibling?.tagName).toBe('H1');
     expect(subtitle.closest(`[class*="[&_h1+p]:${ANYWHERE}"]`)).not.toBeNull();
     expect(customer.className.split(' ')).toContain(ANYWHERE);
-    press('Issue');
+    await pressIssue();
     expect(screen.getByText(`To ${long}`).className.split(' ')).toContain(ANYWHERE);
   });
 });

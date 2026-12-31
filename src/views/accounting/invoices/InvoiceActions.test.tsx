@@ -141,6 +141,7 @@ describe('Credit-note revenue-account picker', () => {
     expect(post).toHaveBeenCalledWith(
       `/api/accounting/sales-invoices/${INVOICE_ID}/credit-notes/`,
       EXPECTED_BODY,
+      { timeout: 60000 }, // AM-566 5
     );
   });
 });

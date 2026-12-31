@@ -106,6 +106,15 @@ export const toClient = (name: string) => `To ${name}`;
 export const ISSUE_WORDS =
   'It gets its number and goes into your books. After that it cannot be changed: a mistake is corrected with a credit note.';
 
+// INV-5W (AM-566 2): opening "Issue invoice" reads the invoice again; until the
+// answer is there, and when there is none, these stand in place of the amount
+// and the client, and "Issue" is grey.
+export const ISSUE_READING = 'Reading the invoice…';
+export const ISSUE_NOT_READ = 'Could not read the invoice again. Close this window and try again.';
+
+// INV-5W (AM-566 4): a press whose answer never came. It may be done.
+export const NO_ANSWER = 'We got no answer. Look at the invoice before you try again.';
+
 // With a holdback (an amount, or a tax that waits for it) the last row is "Due now", else "Total".
 export const isHeld = (holdback: string | null | undefined, taxWaits: boolean): boolean => !isZeroMoney(holdback) || taxWaits;
 

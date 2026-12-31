@@ -490,9 +490,11 @@ describe('AM-562: a credit note has nothing due; a refused draft can still be is
     fireEvent.click(issue);
     const both = screen.getAllByRole('button', { name: 'Issue' });
     expect(both).toHaveLength(2);
+    // AM-566 2: grey until the invoice was read again.
+    await waitFor(() => expect(both[1]).toBeEnabled());
     fireEvent.click(both[1]);
     await waitFor(() => expect(screen.getAllByText(words)).toHaveLength(2));
-    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-plain/issue/', {}]]);
+    expect(post.mock.calls).toEqual([['/api/accounting/sales-invoices/inv-plain/issue/', {}, { timeout: 60000 }]]);
     expect(screen.getAllByRole('button', { name: 'Issue' })).toHaveLength(2);
   });
 });

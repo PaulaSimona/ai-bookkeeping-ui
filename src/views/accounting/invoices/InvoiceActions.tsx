@@ -28,8 +28,11 @@ import type { AccountType } from '@/types/account';
 import type { InvoiceLineInput, SalesInvoice, TaxTreatment } from '@/types/salesInvoice';
 import { LINE_ROW, PHONE_FIELD, PHONE_FULL, PHONE_LABEL, PHONE_LABELLED } from './InvoiceForm';
 import {
+  ISSUE_NOT_READ,
+  ISSUE_READING,
   ISSUE_TITLE,
   ISSUE_WORDS,
+  NO_ANSWER,
   SEND_ANSWER_ACCOUNTANT,
   onItsWay,
   SEND_ANSWER_OWNER,
@@ -67,8 +70,9 @@ interface Props {
   // AM-559 B: the owner's answer line, or the accountant's.
   owner?: boolean;
   onChanged: () => void;
-  // AM-562 2: the read after a send, which keeps the page (a failed one changes nothing).
-  onSent?: () => void;
+  // AM-562 2, AM-566: the read that keeps the page (a failed one changes nothing).
+  // It gives the invoice it read; null: no good answer.
+  reread?: () => Promise<SalesInvoice | null>;
 }
 
 const detailOf = (res: any, fallback = 'That action could not be completed.'): string =>
@@ -97,7 +101,7 @@ export const LocalToast: FC<{ toast: ToastFeedback | null }> = ({ toast }) => {
 const InlineError: FC<{ error?: string | null }> = ({ error }) =>
   error ? <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null;
 
-export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyName, counterpartyEmail, owner = false, onChanged, onSent }) => {
+export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyName, counterpartyEmail, owner = false, onChanged, reread }) => {
   const navigate = useNavigate();
   const { openPdf, isOpening } = useInvoicePdf();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -121,11 +125,36 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
     timer.current = window.setTimeout(() => setFeedback(null), 5000);
   }, []);
 
-  const openDialog = (d: Dialog) => { setDialogError(null); setDialog(d); };
+  // INV-5W (AM-566 2, 4): what is known of the invoice in the window "Issue"; and
+  // the turn, one more at each opening, closing and press, so that a read asked
+  // for before it changes no window.
+  const [issueRead, setIssueRead] = useState<'reading' | 'read' | 'failed'>('reading');
+  const turn = useRef(0);
+  // Reads the invoice again, quietly, for the open window: "Issue" waits for the
+  // answer, and closes when it is no longer a draft; "Void" closes when it is voided.
+  const readAgain = async (d: Dialog) => {
+    const mine = turn.current;
+    if (d === 'issue') setIssueRead('reading');
+    const now = reread ? await reread() : null;
+    if (mine !== turn.current) return;
+    if (d === 'issue') setIssueRead(now ? 'read' : 'failed');
+    if (now && ((d === 'issue' && now.status !== 'draft') || (d === 'void' && now.status === 'voided'))) {
+      setDialogError(null);
+      setDialog(null);
+    }
+  };
+
+  const openDialog = (d: Dialog) => {
+    turn.current += 1;
+    setDialogError(null);
+    setDialog(d);
+    if (d === 'issue') void readAgain(d);
+  };
   // INV-5W (AM-564 B 2): while its request is on its way no window closes, by
   // Escape, ✕ or a press outside: a refusal is always read.
   const closeDialog = () => {
     if (busy) return;
+    turn.current += 1;
     setDialogError(null);
     setDialog(null);
   };
@@ -152,12 +181,17 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
 
   // On non-2xx OR a rejected promise: surface the detail INLINE, keep the dialog
   // open, no refetch. On success: close, flash a local success toast, refetch.
+  // INV-5W (AM-566 4): no answer (null, a dropped connection, the time limit) says
+  // so, and the invoice is read again; nothing is asked a second time by itself.
   const run = async (fn: () => Promise<any>, okMsg: string, after?: (data: any) => void) => {
+    const pressed = dialog;
+    const noAnswer = () => { setDialogError(NO_ANSWER); void readAgain(pressed); };
+    turn.current += 1;
     setBusy(true);
     setDialogError(null);
     try {
       const res = await fn();
-      if (res == null) { setDialogError('Request was cancelled — please retry.'); return; }
+      if (res == null) { noAnswer(); return; }
       if (res.status >= 200 && res.status < 300) {
         setDialog(null);
         flash(okMsg, 'success');
@@ -166,7 +200,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
         setDialogError(detailOf(res));
       }
     } catch (err: any) {
-      setDialogError(detailOf(err?.response));
+      if (err?.response) setDialogError(detailOf(err.response)); else noAnswer();
     } finally {
       setBusy(false);
     }
@@ -178,7 +212,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
     try {
       await run(() => sendInvoice(invoice.id, recipient), onItsWay(recipient, isCredit), () => {
         setSentId(invoice.id);
-        (onSent ?? onChanged)();
+        if (reread) void reread(); else onChanged();
       });
     } finally {
       sending.current = false;
@@ -214,20 +248,23 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
 
         {dialog === 'issue' && (
           <Modal title={ISSUE_TITLE} onClose={closeDialog}>
-            {refusal && refusal !== dialogError && (
+            {issueRead === 'reading' && <p className="text-sm text-gray-500">{ISSUE_READING}</p>}
+            {issueRead === 'failed' && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{ISSUE_NOT_READ}</div>}
+            {issueRead === 'read' && refusal && refusal !== dialogError && (
               <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 [overflow-wrap:anywhere]">{refusal}</p>
             )}
-            {figures?.total != null && (
+            {issueRead === 'read' && figures?.total != null && (
               <p className="text-base font-semibold tabular-nums text-gray-900">
                 {isHeld(figures.holdback, figures.tax_waits === true) ? T_DUE_NOW : T_TOTAL} {fmtMoney(figures.total, figures.currency ?? undefined)}
               </p>
             )}
-            {counterpartyName && <p className="mt-0.5 text-sm text-gray-900 [overflow-wrap:anywhere]">{toClient(counterpartyName)}</p>}
+            {issueRead === 'read' && counterpartyName && <p className="mt-0.5 text-sm text-gray-900 [overflow-wrap:anywhere]">{toClient(counterpartyName)}</p>}
             <p className="mt-3 text-sm text-gray-600">{ISSUE_WORDS}</p>
             <InlineError error={dialogError} />
             <DialogButtons
               busy={busy}
               confirmLabel="Issue"
+              disabled={issueRead !== 'read'}
               onCancel={closeDialog}
               onConfirm={() => run(() => issueInvoice(invoice.id), 'Invoice issued.')}
             />
@@ -339,11 +376,11 @@ const PaymentDialog: FC<{ busy: boolean; error?: string | null; onClose: () => v
 // client's address; what is typed here changes this sending only, and says so
 // when it differs (capitals aside). Under it, where the client's answer goes.
 // The field has the focus; Enter sends; Escape and Cancel close. An address
-// the field's own e-mail check refuses is not sent. INV-5W (AM-564 B 1, AM-565
-// 1): the first address there is: the invoice's own (frozen at the issue), else
-// the client's of today, also when the list comes late and nothing was typed.
-// "No e-mail address yet" only when the client was read (clientEmail is not
-// undefined). What "stays" is his address of today; not read: the one filled in.
+// the field's own e-mail check refuses is not sent. INV-5W (AM-566 1): the
+// client's address of today when he was read and has one, else the invoice's own
+// (frozen at the issue); a list that comes late fills a field nobody typed in.
+// "No e-mail address yet" and "stays" only when the client was read (clientEmail
+// is not undefined).
 const SendDialog: FC<{
   title: string;
   busy: boolean;
@@ -355,12 +392,11 @@ const SendDialog: FC<{
   onConfirm: (recipient: string) => void;
 }> = ({ title, busy, error, invoiceEmail, clientEmail, owner, onClose, onConfirm }) => {
   const today = clientEmail?.trim();
-  const known = (invoiceEmail ?? '').trim() || (today ?? '');
-  const client = today ?? known;
+  const known = today || (invoiceEmail ?? '').trim();
   const [own, setOwn] = useState<string | null>(null);
   const to = own ?? known;
   const typed = to.trim();
-  const differs = client !== '' && typed !== '' && typed.toLowerCase() !== client.toLowerCase();
+  const stays = today && typed !== '' && typed.toLowerCase() !== today.toLowerCase() ? today : null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -396,7 +432,7 @@ const SendDialog: FC<{
           onChange={(e) => setOwn(e.target.value)}
         />
         <p id="invoice-send-to-where" className="mt-1.5 text-sm text-gray-600">{known ? SEND_HINT : today === undefined ? SEND_TYPE_ADDRESS : SEND_NO_ADDRESS}</p>
-        {differs && <p id="invoice-send-to-only" className="mt-1 text-sm text-amber-800">{sendOnlyThisTime(client)}</p>}
+        {stays && <p id="invoice-send-to-only" className="mt-1 text-sm text-amber-800">{sendOnlyThisTime(stays)}</p>}
         <p id="invoice-send-to-answer" className="mt-1.5 text-sm text-gray-500">{owner ? SEND_ANSWER_OWNER : SEND_ANSWER_ACCOUNTANT}</p>
         <InlineError error={error} />
         <div className="mt-5 flex justify-end gap-2">

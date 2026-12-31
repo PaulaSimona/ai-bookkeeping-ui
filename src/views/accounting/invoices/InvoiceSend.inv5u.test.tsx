@@ -113,7 +113,7 @@ describe('C 4: "Send to"', () => {
     expect(screen.queryByText(/Only for this time/)).toBeNull();
     fireEvent.click(confirm());
     await waitFor(() => expect(screen.queryByLabelText('Send to')).toBeNull());
-    expect(sends()).toEqual([[SEND_URL, { recipient: 'ap@harbour.test' }]]);
+    expect(sends()).toEqual([[SEND_URL, { recipient: 'ap@harbour.test' }, { timeout: 60000 }]]);
   });
 
   it('another address: "Only for this time. The client\'s address stays …", sent to the typed one', async () => {
