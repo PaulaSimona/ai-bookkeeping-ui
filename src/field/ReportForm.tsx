@@ -330,10 +330,12 @@ export function ReportForm(props: {
       </>
     );
   };
-  // Under a row: "Total 28 h" (the pair, or a total kept); one item alone: "All 33 h are on this item.".
+  // Under a row: "Total 28 h" (the pair, or a total kept); one item alone: "All 33 h are on this item.";
+  // one item and other work: "The other 31 h are on this item." (AM-560 1), nothing when nothing is left.
   const rowLine = (row: string) => {
     const r = built.rows[row];
     if (built.allHours === row) return <p className="fp-sub fp-total">{W.allOnItem(unitsText(built.peopleUnits, 2))}</p>;
+    if (built.restOn === row) return built.restUnits > 0 ? <p className="fp-sub fp-total">{W.restOnItem(unitsText(built.restUnits, 2))}</p> : null;
     return r && r.total !== null ? <p className="fp-sub fp-total">{W.total(unitsText(r.total, 2))}</p> : null;
   };
 

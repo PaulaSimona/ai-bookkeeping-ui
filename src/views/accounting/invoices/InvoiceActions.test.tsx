@@ -91,6 +91,8 @@ const openDialog = async (user: ReturnType<typeof userEvent.setup>) => {
     </MemoryRouter>,
   );
   await user.click(screen.getByRole('button', { name: 'Credit note' }));
+  // AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+  await screen.findByRole('combobox', { name: 'Revenue account' });
   await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
 };
 

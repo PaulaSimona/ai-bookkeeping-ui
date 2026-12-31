@@ -9,8 +9,8 @@
 // far"; five stand open, more are chosen from a list; "Other work (travel,
 // waiting)" has work hours only). Work hours (AM-545 C, D, E): everybody's
 // hours on it, added up, with the hint; "<n> of <total> h placed."; one item
-// alone, no other work and its work hours empty: all the hours are its (shown
-// in grey, said in the line, sent). The equipment (chosen from the list,
+// alone, its work hours empty: all the hours are its, or with other work what
+// other work leaves (AM-560 1; said in the line, sent). The equipment (chosen from the list,
 // hours, an item or the whole job); a note. One line sums it up before Save;
 // nothing filled in: it says so and sends nothing.
 //
@@ -181,20 +181,24 @@ const fromReport = (job: Job, report: Report): Typed => {
   // AM-556 A 2: a row sent with People and Hours each opens with them; a total
   // of a report sent before is split by its people when it divides, else it
   // stands and is sent again; one item alone with all the people's hours opens
-  // as one item alone (its two fields empty).
+  // as one item alone (its two fields empty); so does one item and other work
+  // with what other work leaves on the item (AM-560 1).
   const crew: Record<string, string> = {};
   const workers: Record<string, string> = {};
   const each: Record<string, string> = {};
   const people = r.people.filter((p) => (hundredths(p.hours) ?? 0) > 0);
   const peopleUnits = people.reduce((n, p) => n + (hundredths(p.hours) ?? 0), 0);
-  const alone = r.items.length === 1 && !!r.items[0].job_item_id && r.items[0].workers == null && peopleUnits > 0 && hundredths(r.items[0].crew_hours) === peopleUnits;
+  const onItems = r.items.filter((i) => i.job_item_id);
+  const otherUnits = r.items.filter((i) => !i.job_item_id).reduce((n, i) => n + (hundredths(i.crew_hours) ?? 0), 0);
+  const aloneRow =
+    onItems.length === 1 && onItems[0].workers == null && peopleUnits > 0 && hundredths(onItems[0].crew_hours) === Math.max(0, peopleUnits - otherUnits) ? onItems[0] : null;
   for (const i of r.items) {
     const key = i.job_item_id ?? OTHER;
     const units = hundredths(i.crew_hours) ?? 0;
     if (i.workers != null && i.hours_each != null) {
       workers[key] = String(i.workers);
       each[key] = hoursText(hundredths(i.hours_each) ?? 0);
-    } else if (!alone) {
+    } else if (i !== aloneRow) {
       const split = splitTotal(units, people.length);
       if (split !== null) {
         workers[key] = String(people.length);
@@ -226,14 +230,18 @@ export const emptyTyped = (job: Job): Typed => ({
 
 // A pair typed into, or a total kept, at a row (AM-556 A 2).
 const touched = (v: Typed, key: string) => v.workers[key] !== undefined || filled(v.each[key]) || filled(v.crew[key]);
-// The work hours one item takes when it stands alone (AM-545 D 3, AM-556 A 2):
-// exactly one item with a quantity, no other work, nothing typed in a pair, and people's hours.
-const allHoursItem = (v: Typed): { id: string; total: string } | null => {
-  const total = Object.values(v.hours).reduce((n, h) => n + (filled(h) ? hundredths(h) ?? 0 : 0), 0);
+// The one item that takes the work hours when it stands alone (AM-545 D 3, AM-556 A 2):
+// exactly one item with a quantity, nothing typed in an item's pair, and people's hours.
+// With hours at Other work it takes what they leave (AM-560 1, worked out in bodyOf).
+const aloneItem = (v: Typed): { id: string; peopleUnits: number } | null => {
+  const peopleUnits = Object.values(v.hours).reduce((n, h) => n + (filled(h) ? hundredths(h) ?? 0 : 0), 0);
   const items = v.open.filter((id) => filled(v.qty[id]));
-  if (total <= 0 || items.length !== 1 || touched(v, OTHER) || v.open.some((id) => touched(v, id))) return null;
-  return { id: items[0], total: hoursText(total) };
+  if (peopleUnits <= 0 || items.length !== 1 || v.open.some((id) => touched(v, id))) return null;
+  return { id: items[0], peopleUnits };
 };
+// What the item alone holds: all the hours ("All 33 h are on this item.") or, with
+// hours at Other work, what is left ("The other 31 h are on this item."; 0 when nothing is).
+export type Alone = { id: string; units: number; rest: boolean };
 
 // What a row of "What was done" shows and sends (AM-556 A 2). `count`: the
 // people with hours above 0 in "Who worked"; People follows it until typed.
@@ -248,7 +256,8 @@ export type PairShown = {
   errW?: string;
   errE?: string;
 };
-const pairOf = (v: Typed, key: string, count: number, alone: boolean): PairShown => {
+// `quiet`: People does not follow "Who worked" at this row (the item alone; every row while Other work is not typed into).
+const pairOf = (v: Typed, key: string, count: number, quiet: boolean): PairShown => {
   const typedW = v.workers[key];
   const following = typedW === undefined;
   const eText = v.each[key] ?? '';
@@ -262,7 +271,7 @@ const pairOf = (v: Typed, key: string, count: number, alone: boolean): PairShown
     people = typedW;
     if (p.kind === 'ok') w = p.units;
     if (p.kind === 'error') errW = p.error;
-  } else if (!alone && !kept && count > 0) {
+  } else if (!quiet && !kept && count > 0) {
     w = count;
     people = String(count);
   }
@@ -277,6 +286,7 @@ const pairOf = (v: Typed, key: string, count: number, alone: boolean): PairShown
 const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: Typed, conf: Confirm, order: string[] = []) => {
   const places: Record<string, string> = {};
   const shown: Record<string, PairShown> = {};
+  let alone: Alone | null = null;
   const body: ReportBody = { job_id: job.id, day, client_key: key, note: v.note.trim() };
   if (replaces) body.replaces = replaces;
   if (conf.more) body.confirm_more = true;
@@ -285,11 +295,12 @@ const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: 
     body.no_work = true;
     body.no_work_reason = v.reason;
     body.no_work_note = v.why.trim();
-    return { body, places, shown };
+    return { body, places, shown, alone };
   }
   const ids = [...order.filter((id) => id in v.hours), ...Object.keys(v.hours).filter((id) => !order.includes(id))];
   body.people = ids.filter((id) => filled(v.hours[id])).map((person_id) => ({ person_id, hours: asStored(v, `h:${person_id}`, typedNumber(v.hours[person_id])) }));
-  const alone = allHoursItem(v);
+  const one = aloneItem(v);
+  const quiet = (key: string) => !!one && (key === one.id || !touched(v, OTHER));
   body.people.forEach((p, k) => (places[`person ${k + 1}`] = `person:${p.person_id}`));
   const count = body.people.filter((p) => {
     const r = readHours(p.hours);
@@ -298,21 +309,23 @@ const bodyOf = (job: Job, day: string, key: string, replaces: string | null, v: 
   const items: ReportBodyItem[] = [];
   const row = (id: string | null, quantity: string, st: PairShown, units: number): ReportBodyItem =>
     st.pair ? { job_item_id: id, quantity, ...st.pair } : { job_item_id: id, quantity, crew_hours: units ? hoursText(units) : '0' };
+  // Other work first: the item alone takes what it leaves, in hundredths, never below 0 (AM-560 1).
+  const other = pairOf(v, OTHER, count, quiet(OTHER));
+  shown[OTHER] = other;
   for (const id of v.open) {
-    const st = pairOf(v, id, count, !!alone);
+    const st = pairOf(v, id, count, quiet(id));
     shown[id] = st;
-    const units = st.units || (alone?.id === id ? hundredths(alone.total) ?? 0 : 0);
+    if (one?.id === id) alone = { id, units: Math.max(0, one.peopleUnits - other.units), rest: other.units > 0 };
+    const units = st.units || (alone?.id === id ? alone.units : 0);
     if (filled(v.qty[id]) || units > 0) items.push(row(id, filled(v.qty[id]) ? readQuantity(v.qty[id]) : '0', st, units));
   }
-  const other = pairOf(v, OTHER, count, !!alone);
-  shown[OTHER] = other;
   if (other.units > 0) items.push(row(null, '0', other, other.units));
   body.items = items;
   items.forEach((i, k) => (places[`item ${k + 1}`] = `item:${i.job_item_id ?? OTHER}`));
   const rows = v.machines.filter((m) => m.machineId && filled(m.hours));
   body.machines = rows.map((m) => ({ machine_id: m.machineId, job_item_id: m.itemId || null, hours: asStored(v, `m:${m.key}`, typedNumber(m.hours)) }));
   rows.forEach((m, k) => (places[`equipment ${k + 1}`] = `machine:${m.key}`));
-  return { body, places, shown };
+  return { body, places, shown, alone };
 };
 // The refusals the form says itself before Save, at their fields (AM-556 A 2; con6q_review F-Q2).
 const ownErrors = (v: Typed, shown: Record<string, PairShown>): Record<string, string> => {
@@ -327,6 +340,11 @@ const ownErrors = (v: Typed, shown: Record<string, PairShown>): Record<string, s
 };
 const isEmpty = (b: ReportBody) => !b.no_work && !b.people?.length && !b.items?.length && !b.machines?.length && !b.note;
 
+// F-R2: the split too, as the phone compares it: another split of the same
+// total is not the same, nor a total typed where a pair is stored; a pair typed
+// where an older server stored only the total is (its product is compared).
+const sameSplit = (stored: AnyRow, typed: AnyRow) =>
+  stored.workers == null || (typed.workers != null && stored.workers === typed.workers && same(stored.hours_each ?? '', typed.hours_each ?? ''));
 // What the server stored first is what is typed now (B 7).
 const sameAsTyped = (r: Report, b: ReportBody) => {
   if (r.no_work !== !!b.no_work || (r.note ?? '') !== (b.note ?? '')) return false;
@@ -335,7 +353,7 @@ const sameAsTyped = (r: Report, b: ReportBody) => {
   if (people.length !== r.people.length || people.some((p) => !r.people.some((x) => x.person_id === p.person_id && same(x.hours, p.hours)))) return false;
   const items = (b.items ?? []).filter(typedRow);
   const stored = r.items.filter(typedRow);
-  if (items.length !== stored.length || items.some((i) => !stored.some((x) => x.job_item_id === i.job_item_id && same(x.quantity, i.quantity) && rowUnits(x) === rowUnits(i)))) return false;
+  if (items.length !== stored.length || items.some((i) => !stored.some((x) => x.job_item_id === i.job_item_id && same(x.quantity, i.quantity) && rowUnits(x) === rowUnits(i) && sameSplit(x, i)))) return false;
   const machines = b.machines ?? [];
   return machines.length === r.machines.length && machines.every((m) => r.machines.some((x) => x.machine_id === m.machine_id && (x.job_item_id ?? null) === m.job_item_id && same(x.hours, m.hours)));
 };
@@ -438,12 +456,11 @@ export const ReportForm: FC<{
   }, [machinesList.items, base]);
 
   const set = (next: Partial<Typed>) => !busy && setV((prev) => ({ ...prev, ...next }));
-  const { body, shown } = bodyOf(job, day, key, replaces, v, {}, order);
-  const alone = v.worked === 'yes' ? allHoursItem(v) : null;
+  const { body, shown, alone } = bodyOf(job, day, key, replaces, v, {}, order);
   const total = (body.people ?? []).reduce((s, p) => s + (hundredths(p.hours) ?? 0), 0);
   const sum = (() => {
     if (v.worked === 'no' || isEmpty(body)) return null;
-    return R.summary(body.people?.length ?? 0, hoursText(total), (body.items ?? []).filter((i) => i.job_item_id).length, alone?.total, (body.items ?? []).some((i) => !i.job_item_id));
+    return R.summary(body.people?.length ?? 0, hoursText(total), (body.items ?? []).filter((i) => i.job_item_id).length, alone && !alone.rest ? hoursText(alone.units) : undefined, (body.items ?? []).some((i) => !i.job_item_id));
   })();
   // AM-545 D 2: the hours placed at the items, quiet, never a refusal.
   const placed =
@@ -589,9 +606,11 @@ export const ReportForm: FC<{
       </>
     );
   };
-  // Under a row: "Total 28 h" once both are there (or the total kept); one item alone: "All 33 h are on this item.".
+  // Under a row: "Total 28 h" once both are there (or the total kept); one item alone: "All 33 h are on this item.";
+  // one item and other work: "The other 31 h are on this item." (AM-560 1), nothing when nothing is left.
   const rowLine = (key: string) => {
-    if (alone?.id === key) return <p className="mt-2 text-sm text-gray-700">{R.allOnItem(alone.total)}</p>;
+    if (alone?.id === key && !alone.rest) return <p className="mt-2 text-sm text-gray-700">{R.allOnItem(hoursText(alone.units))}</p>;
+    if (alone?.id === key) return alone.units > 0 ? <p className="mt-2 text-sm text-gray-700">{R.restOnItem(hoursText(alone.units))}</p> : null;
     const st = shown[key];
     return st?.total ? <p className="mt-2 text-sm text-gray-700">{R.rowTotal(hoursText(st.units))}</p> : null;
   };

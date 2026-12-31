@@ -111,8 +111,11 @@ const renderAt = (path: string) =>
     </MemoryRouter>,
   );
 
-const accountsLoaded = () =>
-  waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
+// AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+const accountsLoaded = async () => {
+  await screen.findAllByRole('combobox', { name: 'Revenue account' });
+  await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
+};
 
 beforeEach(() => {
   get.mockReset();

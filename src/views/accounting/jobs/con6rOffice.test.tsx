@@ -407,9 +407,8 @@ describe('B: an older version opens in its own place', () => {
     expect(within(lines[0]).queryByRole('heading', { level: 5 })).toBeNull();
     expect(within(lines[0]).getByRole('button', { name: 'Open' })).toHaveAttribute('aria-expanded', 'false');
     const said = within(within(one).getByRole('list', { name: 'What changed' })).getAllByRole('listitem').map((li) => li.textContent);
-    expect(said[0]).toBe('No work → worked');
-    expect(said).toContain('Dave Miller: 0 h → 8 h');
-    expect(said.at(-1)).toBe('Note changed');
+    // CON-6S (AM-560 4): no work → worked is one line, with why (weather, no note), and nothing else.
+    expect(said).toEqual(['No work: Weather → Worked']);
     expect(one.textContent).toContain('No work that day');
   });
 
@@ -452,7 +451,9 @@ describe('B: an older version opens in its own place', () => {
     fireEvent.click(within(lines[1]).getByRole('button', { name: 'Open' }));
     const one = (await within(lines[1]).findByRole('heading', { level: 5, name: 'Older version, 12:01 pm. It no longer counts.' })).closest('section') as HTMLElement;
     await waitFor(() => expect(within(one).getByRole('list', { name: 'What changed' })).toBeTruthy());
-    expect(within(within(one).getByRole('list', { name: 'What changed' })).getAllByRole('listitem').map((li) => li.textContent)).toContain('Dave Miller: 0 h → 8 h');
+    // CON-6S (AM-560 4): no work → worked is one line; that the base stays the version after it is
+    // held by con6sSmall "compared with the version after it" (three worked versions).
+    expect(within(within(one).getByRole('list', { name: 'What changed' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['No work: Weather → Worked']);
     expect(within(lines[0]).queryByRole('heading', { level: 5 })).toBeNull();
   });
 });

@@ -205,17 +205,21 @@ export function draftFromStored(stored: StoredReport, job: JobDetail, link: stri
   // a report sent before is split by its people when it divides, else it stands.
   // One item alone, no other work, all the people's hours on it: opened as one
   // item alone is typed (nothing asked; its hours follow "Who worked").
+  // AM-560 1: one item and other work, the item holding what other work leaves: the same.
   const people = stored.people.filter((p) => serverUnits(p.hours, 2) > 0);
   const peopleUnits = people.reduce((n, p) => n + serverUnits(p.hours, 2), 0);
   const rows = stored.items.filter((i) => serverUnits(i.quantity, 3) > 0 || serverUnits(i.crew_hours, 2) > 0);
-  const alone = rows.length === 1 && rows[0].job_item_id !== null && rows[0].workers === null && peopleUnits > 0 && serverUnits(rows[0].crew_hours, 2) === peopleUnits;
+  const onItems = rows.filter((i) => i.job_item_id !== null);
+  const otherUnits = rows.filter((i) => i.job_item_id === null).reduce((n, i) => n + serverUnits(i.crew_hours, 2), 0);
+  const alone =
+    onItems.length === 1 && onItems[0].workers === null && peopleUnits > 0 && serverUnits(onItems[0].crew_hours, 2) === Math.max(0, peopleUnits - otherUnits) ? onItems[0] : null;
   for (const i of stored.items) {
     const q = serverUnits(i.quantity, 3);
     const h = serverUnits(i.crew_hours, 2);
     const typed =
       i.workers !== null && i.hours_each !== null
         ? { h: '', w: String(i.workers), e: unitsText(serverUnits(i.hours_each, 2), 2) }
-        : alone && i === rows[0]
+        : i === alone
           ? { h: '' }
           : fromTotal(h, people.length);
     if (i.job_item_id === null) {
@@ -272,6 +276,9 @@ export type Built = {
   placedUnits: number;
   /** AM-545 D 3, AM-556 A 2: the one item that holds all the people's hours, when that is so. */
   allHours: string | null;
+  /** AM-560 1: the one item that holds what Other work leaves of the people's hours, and those hours (0 when nothing is left). */
+  restOn: string | null;
+  restUnits: number;
   rows: Record<string, RowShown>;
 };
 
@@ -293,7 +300,7 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
   if (d.replaces) body.replaces = d.replaces;
   if (confirm.more) body.confirm_more = true;
   if (confirm.otherCrew) body.confirm_other_crew = true;
-  const out: Built = { body, errors, places, empty: false, people: 0, peopleUnits: 0, items: 0, machineUnits: 0, placedUnits: 0, allHours: null, rows: {} };
+  const out: Built = { body, errors, places, empty: false, people: 0, peopleUnits: 0, items: 0, machineUnits: 0, placedUnits: 0, allHours: null, restOn: null, restUnits: 0, rows: {} };
 
   if (d.worked === 'no') {
     body.no_work = true;
@@ -332,9 +339,13 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
     const r = parse(typedOf(i.id).q, QUANTITY);
     return r.kind === 'ok' && r.units > 0;
   });
-  // AM-545 D 3, AM-556 A 2: one item only, no other work, nothing typed in a pair: its
-  // two fields stay empty and all the people's hours are its own (sent as crew_hours).
-  const alone = withQuantity.length === 1 && out.peopleUnits > 0 && !touched(otherTyped) && !job.items.some((i) => touched(typedOf(i.id))) ? withQuantity[0].id : null;
+  // AM-545 D 3, AM-556 A 2: one item only, nothing typed in a pair: its two fields
+  // stay empty and all the people's hours are its own (sent as crew_hours).
+  // AM-560 1: with hours at Other work, the item takes what is left of them.
+  const alone = withQuantity.length === 1 && out.peopleUnits > 0 && !job.items.some((i) => touched(typedOf(i.id))) ? withQuantity[0].id : null;
+  // While the item stands alone and Other work is not typed into, no row's People follows (AM-556 A 2);
+  // with Other work typed into, every row but the item follows as usual.
+  const quiet = (row: string) => alone !== null && (row === alone || !touched(otherTyped));
   // One row's People × Hours each, or its total kept (sent again until he types into the pair).
   const hoursOf = (row: string, x: PairTyped & { h: string }) => {
     const keyW = `iw:${row}`;
@@ -348,7 +359,7 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
       if (p.kind === 'error') errors[keyW] = p.error;
       w = p.kind === 'ok' ? p.units : 0;
       shown = x.w!;
-    } else if (!alone && !keptUnits && peopleCount > 0) {
+    } else if (!quiet(row) && !keptUnits && peopleCount > 0) {
       w = peopleCount;
       shown = String(peopleCount);
     }
@@ -358,20 +369,25 @@ export function build(d: Draft, job: JobDetail, confirm: Confirm): Built {
     out.rows[row] = { people: shown, following, total: pair || keptUnits ? units : null };
     return { pair, units };
   };
+  // Other work first: the item alone takes what it leaves (AM-560 1), in hundredths, never below 0.
+  const other = hoursOf('other', otherTyped);
   for (const i of job.items) {
     const typed = typedOf(i.id);
     const q = read(typed.q, QUANTITY, `iq:${i.id}`, errors);
     const { pair, units: own } = hoursOf(i.id, typed);
-    const units = !pair && !own && alone === i.id ? out.peopleUnits : own;
+    const rest = Math.max(0, out.peopleUnits - other.units);
+    const units = !pair && !own && alone === i.id ? rest : own;
     if (q > 0 || units > 0) {
       const quantity = unitsText(q, 3);
       items.push(pair ? { job_item_id: i.id, quantity, ...pair } : { job_item_id: i.id, quantity, crew_hours: unitsText(units, 2) });
       places[`item ${items.length}`] = { main: `iq:${i.id}`, byField: { workers: `iw:${i.id}`, hours_each: `ie:${i.id}`, crew_hours: `ie:${i.id}` } };
       out.placedUnits += units;
-      if (alone === i.id) out.allHours = i.id;
+      if (alone === i.id && other.units > 0) {
+        out.restOn = i.id;
+        out.restUnits = units;
+      } else if (alone === i.id) out.allHours = i.id;
     }
   }
-  const other = hoursOf('other', otherTyped);
   out.placedUnits += other.units;
   if (other.units > 0) {
     items.push(other.pair ? { job_item_id: null, quantity: '0', ...other.pair } : { job_item_id: null, quantity: '0', crew_hours: unitsText(other.units, 2) });

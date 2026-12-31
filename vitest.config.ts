@@ -16,5 +16,8 @@ export default defineConfig({
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
+    // AM-561 1: a test may take 20,000 ms (the default 5,000 is shorter than
+    // the 5,000 ms a wait may now take, on a slow machine).
+    testTimeout: 20_000,
   },
 });

@@ -130,8 +130,11 @@ const page = (results: unknown[]) => ({
 });
 
 const pickers = () => screen.getAllByRole('combobox', { name: 'Account' });
-const accountsLoaded = () =>
-  waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
+// AM-561 2: first the form's own field, then its accounts read (no longer satisfied before the form stands).
+const accountsLoaded = async () => {
+  await screen.findAllByRole('combobox', { name: 'Account' });
+  await waitFor(() => expect(screen.queryByText('Loading accounts…')).not.toBeInTheDocument());
+};
 
 const openEntry = async (user: ReturnType<typeof userEvent.setup>, description: string) => {
   // The title is in the queue row (and, once open, in the pane header too).

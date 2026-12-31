@@ -17,6 +17,7 @@
 import type { Res } from '@/hooks/useEstimates';
 import { lostAnswer } from '@/hooks/useJobs';
 import { emailLink, linkOf, makeLink, showLink, stopLink } from '@/hooks/useDailyReports';
+import { T_EMAIL_DAY_LIMIT, T_EMAIL_HOUR_LIMIT } from '@/views/accounting/jobs/reportTexts';
 
 export type LinkResult =
   | { kind: 'link'; link: string; note: string | null }
@@ -68,8 +69,22 @@ export const cancelLink = async (personId: string, keep: () => boolean): Promise
   return { kind: 'refused', words: wordsOf(res) };
 };
 
+// AM-560 2 (F-R1): the seconds a 429 asks to wait: the Retry-After header when
+// the page can read it, else the server's words ("Expected available in 86389
+// seconds."); null when neither says.
+const HOUR = 3600;
+const waitOf = (res: Res): number | null => {
+  const header = res?.headers?.['retry-after'];
+  const fromHeader = typeof header === 'string' || typeof header === 'number' ? Number(header) : NaN;
+  if (Number.isFinite(fromHeader)) return fromHeader;
+  const said = /available in (\d+) seconds?\b/.exec(wordsOf(res) ?? '');
+  return said ? Number(said[1]) : null;
+};
+
 // AM-556 C: "E-mail the link". The server sends it to the person's stored
-// address; the screen never holds the link (202 carries none).
+// address; the screen never holds the link (202 carries none). A 429 is said
+// in the app's words: a wait of more than an hour is the person's 5 a day,
+// else (or no wait to read) the user's 10 an hour.
 export type EmailResult = { kind: 'sent' } | { kind: 'off' } | { kind: 'refused'; words: string | null } | { kind: 'lost' } | null;
 export const mailLink = async (personId: string, keep: () => boolean): Promise<EmailResult> => {
   let res: Res;
@@ -81,6 +96,7 @@ export const mailLink = async (personId: string, keep: () => boolean): Promise<E
   if (res === null || !keep()) return null;
   if (res?.status === 202) return { kind: 'sent' };
   if (res?.status === 503 && codeOf(res) === 'links_not_configured') return { kind: 'off' };
+  if (res?.status === 429) return { kind: 'refused', words: (waitOf(res) ?? 0) > HOUR ? T_EMAIL_DAY_LIMIT : T_EMAIL_HOUR_LIMIT };
   if (lostAnswer(res)) return { kind: 'lost' };
   return { kind: 'refused', words: wordsOf(res) };
 };

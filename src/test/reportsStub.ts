@@ -529,7 +529,9 @@ export class ReportsStub {
     if (keys.length) return refusal(400, 'unknown_field', `Unknown field: ${keys[0]}.`);
     if (!person.active) return refusal(409, 'person_inactive', LINK_WORDS.person_inactive);
     if (!person.email) return refusal(400, 'person_has_no_email', `${person.full_name} has no e-mail address. Add it in Settings, Construction.`);
-    if (this.mails.length >= 10 || this.mails.filter((x) => x.person_id === personId).length >= 5) return { status: 429, data: { detail: 'Request was throttled. Expected available in 3600 seconds.' } };
+    // As DRF says it: the longest wait of the limits passed (CON-6S, F-R1): the person's day, else the user's hour.
+    if (this.mails.filter((x) => x.person_id === personId).length >= 5) return { status: 429, data: { detail: 'Request was throttled. Expected available in 86389 seconds.' } };
+    if (this.mails.length >= 10) return { status: 429, data: { detail: 'Request was throttled. Expected available in 3599 seconds.' } };
     const d = this.of(g.id);
     let live = d.links.find((l) => l.person_id === personId && !l.cancelled);
     if (!live) {

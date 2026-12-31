@@ -43,6 +43,8 @@ export const W = {
   hoursEach: 'Hours each',
   total: (hours: string) => `Total ${hours} h`,
   allOnItem: (hours: string) => `All ${hours} h are on this item.`,
+  // AM-560 1: one item and other work: the item takes what is left.
+  restOnItem: (hours: string) => `The other ${hours} h are on this item.`,
   whoTotal: (n: number, hours: string) => `${n} ${n === 1 ? 'person' : 'people'}, ${hours} h`,
   // AM-556 A 3: the report sent, under an item's work hours.
   peopleTimes: (n: number, hours: string) => `${n} ${n === 1 ? 'person' : 'people'} × ${hours} h`,

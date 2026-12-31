@@ -183,7 +183,8 @@ describe('1. Work hours: everybody\'s hours on it, added up (AM-545 C, E)', () =
     expect(within(card).getByText('All 8 h are on this item.')).toBeTruthy();
     expect(within(f).getByText('1 person, 8 h. 1 item, all 8 h.')).toBeTruthy();
     type('Hours each', '1', itemCard('Other work (travel, waiting)'));
-    expect(within(card).queryByText(/are on this item\.$/)).toBeNull();
+    // CON-6S (AM-560 1): with other work, the item takes what is left.
+    expect(within(card).getByText(/are on this item\.$/).textContent).toBe('The other 7 h are on this item.');
     expect(within(f).getByText('1 person, 8 h. 1 item, other work.')).toBeTruthy(); // AM-557 6
     type('Hours each', '', itemCard('Other work (travel, waiting)'));
     type(`Quantity (${b.unit})`, '2', itemCard(String(b.description)));

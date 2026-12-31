@@ -110,7 +110,8 @@ describe('at his name', () => {
     w.rs.linksOn = true;
     w.answerNext('POST', (u) => u.endsWith('/link/email/'), { status: 429, data: { detail: 'Request was throttled. Expected available in 3600 seconds.' } } as never);
     press('E-mail the link');
-    await waitFor(() => expect(within(foremanBox()).getByRole('alert')).toHaveTextContent('Request was throttled. Expected available in 3600 seconds.'));
+    // CON-6S (AM-560 2, F-R1): the app's words; a wait of an hour, not more, is the user's limit.
+    await waitFor(() => expect(within(foremanBox()).getByRole('alert')).toHaveTextContent('Too many e-mails in one hour. Try again later.'));
     w.answerNext('POST', (u) => u.endsWith('/link/email/'), DROPPED);
     press('E-mail the link');
     await waitFor(() => expect(within(foremanBox()).getByRole('alert')).toHaveTextContent('Could not reach the server. Try again.'));
