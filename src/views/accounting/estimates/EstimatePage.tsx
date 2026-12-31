@@ -41,6 +41,7 @@ import {
   readVersion,
   takeHanded,
   type Estimate,
+  type EstimateEmail,
   type MaterialLine,
   type ResourceLine,
   type Res,
@@ -56,6 +57,7 @@ import { T_CLIENT_GONE, T_LOADING, T_OPENING } from '@/views/accounting/jobs/tex
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { DetailsBox } from './EstimateBox';
 import { DoneReport, UploadControl } from './UploadParts';
+import { EmailLine, QUIET_READ_MS, isLost, lineOf } from './EmailParts';
 import { ESTIMATES_PATH, clientPath } from './EstimatesListPage';
 import { before, longDay, percent, plain, shortDay } from './format';
 import * as T from './texts';
@@ -151,6 +153,21 @@ export const EstimatePage: FC = () => {
   }, []);
 
   const estimate = est && est.orgId === activeOrgId ? est.value : null;
+
+  // CON-3EU (AM-567 B 4): opened while an e-mail is on its way: read once more a
+  // few seconds later, by the rules of F-5 (no call out, no box open). Once: an
+  // e-mail can stay on its way when the server was restarted in that moment.
+  const onItsWay = !!estimate?.emails?.some((m) => m.status === 'queued' && !isLost(m));
+  const readAfter = useRef(false);
+  useEffect(() => {
+    if (!onItsWay || readAfter.current) return;
+    const t = window.setTimeout(() => {
+      readAfter.current = true;
+      if (out.current > 0 || editingRef.current) return;
+      setRevision((r) => r + 1);
+    }, QUIET_READ_MS);
+    return () => window.clearTimeout(t);
+  }, [onItsWay]);
 
   // A customer of the books: its name is found in the customers' list once
   // (estimate_answer has the id only; F-1).
@@ -296,6 +313,23 @@ export const EstimatePage: FC = () => {
   // F-19: while the acceptance is open, the version's other buttons are not there.
   // (A form open while another press is out keeps its own button off: AcceptForm.)
   const formOpen = accepting && canAccept;
+  // AM-568 1, 2: for the version in force, when the server can e-mail it, the
+  // client's page is "Send to the client". Until one e-mail of it was sent or is
+  // on its way (a failed one is not) that is the next step: blue and first,
+  // "Client accepted" beside it. After that the row is as it always was.
+  const inForceShown = !!inForce && shownNo === inForce.version_no;
+  const canSend = inForceShown && typeof estimate.client_email === 'string' && Array.isArray(estimate.emails);
+  const sendFirst = canSend && canAccept && !estimate.emails?.some((m) => m.version_no === shownNo && m.status !== 'failed');
+  const acceptButton = canAccept && inForceShown && !accepting && (
+    <button ref={acceptRef} type="button" className={sendFirst ? button2Cls : buttonCls} onClick={openAccept}>
+      {T.T_CLIENT_ACCEPTED}
+    </button>
+  );
+  const clientLink = shownNo !== null && (
+    <Link to={clientPath(estimate.id, shownNo)} className={`inline-flex items-center ${sendFirst ? buttonCls : button2Cls}`}>
+      {canSend ? T.T_SEND_CLIENT : T.T_CLIENT_PDF}
+    </Link>
+  );
   const ordered = [...estimate.versions].sort((a, b) => {
     if (inForce && a.version_no === inForce.version_no) return -1;
     if (inForce && b.version_no === inForce.version_no) return 1;
@@ -389,7 +423,7 @@ export const EstimatePage: FC = () => {
         <NoVersion estimateId={estimate.id} onSaved={reread} onBusy={busy} />
       ) : (
         <>
-          <Versions ordered={ordered} shownNo={shownNo} onShow={show} />
+          <Versions ordered={ordered} shownNo={shownNo} onShow={show} emails={estimate.emails} />
           {inForce && shownNo !== null && shownNo !== inForce.version_no && (
             <p className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{T.lookingAt(shownNo, inForce.version_no)}</p>
           )}
@@ -407,18 +441,22 @@ export const EstimatePage: FC = () => {
               versionNo={shownNo}
               onBusy={busy}
               revise={!accepted}
-              quiet={canAccept && !!inForce && shownNo === inForce.version_no && !accepting}
+              quiet={canAccept && inForceShown && !accepting}
+              lead={
+                sendFirst && (
+                  <>
+                    {clientLink}
+                    {acceptButton}
+                  </>
+                )
+              }
               extra={
-                <>
-                  {canAccept && inForce && shownNo === inForce.version_no && !accepting && (
-                    <button ref={acceptRef} type="button" className={buttonCls} onClick={openAccept}>
-                      {T.T_CLIENT_ACCEPTED}
-                    </button>
-                  )}
-                  <Link to={clientPath(estimate.id, shownNo)} className={`inline-flex items-center ${button2Cls}`}>
-                    {T.T_CLIENT_PDF}
-                  </Link>
-                </>
+                !sendFirst && (
+                  <>
+                    {acceptButton}
+                    {clientLink}
+                  </>
+                )
               }
             />
           )}
@@ -462,7 +500,8 @@ const BackLink: FC = () => (
 );
 
 // ── The versions as buttons, the one in force first ──────────────────────────
-const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no: number) => void }> = ({ ordered, shownNo, onShow }) => {
+// Each says what was e-mailed of it, to whom and when (AM-567 B 4).
+const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no: number) => void; emails?: EstimateEmail[] }> = ({ ordered, shownNo, onShow, emails }) => {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="mt-6">
@@ -470,23 +509,27 @@ const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no:
         {T.T_VERSIONS}
       </h2>
       <div className="mt-2 flex flex-wrap gap-2">
-        {ordered.map((v) => (
-          <button
-            key={v.version_no}
-            type="button"
-            aria-pressed={v.version_no === shownNo}
-            onClick={() => onShow(v.version_no)}
-            className={`min-h-11 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
-              v.version_no === shownNo ? 'border-[var(--color-primary)] bg-white ring-2 ring-[var(--color-primary)]' : 'border-gray-200 bg-white hover:bg-gray-50'
-            }`}
-          >
-            <span className="block font-semibold text-gray-900">{T.versionName(v.version_no, v.status)}</span>
-            <span className="block text-xs text-gray-600">
-              {[longDay(v.estimate_date), v.change_note, v.source === 'upload' ? T.T_FROM_EXCEL : T.T_TYPED].filter(Boolean).join(' · ')}
-            </span>
-            <span className="block tabular-nums text-gray-900">{money(v.contract_amount)}</span>
-          </button>
-        ))}
+        {ordered.map((v) => {
+          const email = lineOf(emails, v.version_no, v.status);
+          return (
+            <button
+              key={v.version_no}
+              type="button"
+              aria-pressed={v.version_no === shownNo}
+              onClick={() => onShow(v.version_no)}
+              className={`min-h-11 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                v.version_no === shownNo ? 'border-[var(--color-primary)] bg-white ring-2 ring-[var(--color-primary)]' : 'border-gray-200 bg-white hover:bg-gray-50'
+              }`}
+            >
+              <span className="block font-semibold text-gray-900">{T.versionName(v.version_no, v.status)}</span>
+              <span className="block text-xs text-gray-600">
+                {[longDay(v.estimate_date), v.change_note, v.source === 'upload' ? T.T_FROM_EXCEL : T.T_TYPED].filter(Boolean).join(' · ')}
+              </span>
+              <span className="block tabular-nums text-gray-900">{money(v.contract_amount)}</span>
+              {email && <EmailLine email={email} className="mt-1 max-w-xs text-xs" />}
+            </button>
+          );
+        })}
       </div>
     </section>
   );
@@ -496,9 +539,10 @@ const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no:
 // "Download to revise": a version that does not fit the Excel file is refused
 // (409 version_too_long): the server's sentence under the button, no file and
 // no "try again" (the button stays off for that version).
-const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; onBusy: (on: boolean) => void; revise?: boolean; quiet?: boolean }> = ({
+const Actions: FC<{ estimateId: string; versionNo: number; lead?: ReactNode; extra?: ReactNode; onBusy: (on: boolean) => void; revise?: boolean; quiet?: boolean }> = ({
   estimateId,
   versionNo,
+  lead,
   extra,
   onBusy,
   revise: canRevise = true,
@@ -529,6 +573,7 @@ const Actions: FC<{ estimateId: string; versionNo: number; extra?: ReactNode; on
   return (
     <div className="mt-4">
       <div className="flex flex-wrap gap-2">
+        {lead}
         {canRevise && (
           <button
             type="button"

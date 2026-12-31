@@ -5,19 +5,27 @@
 // font's misses (cannot_print) are named above the button; the PDF is still
 // possible. A replaced version says "Replaced by V<n>" before the download.
 //
+// CON-3EU (AM-567 B): the version in force has "E-mail to the client" first,
+// blue, and the PDF second; under them what was sent, to whom and when. An
+// older server (no client_email, no emails): only the PDF, as before.
+//
 // Calls: GET settings/client-terms/, GET estimates/<id>/ (which version is in
 // force), then GET versions/<n>/client/ once the words are confirmed; the PDF:
-// one GET client.pdf as a blob (its address released after the download).
-import { useEffect, useId, useRef, useState, type FC } from 'react';
+// one GET client.pdf as a blob (its address released after the download). The
+// e-mail: one POST versions/<n>/email/, and the estimate read again quietly a
+// few seconds later (at once too when no answer came).
+import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOrgNow } from '@/hooks/useOrgNow';
-import { downloadClientPdf, readClientPage, readEstimate, type ClientPage as Page, type Estimate, type Res } from '@/hooks/useEstimates';
+import { companyToday, useConstructionSettings } from '@/hooks/useConstructionSetup';
+import { downloadClientPdf, readClientPage, readEstimate, type ClientPage as Page, type Estimate, type EstimateEmail, type Res } from '@/hooks/useEstimates';
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { estimatePath } from './EstimatesListPage';
 export { clientPath } from './EstimatesListPage';
 import { inForceOf } from './EstimatePage';
-import { longDay, plain } from './format';
+import { EmailLine, EmailWindow, QUIET_READ_MS, lineOf } from './EmailParts';
+import { before, longDay, plain } from './format';
 import { TermsBox, useTerms } from './TermsBox';
 import * as T from './texts';
 
@@ -26,6 +34,7 @@ export const ClientPage: FC = () => {
   const no = /^[1-9]\d{0,4}$/.test(versionNo) ? Number(versionNo) : null;
   const orgRef = useOrgNow();
   const terms = useTerms(true);
+  const { settings } = useConstructionSettings(true);
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [page, setPage] = useState<{ value: Page | null; error: string | null; final: boolean } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -42,6 +51,30 @@ export const ClientPage: FC = () => {
       cancelled = true;
     };
   }, [estimateId]);
+
+  // Quietly: the page keeps what it shows until a good answer comes.
+  const reread = useCallback(async (): Promise<Estimate | null> => {
+    const org = orgRef.current;
+    if (!org) return null;
+    const res: Res = await Promise.resolve(readEstimate(estimateId)).catch(() => undefined);
+    if (orgRef.current !== org || res?.status !== 200 || res.data?.id !== estimateId) return null;
+    setEstimate(res.data as Estimate);
+    return res.data as Estimate;
+  }, [estimateId, orgRef]);
+  const timer = useRef<number | null>(null);
+  const stopTimer = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stopTimer, [estimateId]);
+  const rereadLater = useCallback(() => {
+    stopTimer();
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      void reread();
+    }, QUIET_READ_MS);
+  }, [reread]);
+  const taken = useCallback((email: EstimateEmail) => setEstimate((now) => (now ? { ...now, emails: [email, ...(now.emails ?? [])] } : now)), []);
 
   // The page is read only once the words are confirmed, and again after each confirmation.
   const confirmedAt = terms.terms?.confirmed_at ?? null;
@@ -69,6 +102,8 @@ export const ClientPage: FC = () => {
   );
   const row = estimate?.versions.find((v) => v.version_no === no) ?? null;
   const standing = estimate ? inForceOf(estimate.versions) : null;
+  const mail = estimate && row && typeof estimate.client_email === 'string' && Array.isArray(estimate.emails) ? { clientEmail: estimate.client_email, emails: estimate.emails } : null;
+  const until = page?.value?.price_valid_until ?? null;
   const replacedBy = row?.status === 'replaced' && standing ? standing.version_no : null;
 
   return (
@@ -114,6 +149,24 @@ export const ClientPage: FC = () => {
               cannotPrint={page.value.cannot_print}
               replacedBy={replacedBy}
               onWordsAgain={() => terms.reload()}
+              canEmail={!!mail && row?.status !== 'replaced'}
+              line={mail && row ? lineOf(mail.emails, no, row.status) : null}
+              window={(close) =>
+                mail && (
+                  <EmailWindow
+                    estimateId={estimateId}
+                    no={no}
+                    emails={mail.emails}
+                    clientEmail={mail.clientEmail}
+                    note={until && before(until, companyToday(settings)) ? T.estimateWasValid(longDay(until)) : null}
+                    onClose={close}
+                    onTaken={taken}
+                    onWordsAgain={() => terms.reload()}
+                    reread={reread}
+                    rereadLater={rereadLater}
+                  />
+                )
+              }
             />
             <ClientSheet page={page.value} />
           </>
@@ -135,13 +188,38 @@ export const ClientPage: FC = () => {
 // "Download the PDF": the server's words when it says no. Not confirmed after
 // all (the words changed meanwhile): the words are read again, so the box
 // comes back in place of the page.
-const Download: FC<{ estimateId: string; no: number; cannotPrint: string[]; replacedBy: number | null; onWordsAgain: () => void }> = ({
+//
+// "E-mail to the client" (AM-567 B 1) before it, while the version is in force;
+// the open window stays when a read says the version was replaced meanwhile:
+// the server's words stand in it. The focus comes back to its button, or to
+// the PDF's when it is gone.
+const Download: FC<{
+  estimateId: string;
+  no: number;
+  cannotPrint: string[];
+  replacedBy: number | null;
+  onWordsAgain: () => void;
+  canEmail: boolean;
+  line: EstimateEmail | null;
+  window: (close: () => void) => ReactNode;
+}> = ({
   estimateId,
   no,
   cannotPrint,
   replacedBy,
   onWordsAgain,
+  canEmail,
+  line,
+  window: emailWindow,
 }) => {
+  const [emailing, setEmailing] = useState(false);
+  const emailRef = useRef<HTMLButtonElement>(null);
+  const pdfRef = useRef<HTMLButtonElement>(null);
+  const wasEmailing = useRef(false);
+  useEffect(() => {
+    if (wasEmailing.current && !emailing) (emailRef.current ?? pdfRef.current)?.focus();
+    wasEmailing.current = emailing;
+  }, [emailing]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
@@ -175,10 +253,27 @@ const Download: FC<{ estimateId: string; no: number; cannotPrint: string[]; repl
           ))}
         </div>
       )}
-      <button type="button" className={buttonCls} aria-disabled={busy} aria-describedby={notes.length ? noteId : undefined} onClick={() => void download()}>
-        {busy ? T.T_DOWNLOADING : T.T_DOWNLOAD_PDF}
-      </button>
+      <div className={canEmail ? 'flex flex-col gap-2 sm:flex-row' : undefined}>
+        {canEmail && (
+          <button key="email" ref={emailRef} type="button" className={buttonCls} aria-describedby={notes.length ? noteId : undefined} onClick={() => setEmailing(true)}>
+            {T.T_EMAIL_CLIENT}
+          </button>
+        )}
+        <button
+          key="pdf"
+          ref={pdfRef}
+          type="button"
+          className={canEmail ? button2Cls : buttonCls}
+          aria-disabled={busy}
+          aria-describedby={notes.length ? noteId : undefined}
+          onClick={() => void download()}
+        >
+          {busy ? T.T_DOWNLOADING : T.T_DOWNLOAD_PDF}
+        </button>
+      </div>
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+      <div role="status">{line && <EmailLine email={line} className="mt-3 text-sm" />}</div>
+      {emailing && emailWindow(() => setEmailing(false))}
     </div>
   );
 };

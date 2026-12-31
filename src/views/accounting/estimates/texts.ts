@@ -160,7 +160,20 @@ export const T_YOUR_FILE = 'Your file';
 
 // ── The client's page and the company's words (commit 4) ─────────────────────
 export const T_CLIENT_PDF = 'Client PDF';
+// AM-568 1: the same link, for the version in force, when the server can e-mail it.
+export const T_SEND_CLIENT = 'Send to the client';
 export const T_DOWNLOAD_PDF = 'Download the PDF';
+// CON-3EU (AM-567 B): the estimate by e-mail.
+export const T_EMAIL_CLIENT = 'E-mail to the client';
+export const T_EMAIL_TITLE = 'E-mail the estimate';
+export const estimateWasValid = (day: string) => `This estimate was valid until ${day}.`;
+export const estimateOnItsWay = (address: string) => `The estimate is on its way to ${address}.`;
+export const sentTo = (address: string, day: string) => `Sent to ${address}, ${day}`;
+export const notSentTo = (address: string) => `Could not be sent to ${address}. Check the address and send it again.`;
+// AM-568 5: still queued ten minutes after it was made.
+export const maybeNotSent = (address: string) => `We do not know if it reached ${address}. Ask your client before you send it again.`;
+export const T_EMAIL_NO_ANSWER = 'We got no answer. Look at the estimate before you try again.';
+export const T_EMAIL_REFUSED = 'That action could not be completed.';
 export const T_BACK_TO_ESTIMATE = 'Back to the estimate';
 export const clientPageTitle = (no: number) => `V${no} as the client sees it`;
 export const replacedBy = (no: number) => `Replaced by V${no}`;

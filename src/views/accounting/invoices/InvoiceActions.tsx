@@ -5,10 +5,9 @@
 // dialog stays open so the user can correct and retry). Success + PDF feedback
 // render via a LOCAL toast (BankConnections convention) — the global useToast is
 // dead (unrendered) and deliberately NOT used here. Money is display-only.
-import { type FC, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { Card } from '@/components/t2/Card';
 import { AccountPicker } from '@/components/AccountPicker';
 import { useOrgContext } from '@/context/OrgContext';
 import { useAllAccounts } from '@/hooks/useAllAccounts';
@@ -27,25 +26,19 @@ import {
 import type { AccountType } from '@/types/account';
 import type { InvoiceLineInput, SalesInvoice, TaxTreatment } from '@/types/salesInvoice';
 import { LINE_ROW, PHONE_FIELD, PHONE_FULL, PHONE_LABEL, PHONE_LABELLED } from './InvoiceForm';
+import { InlineError, Modal, SendDialog } from './SendWindow';
 import {
   ISSUE_NOT_READ,
   ISSUE_READING,
   ISSUE_TITLE,
   ISSUE_WORDS,
   NO_ANSWER,
-  SEND_ANSWER_ACCOUNTANT,
   onItsWay,
-  SEND_ANSWER_OWNER,
-  SEND_HINT,
-  SEND_NO_ADDRESS,
   SEND_TITLE,
   SEND_TITLE_CREDIT,
-  SEND_TO,
-  SEND_TYPE_ADDRESS,
   T_DUE_NOW,
   T_TOTAL,
   isHeld,
-  sendOnlyThisTime,
   toClient,
 } from './invoiceWords';
 
@@ -96,10 +89,6 @@ export const LocalToast: FC<{ toast: ToastFeedback | null }> = ({ toast }) => {
     </div>
   );
 };
-
-// Inline error inside a dialog (house field-error → detail → fallback shape).
-const InlineError: FC<{ error?: string | null }> = ({ error }) =>
-  error ? <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null;
 
 export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyName, counterpartyEmail, owner = false, onChanged, reread }) => {
   const navigate = useNavigate();
@@ -300,21 +289,7 @@ export const InvoiceActionBar: FC<Props> = ({ invoice, canWrite, counterpartyNam
   );
 };
 
-// ── Modal shell + shared buttons ───────────────────────────────────────────────
-
-const Modal: FC<{ title: string; onClose: () => void; children: ReactNode }> = ({ title, onClose, children }) => (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-    <div className="w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
-      <Card padding>
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-semibold text-gray-900">{title}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">✕</button>
-        </div>
-        {children}
-      </Card>
-    </div>
-  </div>
-);
+// ── Shared buttons ─────────────────────────────────────────────────────────────
 
 const DialogButtons: FC<{ busy: boolean; confirmLabel: string; onCancel: () => void; onConfirm: () => void; disabled?: boolean }> =
   ({ busy, confirmLabel, onCancel, onConfirm, disabled }) => (
@@ -366,80 +341,6 @@ const PaymentDialog: FC<{ busy: boolean; error?: string | null; onClose: () => v
       <InlineError error={error} />
       <DialogButtons busy={busy} confirmLabel="Record" disabled={!amount || !date}
         onCancel={onClose} onConfirm={() => onConfirm({ amount, payment_date: date, method: method || undefined })} />
-    </Modal>
-  );
-};
-
-// ── Send ────────────────────────────────────────────────────────────────────
-
-// INV-5U (AM-558 C 4, AM-559 B): one field "Send to", filled with the
-// client's address; what is typed here changes this sending only, and says so
-// when it differs (capitals aside). Under it, where the client's answer goes.
-// The field has the focus; Enter sends; Escape and Cancel close. An address
-// the field's own e-mail check refuses is not sent. INV-5W (AM-566 1): the
-// client's address of today when he was read and has one, else the invoice's own
-// (frozen at the issue); a list that comes late fills a field nobody typed in.
-// "No e-mail address yet" and "stays" only when the client was read (clientEmail
-// is not undefined).
-const SendDialog: FC<{
-  title: string;
-  busy: boolean;
-  error?: string | null;
-  invoiceEmail?: string | null;
-  clientEmail?: string;
-  owner: boolean;
-  onClose: () => void;
-  onConfirm: (recipient: string) => void;
-}> = ({ title, busy, error, invoiceEmail, clientEmail, owner, onClose, onConfirm }) => {
-  const today = clientEmail?.trim();
-  const known = today || (invoiceEmail ?? '').trim();
-  const [own, setOwn] = useState<string | null>(null);
-  const to = own ?? known;
-  const typed = to.trim();
-  const stays = today && typed !== '' && typed.toLowerCase() !== today.toLowerCase() ? today : null;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (busy || !typed) return;
-    if (!e.currentTarget.checkValidity()) {
-      e.currentTarget.reportValidity();
-      return;
-    }
-    onConfirm(typed);
-  };
-  return (
-    <Modal title={title} onClose={onClose}>
-      <form onSubmit={submit}>
-        <label htmlFor="invoice-send-to" className="text-xs font-medium text-gray-500">{SEND_TO}</label>
-        <input
-          id="invoice-send-to"
-          className={`${inputCls} mt-1 w-full`}
-          type="email"
-          required
-          autoFocus
-          autoComplete="email"
-          aria-describedby="invoice-send-to-where invoice-send-to-only invoice-send-to-answer"
-          value={to}
-          onChange={(e) => setOwn(e.target.value)}
-        />
-        <p id="invoice-send-to-where" className="mt-1.5 text-sm text-gray-600">{known ? SEND_HINT : today === undefined ? SEND_TYPE_ADDRESS : SEND_NO_ADDRESS}</p>
-        {stays && <p id="invoice-send-to-only" className="mt-1 text-sm text-amber-800">{sendOnlyThisTime(stays)}</p>}
-        <p id="invoice-send-to-answer" className="mt-1.5 text-sm text-gray-500">{owner ? SEND_ANSWER_OWNER : SEND_ANSWER_ACCOUNTANT}</p>
-        <InlineError error={error} />
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" className={secondaryBtn} onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className={primaryBtn} disabled={busy || !typed}>{busy ? 'Working…' : 'Send'}</button>
-        </div>
-      </form>
     </Modal>
   );
 };

@@ -29,6 +29,14 @@ export interface StubVersion {
   pages: { words_confirmed: boolean; document: Record<string, any> }[];
 }
 
+// CON-3E (AM-567 A 4, A 7): one e-mail of an estimate, as the answer gives it.
+export interface StubEmail {
+  version_no: number;
+  to: string;
+  status: 'queued' | 'sent' | 'failed';
+  created_at: string;
+}
+
 export interface StubEstimate {
   id: string;
   number: string;
@@ -43,6 +51,8 @@ export interface StubEstimate {
   result_at: string | null;
   created_at: string;
   versions: StubVersion[];
+  // Newest first.
+  emails?: StubEmail[];
 }
 
 export interface StubClient {
@@ -50,6 +60,7 @@ export interface StubClient {
   name: string;
   is_client: boolean;
   archived: boolean;
+  email?: string;
 }
 
 export interface EstimatesOrg {
@@ -66,6 +77,11 @@ export interface EstimatesOrg {
   terms: { taxes: string; extra_work: string; acceptance: string; confirmed_at: string | null };
   // client_page.cannot_print for every page of this business (the font's misses).
   cannotPrint: string[];
+  // CON-3E: the server knows the e-mail of an estimate (its two keys and its
+  // route). Not set: an older server, as before CON-3E.
+  mail?: boolean;
+  // The time of the next e-mail (the server's clock, UTC).
+  mailNow?: string;
 }
 
 export interface StubUpload {
@@ -187,6 +203,9 @@ export class EstimatesStub {
         version_no: v.version_no, status: v.status, source: v.source, change_note: v.change_note,
         estimate_date: v.estimate_date, contract_amount: money(v.answer.contract_amount), created_at: v.created_at,
       })),
+      ...(this.of(orgId).mail
+        ? { client_email: this.of(orgId).clients.find((c) => c.id === e.client_id)?.email ?? '', emails: (e.emails ?? []).slice(0, 20).map((m) => ({ ...m })) }
+        : {}),
     };
   }
 
@@ -297,6 +316,7 @@ export class EstimatesStub {
       const name = `${row.document.number} V${row.document.version_no}.pdf`;
       return { status: 200, data: new Blob(['%PDF-1.4 client page'], { type: 'application/pdf' }), headers: { 'content-disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}` } } as Answer;
     }
+    if ((m = path.match(/^\/estimates\/([^/]+)\/versions\/(\d+)\/email\/$/)) && method === 'POST') return this.email(m[1], Number(m[2]), b);
     if (path === '/estimates/upload/' && method === 'POST') return this.upload(body);
     if ((m = path.match(/^\/estimates\/uploads\/([^/]+)\/$/)) && method === 'GET') {
       const g = this.gate();
@@ -379,6 +399,27 @@ export class EstimatesStub {
     }
 
     return { status: 404, data: { detail: 'Not found.' } };
+  }
+
+  // ── CON-3E: the estimate by e-mail (con3e_report.md, FOR THE SCREENS) ──────
+  private email(estimateId: string, no: number, b: Body): Answer {
+    const g = this.gate();
+    if ('status' in g) return g;
+    const o = this.of(g.id);
+    const e = this.find(g.id, estimateId);
+    const v = e?.versions.find((x) => x.version_no === no);
+    if (!o.mail || !e || !v) return notFound();
+    const standing = this.visible(e);
+    if (v.status === 'replaced') return refusal(409, 'estimate_version_replaced', `V${no} was replaced by V${standing?.version_no}. Send V${standing?.version_no}.`);
+    const row = v.pages.at(-1);
+    if (!row) return refusal(409, 'client_page_missing', 'This version has no client page.');
+    if (!o.terms.confirmed_at || !row.words_confirmed) return refusal(409, 'client_terms_not_confirmed', 'These words go on your estimates. Change them or confirm.');
+    const to = clean(b.to);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return { status: 400, data: { code: 'invalid', detail: 'The body has problems. Nothing was stored.', problems: [{ place: 'estimate', field: 'to', code: to ? 'invalid' : 'blank', detail: 'Enter a valid email address.' }] } };
+    }
+    e.emails = [{ version_no: no, to, status: 'queued', created_at: o.mailNow ?? '2026-12-31T18:00:00+00:00' }, ...(e.emails ?? [])];
+    return { status: 202, data: { status: 'sending', detail: 'The e-mail is on its way.', email: { ...e.emails[0] } } };
   }
 
   // ── The client's page and the company's words (client_page.py, client_terms.py) ──
