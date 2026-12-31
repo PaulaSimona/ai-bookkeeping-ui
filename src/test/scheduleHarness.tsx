@@ -81,7 +81,7 @@ const Where = () => {
   );
 };
 
-export const renderSchedule = (path = '/construction/schedule') => {
+export const renderSchedule = (path = '/accounting/schedule') => {
   const store = makeTestStore();
   const projects = projectsValue(true);
   const tree = () => (
@@ -90,7 +90,7 @@ export const renderSchedule = (path = '/construction/schedule') => {
         <ConstructionStatusProvider>
           <MemoryRouter initialEntries={[path]}>
             <Routes>
-              <Route path="/construction/schedule" element={<SchedulePage />} />
+              <Route path="/accounting/schedule" element={<SchedulePage />} />
               <Route path="*" element={<p>another page</p>} />
             </Routes>
             <Where />

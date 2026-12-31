@@ -6,8 +6,9 @@ import { useState } from 'react';
 import { button2Cls } from '@/views/accounting/construction/parts';
 import { jobEnd, redOf } from './days';
 import { MachineState, NeedsDate, NoCrews, Panel, SetupLink, jobSentence } from './Cards';
-import { Amber, Grey, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, machinesOf, type Model } from './model';
+import { AmberWords, Grey, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, machinesOf, type Model } from './model';
 import * as T from './texts';
+import { tintOf, type Tint } from './tints';
 
 export type Tab = 'crews' | 'equipment' | 'jobs';
 export const TABS: { tab: Tab; words: string }[] = [
@@ -16,21 +17,22 @@ export const TABS: { tab: Tab; words: string }[] = [
   { tab: 'jobs', words: T.S_JOBS },
 ];
 
-const Line: FC<{ id: string; red: boolean; pointed: boolean; sentence: string; onOpen: () => void; children: ReactNode }> = ({ id, red, pointed, sentence, onOpen, children }) => (
+const Line: FC<{ id: string; red: boolean; tint: Tint; pointed: boolean; sentence: string; onOpen: () => void; children: ReactNode }> = ({ id, red, tint, pointed, sentence, onOpen, children }) => (
   <button
     type="button"
     data-bar={id}
     data-tone={red ? 'red' : 'plain'}
     onClick={onOpen}
+    style={red ? undefined : { backgroundColor: tint.ground, borderColor: tint.edge }}
     className={`mt-2 flex min-h-12 w-full items-center gap-2 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${
-      red ? 'border-2 border-red-600 bg-red-50' : 'border border-blue-200 bg-blue-50'
+      red ? 'border-2 border-red-600 bg-red-50' : 'border'
     } ${pointed ? 'ring-4 ring-red-300' : ''}`}
   >
     <span className="sr-only">{sentence}</span>
     <span aria-hidden="true" className="min-w-0 flex-1">
       {children}
     </span>
-    <span aria-hidden="true" className="shrink-0 text-xl text-gray-400">
+    <span aria-hidden="true" className="shrink-0 text-xl text-gray-600">
       ›
     </span>
   </button>
@@ -46,7 +48,7 @@ const BookingLines: FC<{ m: Model; bookings: Booking[]; who: string }> = ({ m, b
         const red = redOf(m.conflicts, b.id, m.span);
         const hours = T.hoursOf(b, m.byHour);
         return (
-          <Line key={b.id} id={b.id} red={red.length > 0} pointed={m.pointed.includes(b.id)} sentence={bookingSentence(m, b, who)} onOpen={() => m.openJob(b.job_id)}>
+          <Line key={b.id} id={b.id} red={red.length > 0} tint={tintOf(job?.job_number ?? '')} pointed={m.pointed.includes(b.id)} sentence={bookingSentence(m, b, who)} onOpen={() => m.openJob(b.job_id)}>
             <span className="block break-words text-base font-semibold text-gray-900">{job ? T.jobTitle(job) : ''}</span>
             <span className="block text-sm text-gray-700">
               {T.longSpanOf(b.first_day, b.last_day, m.now)}
@@ -77,11 +79,11 @@ const JobBlock: FC<{ m: Model; job: ScheduleJob }> = ({ m, job }) => {
   const notes = jobNotes(m, job);
   return (
     <li className="py-3 first:pt-1 last:pb-1">
-      <Line id={job.id} red={false} pointed={m.pointed.includes(job.id)} sentence={jobSentence(m, job)} onOpen={() => m.openJob(job.id)}>
+      <Line id={job.id} red={false} tint={tintOf(job.job_number)} pointed={m.pointed.includes(job.id)} sentence={jobSentence(m, job)} onOpen={() => m.openJob(job.id)}>
         <span className="block break-words text-base font-semibold text-gray-900">{T.jobTitle(job)}</span>
         <span className="block text-sm text-gray-700">{T.jobDays(job, jobEnd(job), m.now)}</span>
         {crews.length > 0 && <span className="block text-sm text-gray-700">{crews.join(', ')}</span>}
-        {job.status === 'closed' && <span className="block text-sm font-semibold text-gray-600">{T.S_CLOSED}</span>}
+        {job.status === 'closed' && <span className="block text-sm font-semibold text-gray-700">{T.S_CLOSED}</span>}
       </Line>
       {notes && <div className="mt-2">{notes}</div>}
     </li>
@@ -122,7 +124,7 @@ export const PhoneList: FC<{ m: Model; tab: Tab; onTab: (tab: Tab) => void }> = 
                     head={
                       <div className="flex flex-wrap items-center gap-2">
                         <Name>{label}</Name>
-                        {amber ? <Amber>{amber}</Amber> : crew.active ? <span className="text-sm text-gray-500">{T.people(crew.people)}</span> : <Grey>{T.S_ARCHIVED}</Grey>}
+                        {amber ? <AmberWords>{amber}</AmberWords> : crew.active ? <span className="text-sm text-gray-500">{T.people(crew.people)}</span> : <Grey>{T.S_ARCHIVED}</Grey>}
                       </div>
                     }
                   >

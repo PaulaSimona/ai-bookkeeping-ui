@@ -2,7 +2,7 @@
 // one answer of the server with the days that are shown, and the small parts
 // they share.
 import { useId, type FC, type ReactNode } from 'react';
-import { Hidden, button2Cls } from '@/views/accounting/construction/parts';
+import { Hidden, button2Cls, linkCls } from '@/views/accounting/construction/parts';
 import type { Booking, Conflict, ScheduleCrew, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
 import { jobEnd, lanesOf, plusDays, redOf, touches, type Bar, type Column, type Span, type View } from './days';
 import * as T from './texts';
@@ -76,6 +76,9 @@ export const noCrew = (m: Model, job: ScheduleJob): string | null => {
 };
 
 // ── Small parts ──────────────────────────────────────────────────────────────
+// The amber box is left for a job without a crew and a job without a date
+// (AM-575 3); a crew says what it misses in amber words, without a box.
+export const AmberWords: FC<{ children: ReactNode }> = ({ children }) => <span className="text-sm font-medium text-amber-800">{children}</span>;
 export const Amber: FC<{ children: ReactNode }> = ({ children }) => (
   <span className="inline-block rounded-md border border-amber-300 bg-amber-100 px-2 py-0.5 text-sm font-medium text-amber-900 [print-color-adjust:exact]">{children}</span>
 );
@@ -87,14 +90,16 @@ export const Grey: FC<{ children: ReactNode }> = ({ children }) => (
 );
 
 const smallButton = `${button2Cls} bg-white`;
+// 44 px to press on a phone, a small link to look at.
+const smallLink = `${linkCls} inline-flex min-h-6 items-center text-sm max-md:min-h-11`;
 // A button named by its own words and the job's (never an aria-label: R-4).
-export const JobButton: FC<{ words: string; title: string; off?: boolean; onPress: () => void }> = ({ words, title, off = false, onPress }) => {
+export const JobButton: FC<{ words: string; title: string; off?: boolean; link?: boolean; onPress: () => void }> = ({ words, title, off = false, link = false, onPress }) => {
   const own = useId();
   const job = useId();
   return (
     <>
       <Hidden id={job}>{title}</Hidden>
-      <button id={own} type="button" aria-labelledby={`${own} ${job}`} aria-disabled={off} className={smallButton} onClick={() => !off && onPress()}>
+      <button id={own} type="button" aria-labelledby={`${own} ${job}`} aria-disabled={off} className={link ? smallLink : smallButton} onClick={() => !off && onPress()}>
         {words}
       </button>
     </>
@@ -114,8 +119,8 @@ export const jobNotes = (m: Model, job: ScheduleJob): ReactNode => {
       {crew && <Amber>{crew}</Amber>}
       {place.length > 0 && (
         <span className="flex flex-wrap items-center gap-2">
-          <Amber>{T.toPlaceWords(place)}</Amber>
-          <JobButton words={T.S_NOT_NEEDED} title={T.jobTitle(job)} off={m.busy} onPress={() => m.putAway(job)} />
+          <span className="text-sm text-gray-600">{T.toPlaceWords(place)}</span>
+          <JobButton link words={T.S_NOT_NEEDED} title={T.jobTitle(job)} off={m.busy} onPress={() => m.putAway(job)} />
         </span>
       )}
       {until && (

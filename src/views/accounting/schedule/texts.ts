@@ -67,21 +67,32 @@ const year = (iso: string) => iso.slice(0, 4);
 export const dayHead = (iso: string) => `${WEEKDAYS[weekday(iso)]} ${number(iso)}`;
 // "Mon" over "4", where the columns are narrow.
 export const dayHeadParts = (iso: string) => [WEEKDAYS[weekday(iso)], number(iso)] as const;
-// "Jan 4"; with the year when it is not the year of `now`.
-export const dayOf = (iso: string, now: string) => `${month(iso)} ${number(iso)}${year(iso) === year(now) ? '' : `, ${year(iso)}`}`;
+const monthDay = (iso: string) => `${month(iso)} ${number(iso)}`;
+// AM-575 4: no year, unless the day is more than 11 months away from `now`,
+// before it or after it. ("2027-02-31" is no day, but it sorts as one.)
+const monthsFrom = (iso: string, months: number) => {
+  const at = Number(year(iso)) * 12 + Number(iso.slice(5, 7)) - 1 + months;
+  return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}${iso.slice(7)}`;
+};
+const isFar = (iso: string, now: string) => iso > monthsFrom(now, 11) || iso < monthsFrom(now, -11);
+// "Jan 4", "Jan 4, 2029"
+export const dayOf = (iso: string, now: string) => `${monthDay(iso)}${isFar(iso, now) ? `, ${year(iso)}` : ''}`;
 // "Mon Jan 25"
 export const longDayOf = (iso: string, now: string) => `${WEEKDAYS[weekday(iso)]} ${dayOf(iso, now)}`;
-// Two days of one other year say the year once, at the end.
-const startYear = (first: string, last: string, now: string) => (year(first) === year(last) ? first : now);
-// "Jan 4 to 15", "Jan 28 to Feb 3", "Dec 28, 2026 to Jan 8", "Jan 4"
-export const spanOf = (first: string, last: string, now: string): string => {
-  if (first === last) return dayOf(first, now);
-  if (first.slice(0, 7) === last.slice(0, 7)) return `${month(first)} ${number(first)} to ${dayOf(last, now).slice(4)}`;
-  return `${dayOf(first, startYear(first, last, now))} to ${dayOf(last, now)}`;
+// The set-up's list of days off goes over the years: there the year stands
+// whenever it is not this one.
+export const listDayOf = (iso: string, now: string) => `${WEEKDAYS[weekday(iso)]} ${monthDay(iso)}${year(iso) === year(now) ? '' : `, ${year(iso)}`}`;
+// Two days of one year say it once, at the end, when either of them is far.
+const both = (first: string, last: string, now: string, from: string, to: string) => {
+  if (year(first) !== year(last)) return `${from}${isFar(first, now) ? `, ${year(first)}` : ''} to ${to}${isFar(last, now) ? `, ${year(last)}` : ''}`;
+  return `${from} to ${to}${isFar(first, now) || isFar(last, now) ? `, ${year(last)}` : ''}`;
 };
+// "Jan 4 to 15", "Jan 28 to Feb 3", "Dec 28 to Jan 8", "Jan 4"
+export const spanOf = (first: string, last: string, now: string): string =>
+  first === last ? dayOf(first, now) : both(first, last, now, monthDay(first), first.slice(0, 7) === last.slice(0, 7) ? number(last) : monthDay(last));
 // The same with the names of the days: "Mon Jan 4 to Fri Jan 15".
 export const longSpanOf = (first: string, last: string, now: string): string =>
-  first === last ? longDayOf(first, now) : `${longDayOf(first, startYear(first, last, now))} to ${longDayOf(last, now)}`;
+  first === last ? longDayOf(first, now) : both(first, last, now, `${WEEKDAYS[weekday(first)]} ${monthDay(first)}`, `${WEEKDAYS[weekday(last)]} ${monthDay(last)}`);
 
 export const weekOf = (monday: string, now: string) => `Week of ${dayOf(monday, now)}`;
 export const windowTitle = (view: View, span: Span, now: string) =>
@@ -148,8 +159,18 @@ const ANY: Record<ConflictKind, string> = {
 };
 export const anyConflictWords = (c: Pick<Conflict, 'kind' | 'first_day' | 'last_day'>, now: string) => `${ANY[c.kind]}, ${longSpanOf(c.first_day, c.last_day, now)}`;
 
-export const redTitle = (n: number) => `${n} ${n === 1 ? 'conflict' : 'conflicts'} in the next 4 weeks`;
-export const S_AMBER_TITLE = 'Still missing in the next 4 weeks';
+// The line of buttons above the cards (AM-575 2). Without a number where the
+// server names no job (`n` null): two gaps may be one job.
+export const S_NEEDS_YOU = 'What needs you';
+export const S_NEXT_WEEKS = 'In the next 4 weeks';
+export const redTitle = (n: number) => `${n} ${n === 1 ? 'conflict' : 'conflicts'}`;
+export const missingTitle = (kind: ConflictKind, n: number | null): string => {
+  const thing = kind === 'job_no_crew' ? 'job' : 'crew';
+  const what = kind === 'job_no_crew' ? 'without a crew' : kind === 'crew_no_foreman' ? 'without a foreman' : n === 1 ? 'with nobody in it' : 'with nobody in them';
+  if (n === null) return `${thing === 'job' ? 'Jobs' : 'Crews'} ${what}`;
+  return `${n} ${thing}${n === 1 ? '' : 's'} ${what}`;
+};
+export const withoutTitle = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'} without a schedule`;
 export const moreWords = (n: number) => `Show ${n} more`;
 
 export const firstWords = (n: number) => `${n} open ${n === 1 ? 'job has' : 'jobs have'} no schedule yet.`;
@@ -157,8 +178,7 @@ export const madeWords = (n: number, more: boolean) =>
   n === 0 ? 'Every job that can be on the schedule is on it.' : `${n} ${n === 1 ? 'job is' : 'jobs are'} on the schedule now.${more ? ' Press again for the rest.' : ''}`;
 export const askedTitle = (n: number) => `${n} ${n === 1 ? 'job needs' : 'jobs need'} a date`;
 export const askWords = (a: AskedJob) => (a.ask === 'too_long' ? S_TOO_LONG : 'No finish, or a finish that is past.');
-export const toPlaceWords = (machines: { name: string }[]) =>
-  `${machines.length} ${machines.length === 1 ? 'machine' : 'machines'} not placed: ${machines.map((m) => m.name).join(', ')}`;
+export const toPlaceWords = (machines: { name: string }[]) => `Not placed: ${machines.map((m) => m.name).join(', ')}`;
 export const putAwayWords = (j: ScheduleJob) => `${jobTitle(j)}: no more machines needed.`;
 export const noCrewWords = (first: string, last: string, now: string) => `No crew ${spanOf(first, last, now)}`;
 // "Never said": late, behind, over. The first plan beside the days of now.

@@ -1,4 +1,4 @@
-// CON-8c — DENY first: "Schedule" in the real Sidebar and /construction/schedule
+// CON-8c — DENY first: "Schedule" in the real Sidebar and /accounting/schedule
 // in the real route table (App.tsx). Only the OWNER of a company with
 // construction on, on a server that has the schedule, sees the line, the page
 // or causes a call of the schedule. Everybody else: today's menu, /dashboard.
@@ -21,7 +21,7 @@ vi.mock('@/api/user/useUser', () => ({ useUser: () => ({ getUser: vi.fn() }) }))
 vi.mock('@/views/dashboard', () => ({ Dashboard: () => <p>client dashboard page</p> }));
 
 const ORG = '11111111-1111-4111-8111-111111111111';
-const PATH = '/construction/schedule';
+const PATH = '/accounting/schedule';
 let w: ScheduleWired;
 
 const Probe = () => <output data-testid="location">{useLocation().pathname}</output>;

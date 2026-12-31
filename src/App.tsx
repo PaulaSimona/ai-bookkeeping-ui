@@ -213,7 +213,7 @@ const App: FC = () => {
         <Route path="/accounting/estimates/:estimateId" element={<RequireTier2><EstimatesGate><EstimatePage /></EstimatesGate></RequireTier2>} />
         <Route path="/accounting/estimates/:estimateId/client/:versionNo" element={<RequireTier2><EstimatesGate><ClientPage /></EstimatesGate></RequireTier2>} />
         <Route path="/accounting/estimates/uploads/:uploadId" element={<RequireTier2><EstimatesGate><UploadQuestionsPage /></EstimatesGate></RequireTier2>} />
-        <Route path="/construction/schedule" element={<RequireTier2><SchedulePage /></RequireTier2>} />
+        <Route path="/accounting/schedule" element={<RequireTier2><SchedulePage /></RequireTier2>} />
         <Route path="/accounting/reports" element={<RequireTier2><AccountingReports /></RequireTier2>} />
         {/* S68 E3 (O-S68-30): report drill-down — one account's ledger over the
             same URL-backed period as the report row it was reached from. */}

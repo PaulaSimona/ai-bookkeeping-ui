@@ -87,6 +87,7 @@ describe('"Days you do not work"', () => {
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
     await userEvent.click(within(box).getByRole('button', { name: 'Show 1 earlier' }));
     expect(within(list).getByText(/Christmas/)).toBeInTheDocument();
+    expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('Fri Dec 25, 2026 · Christmas');
   });
   it('twice the same day: the words under the day, and what was typed stays', async () => {
     w.ss.dayOff('2027-02-15', 'Family Day');

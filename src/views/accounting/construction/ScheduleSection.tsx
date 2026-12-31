@@ -5,7 +5,7 @@
 import { useId, useState, type FC, type FormEvent } from 'react';
 import { useConstructionList, type ConstructionSettings, type PlanBy, type SettingsPayload } from '@/hooks/useConstructionSetup';
 import { DAYS_OFF_URL, addDayOff, takeOutDayOff, type DayOff } from '@/hooks/useSchedule';
-import { S_BY_DAY, S_BY_HOUR, S_PLAN_FAILED, S_PLAN_HINT, S_PLAN_QUESTION, longDayOf } from '@/views/accounting/schedule/texts';
+import { S_BY_DAY, S_BY_HOUR, S_PLAN_FAILED, S_PLAN_HINT, S_PLAN_QUESTION, listDayOf } from '@/views/accounting/schedule/texts';
 import { Banner, button2Cls, buttonCls, Field, fieldCls, readSetupRefusal, SetupSection, TryAgainList, useFocusFirstError, useOneWrite } from './parts';
 
 type Res = { status?: number; data?: any } | null | undefined;
@@ -77,7 +77,7 @@ const DayOffRow: FC<{ row: DayOff; today: string; busy: boolean; onTakeOut: () =
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2">
       <span id={rowId} className="min-w-0 break-words text-sm text-gray-900">
-        <span className="font-medium">{longDayOf(row.day, today)}</span> · {row.name}
+        <span className="font-medium">{listDayOf(row.day, today)}</span> · {row.name}
       </span>
       <button id={buttonId} type="button" aria-labelledby={`${buttonId} ${rowId}`} aria-disabled={busy} className={button2Cls} onClick={() => !busy && onTakeOut()}>
         Take out

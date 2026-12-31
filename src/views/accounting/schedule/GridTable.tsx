@@ -6,6 +6,7 @@
 // title here: they would carry a crew's or a job's name into Sentry (R-4).
 import type { FC, ReactNode } from 'react';
 import type { Column } from './days';
+import { INK, type Tint } from './tints';
 import { S_OFF, S_TODAY, dayHead, dayHeadParts, dayOf, weekOf } from './texts';
 
 export interface Cell {
@@ -21,16 +22,17 @@ export interface GridRow {
   notes?: ReactNode;
 }
 
-export type Tone = 'plain' | 'red' | 'closed';
+export type Tone = 'plain' | 'red';
 const TONE: Record<Tone, string> = {
-  plain: 'border border-blue-300 bg-blue-100 text-blue-950',
+  // The colours of its job (tints.ts).
+  plain: 'border',
   red: 'border-2 border-red-600 bg-red-50 text-red-900',
-  closed: 'border border-gray-300 bg-gray-100 text-gray-600',
 };
 
 export const BarBox: FC<{
   id: string;
   tone: Tone;
+  tint: Tint;
   sentence: string;
   before: boolean;
   after: boolean;
@@ -39,7 +41,7 @@ export const BarBox: FC<{
   tight?: boolean;
   onOpen?: () => void;
   children: ReactNode;
-}> = ({ id, tone, sentence, before, after, pointed = false, tight = false, onOpen, children }) => {
+}> = ({ id, tone, tint, sentence, before, after, pointed = false, tight = false, onOpen, children }) => {
   const cls = `flex min-h-10 w-full min-w-0 items-center gap-1 rounded-md ${tight ? 'px-0.5' : 'px-1.5'} py-1 text-left leading-tight [print-color-adjust:exact] ${TONE[tone]}`;
   const inside = (
     <span aria-hidden={onOpen ? true : undefined} className="flex w-full min-w-0 items-center gap-1">
@@ -48,13 +50,20 @@ export const BarBox: FC<{
       {after && <span className="shrink-0">›</span>}
     </span>
   );
-  if (!onOpen) return <div className={cls}>{inside}</div>;
+  const style = tone === 'red' ? undefined : { backgroundColor: tint.ground, borderColor: tint.edge, color: INK };
+  if (!onOpen)
+    return (
+      <div className={cls} style={style} data-tone={tone}>
+        {inside}
+      </div>
+    );
   return (
     <button
       type="button"
       data-bar={id}
       data-tone={tone}
       onClick={onOpen}
+      style={style}
       className={`group relative cursor-pointer hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${cls} ${pointed ? 'ring-4 ring-red-300' : ''}`}
     >
       {inside}

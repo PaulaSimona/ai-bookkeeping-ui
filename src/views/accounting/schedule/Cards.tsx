@@ -7,8 +7,9 @@ import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/Construct
 import type { Booking } from '@/hooks/useSchedule';
 import { cutAt, jobEnd, jobPieces, noJobAtAll, redOf, type Bar } from './days';
 import { BarBox, GridTable, type Cell, type GridRow } from './GridTable';
-import { Amber, Grey, JobButton, Red, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, lanesFor, machinesOf, type Model } from './model';
+import { AmberWords, Grey, JobButton, Red, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, lanesFor, machinesOf, type Model } from './model';
 import * as T from './texts';
+import { tintOf } from './tints';
 
 // Not t2/Card: that one hides what overflows, and the days' heads stick to
 // the top of the page while fifty crews go by.
@@ -39,7 +40,8 @@ const bars = (m: Model, bookings: Booking[], who: string, paper: boolean): Cell[
       node: (
         <BarBox
           id={booking.id}
-          tone={red.length ? 'red' : job?.status === 'closed' ? 'closed' : 'plain'}
+          tone={red.length ? 'red' : 'plain'}
+          tint={tintOf(job?.job_number ?? '')}
           sentence={bookingSentence(m, booking, who)}
           before={booking.first_day < m.span.from && piece === mine[0].piece}
           after={booking.last_day > m.span.to && piece === mine[mine.length - 1].piece}
@@ -57,6 +59,7 @@ const bars = (m: Model, bookings: Booking[], who: string, paper: boolean): Cell[
           )}
           {hours && <span className="block text-xs">{hours}</span>}
           {word && <span className="block text-xs font-bold text-red-700">{word}</span>}
+          {job?.status === 'closed' && <span className="block text-xs">{T.S_CLOSED}</span>}
         </BarBox>
       ),
     };
@@ -75,7 +78,7 @@ const crewRows = (m: Model, paper: boolean): GridRow[] =>
         <>
           <span className="block break-words text-sm font-semibold text-gray-900">{label}</span>
           {!amber && crew.active && <span className="block text-xs text-gray-500">{T.people(crew.people)}</span>}
-          {amber && <Amber>{amber}</Amber>}
+          {amber && <AmberWords>{amber}</AmberWords>}
           {!crew.active && <Grey>{T.S_ARCHIVED}</Grey>}
         </>
       ),
@@ -153,23 +156,24 @@ const EquipmentCard: FC<{ m: Model }> = ({ m }) => {
 
 // "Needs a date": the open jobs that cannot be on the schedule until the
 // owner answers. The press opens the job, at its dates.
+export const AskedList: FC<{ m: Model }> = ({ m }) => (
+  <ul className="mt-1 divide-y divide-amber-200">
+    {m.data.asked.map((a) => (
+      <li key={a.job_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span className="min-w-0 text-sm text-gray-900">
+          <span className="block break-words font-semibold">{T.jobTitle(a)}</span>
+          <span className="block text-gray-700">{T.askWords(a)}</span>
+        </span>
+        <JobButton words={T.S_UNTIL_WHEN} title={T.jobTitle(a)} onPress={() => m.openJob(a.job_id, true)} />
+      </li>
+    ))}
+  </ul>
+);
 export const NeedsDate: FC<{ m: Model }> = ({ m }) =>
   m.data.asked.length === 0 ? null : (
     <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3">
-      <h3 id="schedule-needs-date" tabIndex={-1} className="text-base font-semibold text-amber-900 focus:outline-none">
-        {T.S_NEEDS_DATE}
-      </h3>
-      <ul className="mt-1 divide-y divide-amber-200">
-        {m.data.asked.map((a) => (
-          <li key={a.job_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span className="min-w-0 text-sm text-gray-900">
-              <span className="block break-words font-semibold">{T.jobTitle(a)}</span>
-              <span className="block text-gray-700">{T.askWords(a)}</span>
-            </span>
-            <JobButton words={T.S_UNTIL_WHEN} title={T.jobTitle(a)} onPress={() => m.openJob(a.job_id, true)} />
-          </li>
-        ))}
-      </ul>
+      <h3 className="text-base font-semibold text-amber-900">{T.S_NEEDS_DATE}</h3>
+      <AskedList m={m} />
     </div>
   );
 
@@ -199,7 +203,8 @@ const JobsCard: FC<{ m: Model }> = ({ m }) => {
             node: (
               <BarBox
                 id={job.id}
-                tone={job.status === 'closed' ? 'closed' : 'plain'}
+                tone="plain"
+                tint={tintOf(job.job_number)}
                 sentence={jobSentence(m, job)}
                 before={job.start_date < m.span.from}
                 after={end === null || end > m.span.to}

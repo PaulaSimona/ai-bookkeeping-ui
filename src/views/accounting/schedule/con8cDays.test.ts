@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Booking, Conflict, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
 import { askDays, bookingPieces, columnsOf, conflictsAhead, cutAt, daysOffOf, isDay, jobPieces, lanesOf, mondayOf, plusDays, redOf, shownSpan } from './days';
 import * as T from './texts';
+import { INK, TINTS, tintOf } from './tints';
 
 const booking = (over: Partial<Booking>): Booking => ({
   id: 'b1', job_id: 'j1', crew_id: 'c1', machine_id: null, first_day: '2027-01-04', last_day: '2027-01-08', saturday: false, sunday: false, start_time: null, end_time: null, seen: 1, ...over,
@@ -121,14 +122,24 @@ describe('the bars', () => {
 
 describe('the words', () => {
   const now = '2027-01-06';
-  it('days: the year only when it is another one', () => {
+  it('days: no year, unless the day is more than 11 months away (AM-575 4)', () => {
     expect(T.spanOf('2027-01-04', '2027-01-15', now)).toBe('Jan 4 to 15');
     expect(T.spanOf('2027-01-28', '2027-02-03', now)).toBe('Jan 28 to Feb 3');
-    expect(T.spanOf('2026-12-28', '2027-01-08', now)).toBe('Dec 28, 2026 to Jan 8');
+    expect(T.spanOf('2026-12-28', '2027-01-08', now)).toBe('Dec 28 to Jan 8');
+    expect(['2027-12-06', '2027-12-07', '2026-02-06', '2026-02-05'].map((d) => T.dayOf(d, now))).toEqual(['Dec 6', 'Dec 7, 2027', 'Feb 6', 'Feb 5, 2026']);
+    expect(T.dayOf('2028-03-01', '2027-03-31')).toBe('Mar 1, 2028');
+    expect(T.dayOf('2028-02-29', '2027-03-31')).toBe('Feb 29');
+    expect(T.weekOf('2026-12-28', now)).toBe('Week of Dec 28');
+  });
+  it('two days of one year say it once, at the end, when either of them is that far', () => {
     expect(T.spanOf('2028-01-04', '2028-01-15', now)).toBe('Jan 4 to 15, 2028');
     expect(T.spanOf('2028-01-04', '2028-02-15', now)).toBe('Jan 4 to Feb 15, 2028');
+    expect(T.spanOf('2027-02-01', '2027-12-20', now)).toBe('Feb 1 to Dec 20, 2027');
+    expect(T.spanOf('2026-02-01', '2026-02-20', now)).toBe('Feb 1 to 20, 2026');
     expect(T.spanOf('2028-12-28', '2029-01-08', now)).toBe('Dec 28, 2028 to Jan 8, 2029');
+    expect(T.spanOf('2026-12-28', '2028-01-08', now)).toBe('Dec 28 to Jan 8, 2028');
     expect(T.longSpanOf('2027-01-25', '2027-01-25', now)).toBe('Mon Jan 25');
+    expect(T.longSpanOf('2026-12-31', '2027-01-05', now)).toBe('Thu Dec 31 to Tue Jan 5');
     expect(T.longSpanOf('2028-01-05', '2028-01-07', now)).toBe('Wed Jan 5 to Fri Jan 7, 2028');
   });
   it('the title of the days shown', () => {
@@ -146,5 +157,48 @@ describe('the words', () => {
     expect(T.plannedWords(job({}), now)).toBeNull();
     expect(T.plannedWords(job({ finish_date: '2027-01-19' }), now)).toBe('planned Jan 4 to 15');
     expect(T.plannedWords(job({ planned_start: null, planned_finish: null }), now)).toBeNull();
+  });
+});
+
+describe('a colour for each job (AM-575 5)', () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const light = (hex: string) => {
+    const [r, g, b] = rgb(hex).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const hue = (hex: string) => {
+    const [r, g, b] = rgb(hex);
+    const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+    const h = max === r ? ((g - b) / (max - min)) % 6 : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4;
+    return { degrees: (h * 60 + 360) % 360, spread: max - min };
+  };
+  it('every tint is readable with the dark text (4.5 to 1) and with the grey of the small text', () => {
+    TINTS.forEach((t) => {
+      expect(contrast(t.ground, INK)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t.ground, '#374151')).toBeGreaterThanOrEqual(4.5);
+    });
+  });
+  it('no red, no amber, no grey, and no two the same', () => {
+    TINTS.forEach((t) => {
+      const { degrees, spread } = hue(t.ground);
+      expect(degrees).toBeGreaterThan(70);
+      expect(degrees).toBeLessThan(320);
+      expect(spread).toBeGreaterThan(0.12);
+    });
+    expect(new Set(TINTS.map((t) => t.ground)).size).toBe(TINTS.length);
+  });
+  it('from the job\'s own number, with an area or without: the same each time, another one for the next job', () => {
+    expect(tintOf('27-001')).toBe(tintOf('27-001'));
+    expect(tintOf('GVA-01.27')).toBe(tintOf('27-001'));
+    for (let n = 1; n < 40; n += 1) {
+      const [a, b] = [n, n + 1].map((x) => String(x).padStart(3, '0'));
+      expect(tintOf(`27-${a}`)).not.toBe(tintOf(`27-${b}`));
+      expect(tintOf(`GVA-${a}.27`)).not.toBe(tintOf(`GVA-${b}.27`));
+    }
+    expect(TINTS).toContain(tintOf(''));
   });
 });

@@ -1,4 +1,4 @@
-// CON-8c — /construction/schedule: who is where this week, and what is wrong
+// CON-8c — /accounting/schedule: who is where this week, and what is wrong
 // (AM-571, AM-573 6; trace PART 8). For reading: until CON-8d nothing here
 // changes a booking, a press on a bar opens the job.
 //
@@ -24,9 +24,9 @@ import { askDays, columnsOf, daysOffOf, isDay, mondayOf, noJobAtAll, plusDays, s
 import type { Model } from './model';
 import { PhoneList, TABS, type Tab } from './PhoneList';
 import * as T from './texts';
-import { ConflictLines, PlanQuestion, ToDoLines, type Pointed } from './TopLines';
+import { NeedsLine, PlanQuestion, type Pointed } from './TopLines';
 
-export const SCHEDULE_PATH = '/construction/schedule';
+export const SCHEDULE_PATH = '/accounting/schedule';
 
 const useWide = (): boolean => {
   const read = () => (typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_QUERY).matches : true);
@@ -199,16 +199,6 @@ const Schedule: FC = () => {
     bar?.scrollIntoView?.({ block: 'center' });
   }, [goal, held, span, tab]);
 
-  const [toDates, setToDates] = useState(false);
-  useEffect(() => {
-    if (!toDates) return;
-    const heading = document.getElementById('schedule-needs-date');
-    if (!heading) return;
-    setToDates(false);
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView?.({ block: 'start' });
-  }, [toDates, tab]);
-
   const model = useMemo<Omit<Model, 'openJob' | 'putAway' | 'busy'> | null>(() => {
     if (!held) return null;
     const shown = { from: span.from, to: span.to };
@@ -294,16 +284,7 @@ const Schedule: FC = () => {
         ) : (
           <>
             {m.data.plan_by === '' && <PlanQuestion busy={write.busy} error={planError} onAnswer={(a) => void answerPlan(a)} />}
-            <ConflictLines data={m.data} crewLabel={crewLabel} onGo={goTo} />
-            <ToDoLines
-              data={m.data}
-              busy={write.busy}
-              onFirst={() => void makeFirst()}
-              onAsked={() => {
-                change({ card: 'jobs' });
-                setToDates(true);
-              }}
-            />
+            <NeedsLine m={m} onGo={goTo} onFirst={() => void makeFirst()} />
             {noJobAtAll(m.data) && (
               <section className="mt-4 rounded-2xl border border-gray-200 bg-white p-6">
                 <h2 className="text-xl font-semibold text-gray-900">{T.S_EMPTY}</h2>
