@@ -1,0 +1,130 @@
+// CON-8c — what the page, the phone's list and the sheet of paper all read:
+// one answer of the server with the days that are shown, and the small parts
+// they share.
+import { useId, type FC, type ReactNode } from 'react';
+import { Hidden, button2Cls } from '@/views/accounting/construction/parts';
+import type { Booking, Conflict, ScheduleCrew, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
+import { jobEnd, lanesOf, plusDays, redOf, touches, type Bar, type Column, type Span, type View } from './days';
+import * as T from './texts';
+
+export interface Model {
+  data: ScheduleWindow;
+  view: View;
+  span: Span;
+  columns: Column[];
+  off: Map<string, string>;
+  now: string;
+  byHour: boolean;
+  crewLabel: (id: string) => string;
+  // The conflicts that touch the days shown.
+  conflicts: Conflict[];
+  pointed: string[];
+  openJob: (jobId: string, dates?: boolean) => void;
+  putAway: (job: ScheduleJob) => void;
+  busy: boolean;
+}
+
+const byName = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+
+export const jobOf = (m: Model, jobId: string) => m.data.jobs.find((j) => j.id === jobId);
+export const lanesFor = (m: Model, bookings: Booking[]): Bar[][] => lanesOf(bookings, m.columns, m.off);
+export const crewsOf = (m: Model): { crew: ScheduleCrew; label: string; bookings: Booking[] }[] =>
+  m.data.crews
+    .map((crew) => ({ crew, label: m.crewLabel(crew.id), bookings: m.data.bookings.filter((b) => b.crew_id === crew.id && touches(b.first_day, b.last_day, m.span)) }))
+    .filter((r) => r.crew.active || r.bookings.length > 0)
+    .sort((a, b) => byName(a.label, b.label));
+export const machinesOf = (m: Model) =>
+  m.data.machines
+    .map((machine) => {
+      const bookings = m.data.bookings.filter((b) => b.machine_id === machine.id && touches(b.first_day, b.last_day, m.span));
+      return { machine, bookings, booked: lanesFor(m, bookings).length > 0 };
+    })
+    .sort((a, b) => byName(a.machine.name, b.machine.name));
+// The jobs of the days shown; a job that is asked for a date stands in its
+// own group and is named once.
+export const jobsOf = (m: Model): ScheduleJob[] => {
+  const asked = new Set(m.data.asked.map((a) => a.job_id));
+  return m.data.jobs.filter((j) => !asked.has(j.id) && (touches(j.start_date, jobEnd(j), m.span) || m.data.bookings.some((b) => b.job_id === j.id && touches(b.first_day, b.last_day, m.span))));
+};
+export const crewsOn = (m: Model, job: ScheduleJob): string[] => {
+  const ids = new Set(m.data.bookings.filter((b) => b.job_id === job.id && b.crew_id && touches(b.first_day, b.last_day, m.span)).map((b) => b.crew_id as string));
+  return [...ids].map(m.crewLabel).sort(byName);
+};
+
+// "Crew 2 on 27-001 Maple St, Mon Jan 4 to Fri Jan 15. Crew 2 on two jobs, Tue Jan 12."
+export const bookingSentence = (m: Model, b: Booking, who: string): string => {
+  const job = jobOf(m, b.job_id);
+  const hours = T.hoursOf(b, m.byHour);
+  const wrong = redOf(m.conflicts, b.id, m.span).map((c) => T.conflictWords(c, m.data, m.crewLabel));
+  return [`${who} on ${job ? T.jobTitle(job) : 'a job'}, ${T.longSpanOf(b.first_day, b.last_day, m.now)}${hours ? `, ${hours}` : ''}`, ...wrong].join('. ') + '.';
+};
+export const crewAmber = (m: Model, crewId: string): string | null => {
+  const c = m.conflicts.find((x) => x.crew_id === crewId && (x.kind === 'crew_nobody' || x.kind === 'crew_no_foreman'));
+  return c ? (c.kind === 'crew_nobody' ? T.S_NOBODY : T.S_NO_FOREMAN) : null;
+};
+// "No crew yet" for a job nobody is booked on at all; else the days.
+export const noCrew = (m: Model, job: ScheduleJob): string | null => {
+  const mine = m.conflicts.filter((c) => c.kind === 'job_no_crew' && c.job_id === job.id);
+  if (!mine.length) return null;
+  const never = !m.data.bookings.some((b) => b.job_id === job.id && b.crew_id);
+  if (never && job.start_date >= m.data.from && job.finish_date !== null && job.finish_date <= m.data.to) return T.S_NO_CREW_YET;
+  // Cut at the last day that is on the page: never "to Sunday".
+  const end = m.columns[m.columns.length - 1];
+  const edge = end.week ? plusDays(end.last, -2) : end.last;
+  const clip = (c: Conflict) => [c.first_day > m.span.from ? c.first_day : m.span.from, c.last_day < edge ? c.last_day : edge] as const;
+  return T.noCrewWords(...clip(mine[0]), m.now) + mine.slice(1).map((c) => `, ${T.spanOf(...clip(c), m.now)}`).join('');
+};
+
+// ── Small parts ──────────────────────────────────────────────────────────────
+export const Amber: FC<{ children: ReactNode }> = ({ children }) => (
+  <span className="inline-block rounded-md border border-amber-300 bg-amber-100 px-2 py-0.5 text-sm font-medium text-amber-900 [print-color-adjust:exact]">{children}</span>
+);
+export const Red: FC<{ children: ReactNode }> = ({ children }) => (
+  <span className="inline-block rounded-md border border-red-600 bg-red-50 px-2 py-0.5 text-sm font-semibold text-red-800">{children}</span>
+);
+export const Grey: FC<{ children: ReactNode }> = ({ children }) => (
+  <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-sm font-medium text-gray-600">{children}</span>
+);
+
+const smallButton = `${button2Cls} bg-white`;
+// A button named by its own words and the job's (never an aria-label: R-4).
+export const JobButton: FC<{ words: string; title: string; off?: boolean; onPress: () => void }> = ({ words, title, off = false, onPress }) => {
+  const own = useId();
+  const job = useId();
+  return (
+    <>
+      <Hidden id={job}>{title}</Hidden>
+      <button id={own} type="button" aria-labelledby={`${own} ${job}`} aria-disabled={off} className={smallButton} onClick={() => !off && onPress()}>
+        {words}
+      </button>
+    </>
+  );
+};
+
+// What is said about a job under its bar: grey for the first plan, amber for
+// what is missing. Null when there is nothing to say.
+export const jobNotes = (m: Model, job: ScheduleJob): ReactNode => {
+  const planned = T.plannedWords(job, m.now);
+  const crew = noCrew(m, job);
+  const place = job.machines_to_place;
+  const until = job.status === 'open' && job.finish_date === null;
+  if (!planned && !crew && !place.length && !until) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {crew && <Amber>{crew}</Amber>}
+      {place.length > 0 && (
+        <span className="flex flex-wrap items-center gap-2">
+          <Amber>{T.toPlaceWords(place)}</Amber>
+          <JobButton words={T.S_NOT_NEEDED} title={T.jobTitle(job)} off={m.busy} onPress={() => m.putAway(job)} />
+        </span>
+      )}
+      {until && (
+        <span className="flex flex-wrap items-center gap-2">
+          <Amber>{T.S_NEEDS_DATE}</Amber>
+          <JobButton words={T.S_UNTIL_WHEN} title={T.jobTitle(job)} onPress={() => m.openJob(job.id, true)} />
+        </span>
+      )}
+      {planned && <span className="text-sm text-gray-500">{planned}</span>}
+    </div>
+  );
+};

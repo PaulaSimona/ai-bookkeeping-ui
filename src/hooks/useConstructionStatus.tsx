@@ -153,7 +153,7 @@ export const ConstructionStatusProvider: FC<{ children: ReactNode }> = ({ childr
 // The Sidebar's question: is construction on for the business it shows? Only
 // for the owner of a business with Tier 2 whose Projects is on; without a
 // provider (a Sidebar drawn alone) nothing is read and the answer is no.
-export const useEstimatesMenu = (): boolean => {
+const useMenuSettings = () => {
   const shared = useContext(ConstructionStatusContext);
   const user = useSelector((s: RootState) => s.auth.user);
   const hasTier2 = user?.user?.has_tier2 ?? user?.has_tier2 ?? false;
@@ -164,7 +164,13 @@ export const useEstimatesMenu = (): boolean => {
     if (shared && orgId) return shared.want(orgId);
     return undefined;
   }, [shared, orgId]);
-  if (!shared || !orgId) return false;
+  if (!shared || !orgId) return null;
   const { settings } = shared.view(orgId);
-  return settings?.available === true && settings.enabled === true;
+  return settings?.available === true && settings.enabled === true ? settings : null;
 };
+
+export const useEstimatesMenu = (): boolean => useMenuSettings() !== null;
+
+// CON-8c: "Schedule", by the same rule and from the same read, on a server
+// that has the schedule (its settings answer says plan_by).
+export const useScheduleMenu = (): boolean => (useMenuSettings()?.plan_by ?? null) !== null;

@@ -1,0 +1,192 @@
+// CON-8c — the days, the columns and the bars of the page "Schedule". Pure:
+// no request, no React. Days are the server's YYYY-MM-DD strings and compare
+// as strings; "today" is always the answer's, never the browser's.
+import type { Booking, Conflict, ConflictKind, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
+
+const DAY_MS = 86_400_000;
+const utc = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+export const plusDays = (iso: string, n: number): string => new Date(utc(iso) + n * DAY_MS).toISOString().slice(0, 10);
+export const daysFrom = (a: string, b: string): number => Math.round((utc(b) - utc(a)) / DAY_MS);
+// 0 Monday … 6 Sunday
+export const weekday = (iso: string): number => (new Date(utc(iso)).getUTCDay() + 6) % 7;
+export const mondayOf = (iso: string): string => plusDays(iso, -weekday(iso));
+export const isDay = (value: string | null): value is string => {
+  if (!value || !/^20\d{2}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = utc(value);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === value;
+};
+
+// ── What is shown ────────────────────────────────────────────────────────────
+export type View = '1' | '4' | 'all';
+export interface Span {
+  from: string;
+  to: string;
+}
+export const ALL_DAYS = 182;
+// Five weeks are asked for even when one is shown: from this week's Monday
+// they hold the four weeks from today, so each conflict can be said by name.
+const ASK_DAYS = 35;
+export const askDays = (view: View) => (view === 'all' ? ALL_DAYS : ASK_DAYS);
+export const stepDays = (view: View) => (view === 'all' ? ALL_DAYS : view === '4' ? 28 : 7);
+export const touches = (first: string, last: string | null, span: Span) => first <= span.to && (last === null || last >= span.from);
+
+// The last day of a job as it is drawn: a closed job ends on its closing day.
+export const jobEnd = (job: ScheduleJob): string | null => {
+  if (job.status !== 'closed' || !job.closed_on) return job.finish_date;
+  return job.finish_date && job.finish_date < job.closed_on ? job.finish_date : job.closed_on;
+};
+
+// "All" ends with the last week that holds something: four weeks at least,
+// twenty-six at most (the server's longest window).
+export const shownSpan = (view: View, from: string, data: ScheduleWindow | null): Span => {
+  if (view !== 'all') return { from, to: plusDays(from, stepDays(view) - 1) };
+  const ends = data ? [...data.bookings.map((b) => b.last_day), ...data.jobs.map((j) => jobEnd(j) ?? j.start_date)] : [];
+  const last = ends.reduce((a, b) => (b > a ? b : a), from);
+  const weeks = Math.min(26, Math.max(4, Math.floor(daysFrom(from, last) / 7) + 1));
+  return { from, to: plusDays(from, weeks * 7 - 1) };
+};
+
+// ── The columns ──────────────────────────────────────────────────────────────
+export interface Column {
+  first: string;
+  last: string;
+  week: boolean;
+  today: boolean;
+  // The name of the day the company does not work.
+  off: string | null;
+  // The first column of a week (a stronger line at its left).
+  starts: boolean;
+}
+
+// A booking works Monday to Friday, its Saturdays or Sundays when it says so,
+// and never a day off (schedule_service.works).
+export const worksOn = (b: Pick<Booking, 'first_day' | 'last_day' | 'saturday' | 'sunday'>, day: string, off: Map<string, string>): boolean => {
+  if (day < b.first_day || day > b.last_day || off.has(day)) return false;
+  const w = weekday(day);
+  return w < 5 || (w === 5 ? b.saturday : b.sunday);
+};
+
+// A new company, or weeks without a job: the page says so once.
+export const noJobAtAll = (data: ScheduleWindow) => data.jobs.length === 0 && data.asked.length === 0 && data.first.without === 0;
+
+export const daysOffOf = (data: ScheduleWindow) => new Map(data.days_off.map((d) => [d.day, d.name]));
+
+// Monday to Friday; a Saturday or Sunday only where a booking works it, or
+// where a job has no other day at all.
+const weekendDays = (data: ScheduleWindow, off: Map<string, string>, span: Span): Set<string> => {
+  const days = new Set<string>();
+  for (let sat = plusDays(mondayOf(span.from), 5); sat <= span.to; sat = plusDays(sat, 7)) {
+    for (const day of [sat, plusDays(sat, 1)]) {
+      const worked = data.bookings.some((b) => worksOn(b, day, off));
+      const only = data.jobs.some((j) => {
+        const end = jobEnd(j);
+        return end !== null && j.start_date <= day && end >= day && weekday(j.start_date) >= 5 && daysFrom(j.start_date, end) <= 6 - weekday(j.start_date);
+      });
+      if (worked || only) days.add(day);
+    }
+  }
+  return days;
+};
+
+export const columnsOf = (data: ScheduleWindow, span: Span, weeks: boolean): Column[] => {
+  const off = daysOffOf(data);
+  const out: Column[] = [];
+  if (weeks) {
+    for (let day = span.from; day <= span.to; day = plusDays(day, 7)) {
+      const last = plusDays(day, 6);
+      out.push({ first: day, last, week: true, today: data.today >= day && data.today <= last, off: null, starts: true });
+    }
+    return out;
+  }
+  const weekend = weekendDays(data, off, span);
+  for (let day = span.from; day <= span.to; day = plusDays(day, 1)) {
+    if (weekday(day) >= 5 && !weekend.has(day)) continue;
+    out.push({ first: day, last: day, week: false, today: day === data.today, off: off.get(day) ?? null, starts: weekday(day) === 0 });
+  }
+  return out;
+};
+
+// ── The bars ─────────────────────────────────────────────────────────────────
+// One stretch of neighbouring columns. A booking is cut where it does not work
+// (a day off, a Saturday only another crew works); a job runs from its start
+// to its finish.
+export interface Piece {
+  at: number;
+  wide: number;
+}
+const pieces = (columns: Column[], on: (c: Column) => boolean): Piece[] => {
+  const out: Piece[] = [];
+  columns.forEach((c, i) => {
+    if (!on(c)) return;
+    const last = out[out.length - 1];
+    if (last && last.at + last.wide === i) last.wide += 1;
+    else out.push({ at: i, wide: 1 });
+  });
+  return out;
+};
+export const bookingPieces = (b: Booking, columns: Column[], off: Map<string, string>): Piece[] =>
+  pieces(columns, (c) => {
+    if (!touches(b.first_day, b.last_day, { from: c.first, to: c.last })) return false;
+    for (let day = c.first; day <= c.last; day = plusDays(day, 1)) if (worksOn(b, day, off)) return true;
+    return false;
+  });
+export const jobPieces = (job: ScheduleJob, columns: Column[]): Piece[] =>
+  pieces(columns, (c) => touches(job.start_date, jobEnd(job), { from: c.first, to: c.last }));
+
+export interface Bar {
+  booking: Booking;
+  piece: Piece;
+}
+// Bookings that share a column stand one under the other; one booking keeps
+// its line over all its pieces. In the order of the days, then of the hours.
+export const lanesOf = (bookings: Booking[], columns: Column[], off: Map<string, string>): Bar[][] => {
+  const lanes: { taken: Set<number>; bars: Bar[] }[] = [];
+  const order = [...bookings].sort(
+    (a, b) => a.first_day.localeCompare(b.first_day) || (a.start_time ?? '').localeCompare(b.start_time ?? '') || a.id.localeCompare(b.id),
+  );
+  for (const booking of order) {
+    const mine = bookingPieces(booking, columns, off);
+    if (!mine.length) continue;
+    const cells = mine.flatMap((p) => Array.from({ length: p.wide }, (_, i) => p.at + i));
+    let lane = lanes.find((l) => cells.every((c) => !l.taken.has(c)));
+    if (!lane) {
+      lane = { taken: new Set(), bars: [] };
+      lanes.push(lane);
+    }
+    cells.forEach((c) => lane!.taken.add(c));
+    mine.forEach((piece) => lane!.bars.push({ booking, piece }));
+  }
+  return lanes.map((l) => l.bars.sort((a, b) => a.piece.at - b.piece.at));
+};
+
+// A bar is red only on the days that are wrong: the piece is cut where the
+// red begins and ends.
+export const cutAt = (piece: Piece, red: (column: number) => boolean): Piece[] => {
+  const out: Piece[] = [];
+  for (let i = piece.at; i < piece.at + piece.wide; i += 1) {
+    if (i > piece.at && red(i) === red(i - 1)) out[out.length - 1].wide += 1;
+    else out.push({ at: i, wide: 1 });
+  }
+  return out;
+};
+
+// ── What is wrong ────────────────────────────────────────────────────────────
+// AM-573 6: red only for two places at once and a machine in repair; amber for
+// what is missing.
+const RED: ConflictKind[] = ['crew_twice', 'machine_twice', 'machine_in_repair'];
+export const isRed = (kind: ConflictKind) => RED.includes(kind);
+export const redOf = (conflicts: Conflict[], bookingId: string, span: Span): Conflict[] =>
+  conflicts.filter((c) => isRed(c.kind) && c.booking_ids.includes(bookingId) && touches(c.first_day, c.last_day, span));
+
+const AHEAD_DAYS = 28;
+// The window that is held names everything of the four weeks from today, or
+// the server's short list (`ahead`: the kind and the days) is used.
+export const conflictsAhead = (data: ScheduleWindow): { named: Conflict[] | null; all: Pick<Conflict, 'kind' | 'first_day' | 'last_day'>[] } => {
+  const soon = { from: data.today, to: plusDays(data.today, AHEAD_DAYS - 1) };
+  if (data.from > soon.from || data.to < soon.to) return { named: null, all: data.ahead };
+  const named = data.conflicts.filter((c) => touches(c.first_day, c.last_day, soon));
+  return { named, all: named };
+};

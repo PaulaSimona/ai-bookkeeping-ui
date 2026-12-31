@@ -1,0 +1,171 @@
+// CON-8c — the words of the page "Schedule" (AM-573 6, AM-571). Few and
+// plain; a colour never stands without one of them.
+import type { AskedJob, Booking, Conflict, ConflictKind, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
+import { plusDays, weekday, type Span, type View } from './days';
+
+export const S_TITLE = 'Schedule';
+export const S_CREWS = 'Crews';
+export const S_EQUIPMENT = 'Equipment';
+export const S_JOBS = 'Jobs';
+export const S_VIEWS: { view: View; words: string }[] = [
+  { view: '1', words: '1 week' },
+  { view: '4', words: '4 weeks' },
+  { view: 'all', words: 'All' },
+];
+export const S_THIS_WEEK = 'This week';
+export const S_PRINT = 'Print';
+export const S_LOADING = 'Loading…';
+export const S_FAILED = 'Could not load this page.';
+export const S_TRY_AGAIN = 'Try again';
+export const S_OPENING = 'Opening the job…';
+export const S_OPEN_FAILED = 'Could not open this job. Try again.';
+export const S_NO_ANSWER = 'No answer came. Look at the page, then try again.';
+export const S_CLOSE = 'Close';
+
+export const S_PLAN_QUESTION = 'How do you plan your crews?';
+export const S_BY_DAY = 'By the day';
+export const S_BY_HOUR = 'By the hour';
+export const S_PLAN_HINT = 'By the day: two jobs on one day show in red. By the hour: only hours that overlap do.';
+export const S_PLAN_FAILED = 'Could not save your answer.';
+
+export const S_MAKE_FIRST = 'Make the first schedule';
+export const S_FIRST_FAILED = 'Could not make the first schedule.';
+export const S_UNTIL_WHEN = 'Until when?';
+export const S_TOO_LONG = 'This job is longer than two years. Give it a nearer finish.';
+export const S_NOT_NEEDED = 'Not needed';
+export const S_NOT_NEEDED_FAILED = 'Could not save this.';
+export const S_NO_CREW_YET = 'No crew yet';
+export const S_NEEDS_DATE = 'Needs a date';
+export const S_IN_REPAIR = 'In repair now';
+export const S_RETIRED = 'Retired';
+export const S_ARCHIVED = 'Archived';
+export const S_CLOSED = 'Closed';
+export const S_NOBODY = 'Nobody in it';
+export const S_NO_FOREMAN = 'No foreman';
+export const S_NAMELESS = 'Crew without a name';
+export const S_TODAY = 'Today';
+export const S_OFF = 'Off';
+export const S_FREE = 'Nothing booked';
+
+export const S_NO_CREWS = 'No crew yet.';
+export const S_ADD_CREWS = 'Add your crews';
+export const S_NO_JOBS = 'No job in these days.';
+export const S_NO_MACHINE_BOOKED = 'No machine booked in these days.';
+export const S_NO_MACHINES = 'No machine yet.';
+export const S_ADD_MACHINES = 'Add your equipment';
+export const S_EMPTY = 'No job in these weeks';
+export const S_EMPTY_WORDS = 'When a client accepts an estimate, the job and its crew stand here.';
+export const S_ESTIMATES = 'Go to Estimates';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const month = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
+const number = (iso: string) => String(Number(iso.slice(8, 10)));
+const year = (iso: string) => iso.slice(0, 4);
+
+// "Mon 4"
+export const dayHead = (iso: string) => `${WEEKDAYS[weekday(iso)]} ${number(iso)}`;
+// "Mon" over "4", where the columns are narrow.
+export const dayHeadParts = (iso: string) => [WEEKDAYS[weekday(iso)], number(iso)] as const;
+// "Jan 4"; with the year when it is not the year of `now`.
+export const dayOf = (iso: string, now: string) => `${month(iso)} ${number(iso)}${year(iso) === year(now) ? '' : `, ${year(iso)}`}`;
+// "Mon Jan 25"
+export const longDayOf = (iso: string, now: string) => `${WEEKDAYS[weekday(iso)]} ${dayOf(iso, now)}`;
+// Two days of one other year say the year once, at the end.
+const startYear = (first: string, last: string, now: string) => (year(first) === year(last) ? first : now);
+// "Jan 4 to 15", "Jan 28 to Feb 3", "Dec 28, 2026 to Jan 8", "Jan 4"
+export const spanOf = (first: string, last: string, now: string): string => {
+  if (first === last) return dayOf(first, now);
+  if (first.slice(0, 7) === last.slice(0, 7)) return `${month(first)} ${number(first)} to ${dayOf(last, now).slice(4)}`;
+  return `${dayOf(first, startYear(first, last, now))} to ${dayOf(last, now)}`;
+};
+// The same with the names of the days: "Mon Jan 4 to Fri Jan 15".
+export const longSpanOf = (first: string, last: string, now: string): string =>
+  first === last ? longDayOf(first, now) : `${longDayOf(first, startYear(first, last, now))} to ${longDayOf(last, now)}`;
+
+export const weekOf = (monday: string, now: string) => `Week of ${dayOf(monday, now)}`;
+export const windowTitle = (view: View, span: Span, now: string) =>
+  view === '1' ? weekOf(span.from, now) : spanOf(span.from, plusDays(span.to, -2), now);
+export const stepWords = (view: View, back: boolean) => {
+  const what = view === '1' ? 'week' : view === '4' ? '4 weeks' : 'half year';
+  return `${back ? 'The' : 'The next'} ${what}${back ? ' before' : ''}`;
+};
+
+// "13:30" → "1:30 pm"
+const clock = (time: string) => {
+  const h = Number(time.slice(0, 2));
+  return `${h % 12 === 0 ? 12 : h % 12}:${time.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
+};
+// Only a company that plans by the hour sees the hours (trace 2.5).
+export const hoursOf = (b: Booking, byHour: boolean): string | null =>
+  byHour && b.start_time && b.end_time ? `${clock(b.start_time)} to ${clock(b.end_time)}` : null;
+
+export const people = (n: number) => (n === 1 ? '1 person' : `${n} people`);
+// In a narrow bar the name comes first: he knows the job by it.
+export const barTitle = (j: { job_number: string; job_name: string }) => `${j.job_name} ${j.job_number}`;
+export const jobTitle = (j: { job_number: string; job_name: string }) => `${j.job_number} ${j.job_name}`;
+
+// ── The conflicts in words ───────────────────────────────────────────────────
+const COUNT = ['', 'one', 'two', 'three', 'four', 'five'];
+const jobsIn = (c: Conflict, bookings: Booking[]) => new Set(bookings.filter((b) => c.booking_ids.includes(b.id)).map((b) => b.job_id)).size;
+const onJobs = (n: number) => (n < 2 ? 'booked twice' : `on ${COUNT[n] ?? n} jobs`);
+
+// The short word on a bar.
+export const barWord = (c: Conflict, data: ScheduleWindow): string => {
+  if (c.kind === 'machine_in_repair') return data.machines.find((m) => m.id === c.machine_id)?.status === 'retired' ? S_RETIRED : S_IN_REPAIR;
+  const n = jobsIn(c, data.bookings);
+  return n < 2 ? 'Booked twice' : `${n} jobs`;
+};
+
+// "Crew 2 on two jobs, Mon Jan 25"
+export const conflictWords = (c: Conflict, data: ScheduleWindow, crewLabel: (id: string) => string): string => {
+  const days = longSpanOf(c.first_day, c.last_day, data.today);
+  const machine = data.machines.find((m) => m.id === c.machine_id);
+  const job = data.jobs.find((j) => j.id === c.job_id);
+  switch (c.kind) {
+    case 'crew_twice':
+      return `${crewLabel(c.crew_id ?? '')} ${onJobs(jobsIn(c, data.bookings))}, ${days}`;
+    case 'machine_twice':
+      return `${machine?.name ?? 'A machine'} ${onJobs(jobsIn(c, data.bookings))}, ${days}`;
+    case 'machine_in_repair':
+      return `${machine?.name ?? 'A machine'} ${machine?.status === 'retired' ? 'is retired' : 'is in repair now'}, booked ${days}`;
+    case 'job_no_crew':
+      return `${job ? jobTitle(job) : 'A job'}: no crew, ${days}`;
+    case 'crew_nobody':
+      return `${crewLabel(c.crew_id ?? '')}: nobody in it, booked ${days}`;
+    default:
+      return `${crewLabel(c.crew_id ?? '')}: no foreman, booked ${days}`;
+  }
+};
+// Outside the window that is held the server says the kind and the days only.
+const ANY: Record<ConflictKind, string> = {
+  crew_twice: 'A crew on two jobs',
+  machine_twice: 'A machine on two jobs',
+  machine_in_repair: 'A machine in repair or retired',
+  job_no_crew: 'A job without a crew',
+  crew_nobody: 'A crew with nobody in it',
+  crew_no_foreman: 'A crew without a foreman',
+};
+export const anyConflictWords = (c: Pick<Conflict, 'kind' | 'first_day' | 'last_day'>, now: string) => `${ANY[c.kind]}, ${longSpanOf(c.first_day, c.last_day, now)}`;
+
+export const redTitle = (n: number) => `${n} ${n === 1 ? 'conflict' : 'conflicts'} in the next 4 weeks`;
+export const S_AMBER_TITLE = 'Still missing in the next 4 weeks';
+export const moreWords = (n: number) => `Show ${n} more`;
+
+export const firstWords = (n: number) => `${n} open ${n === 1 ? 'job has' : 'jobs have'} no schedule yet.`;
+export const madeWords = (n: number, more: boolean) =>
+  n === 0 ? 'Every job that can be on the schedule is on it.' : `${n} ${n === 1 ? 'job is' : 'jobs are'} on the schedule now.${more ? ' Press again for the rest.' : ''}`;
+export const askedTitle = (n: number) => `${n} ${n === 1 ? 'job needs' : 'jobs need'} a date`;
+export const askWords = (a: AskedJob) => (a.ask === 'too_long' ? S_TOO_LONG : 'No finish, or a finish that is past.');
+export const toPlaceWords = (machines: { name: string }[]) =>
+  `${machines.length} ${machines.length === 1 ? 'machine' : 'machines'} not placed: ${machines.map((m) => m.name).join(', ')}`;
+export const putAwayWords = (j: ScheduleJob) => `${jobTitle(j)}: no more machines needed.`;
+export const noCrewWords = (first: string, last: string, now: string) => `No crew ${spanOf(first, last, now)}`;
+// "Never said": late, behind, over. The first plan beside the days of now.
+export const plannedWords = (j: ScheduleJob, now: string): string | null =>
+  j.planned_start && j.planned_finish && (j.planned_start !== j.start_date || j.planned_finish !== j.finish_date) ? `planned ${spanOf(j.planned_start, j.planned_finish, now)}` : null;
+export const jobDays = (j: ScheduleJob, end: string | null, now: string) =>
+  end ? longSpanOf(j.start_date, end < j.start_date ? j.start_date : end, now) : `from ${longDayOf(j.start_date, now)}, no finish yet`;
+export const showAll = (n: number) => `Show all ${n}`;
+export const S_SHOW_BOOKED = 'Show only the booked ones';
+export const sheetTitle = (view: View, span: Span, now: string) => `${S_CREWS}: ${view === 'all' ? spanOf(span.from, plusDays(span.to, -2), now) : weekOf(span.from, now)}`;

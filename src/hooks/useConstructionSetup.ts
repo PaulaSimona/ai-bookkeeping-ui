@@ -57,7 +57,12 @@ export interface ConstructionSettings {
   // D-1: the company's day, when the answer carries it (YYYY-MM-DD); null
   // before the server sends it (the screens then use the browser's day).
   today: string | null;
+  // CON-8c: how the crews are planned ('' = not asked yet). null: the server
+  // sends no such key, so it has no schedule (before CON-8a): no line in the
+  // menu, no page, no part in the set-up.
+  plan_by: PlanBy | '' | null;
 }
+export type PlanBy = 'day' | 'hour';
 
 export const OVERTIME_FIELDS = [
   'ot_multiplier',
@@ -77,7 +82,7 @@ export const OVERTIME_DEFAULTS: Record<OvertimeField, string> = {
   ot_after_week_hours: '40.00',
 };
 
-export type SettingsPayload = Partial<{ enabled: boolean } & Record<OvertimeField, string>>;
+export type SettingsPayload = Partial<{ enabled: boolean; plan_by: PlanBy } & Record<OvertimeField, string>>;
 
 export interface Area {
   id: string;
@@ -166,6 +171,7 @@ export const settingsOf = (data: Record<string, unknown>): ConstructionSettings 
   dt_after_day_hours: String(data.dt_after_day_hours ?? OVERTIME_DEFAULTS.dt_after_day_hours),
   ot_after_week_hours: String(data.ot_after_week_hours ?? OVERTIME_DEFAULTS.ot_after_week_hours),
   today: typeof data.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.today) ? data.today : null,
+  plan_by: typeof data.plan_by !== 'string' ? null : data.plan_by === 'day' || data.plan_by === 'hour' ? data.plan_by : '',
 });
 
 export const patchConstructionSettings = (payload: SettingsPayload) =>

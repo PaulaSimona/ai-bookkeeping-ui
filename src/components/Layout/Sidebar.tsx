@@ -10,6 +10,7 @@ import { useOrgContext } from '@/context/OrgContext';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { useEstimatesMenu } from '@/hooks/useConstructionStatus';
 import { useStaffMe } from '@/hooks/useStaffMe';
+import { WhenSchedule } from '@/views/accounting/schedule/WhenSchedule';
 import { MENU_ID, MenuCloseButton, menuAsideClass, trapMenuTab } from './PhoneMenu';
 
 // S98 G61 (AM-447, Paula's Tier 1 exception 2026-12-26): AppShell owns the
@@ -391,6 +392,7 @@ export const Sidebar: FC<MenuProps> = ({ menuOpen = false, onCloseMenu }) => {
               {estimatesOn && (
                 <NavItem to="/accounting/estimates" label="Estimates" icon="M3.75 3v11.25A2.25 2.25 0 006 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0118 16.5h-2.25m-7.5 0h7.5m-7.5 0l-1 3m8.5-3l1 3m0 0l.5 1.5m-.5-1.5h-9.5m0 0l-.5 1.5M9 11.25v1.5M12 9v3.75m3-6v6.75" />
               )}
+              <WhenSchedule><NavItem to="/construction/schedule" label="Schedule" icon="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></WhenSchedule>
               {/* J1c-1 (D-J1C-1): Projects after Invoices, only while Projects is
                   on. Glyph path inlined (briefcase) so the addition stays inside
                   this same hasTier2 && guard. */}
