@@ -66,6 +66,15 @@ export interface VersionRow {
   created_at: string;
 }
 
+// CON-3E (AM-567 A 7): one e-mail of the estimate. `queued`: on its way (and it
+// can stay so when the server was restarted in that moment).
+export interface EstimateEmail {
+  version_no: number;
+  to: string;
+  status: 'queued' | 'sent' | 'failed';
+  created_at: string;
+}
+
 // estimate_answer: the header and its versions.
 export interface Estimate {
   id: string;
@@ -83,6 +92,10 @@ export interface Estimate {
   current_version: number | null;
   price_valid_until: string | null;
   versions: VersionRow[];
+  // CON-3E: the client's stored address ('' without one) and the e-mails of all
+  // versions, newest first, at most 20. An older server sends neither key.
+  client_email?: string;
+  emails?: EstimateEmail[];
 }
 
 export interface EstimateHeader {
@@ -179,6 +192,13 @@ export const createEstimate = (body: EstimateHeader) => api.post(ESTIMATES_URL, 
 export const setResult = (estimateId: string, result: Result) => api.post(resultUrl(estimateId), { result });
 export const patchEstimate = (estimateId: string, body: Partial<EstimateHeader>) => api.patch(estimateUrl(estimateId), body);
 export const readVersion = (estimateId: string, no: number) => api.get(versionUrl(estimateId, no));
+
+// CON-3E: a version goes to the client by e-mail (202: on its way). The time
+// limit goes with the request, as for the invoice's "Send" (AM-566 5): past it
+// the wrapper gives undefined, no answer.
+const LIMIT = { timeout: 60_000 };
+export const emailUrl = (estimateId: string, no: number) => `${versionUrl(estimateId, no)}email/`;
+export const emailEstimate = (estimateId: string, no: number, to: string) => api.post(emailUrl(estimateId, no), { to }, LIMIT);
 
 // A lost answer: the connection dropped (undefined) or the server failed
 // without saying no (5xx): the write may or may not be done.
