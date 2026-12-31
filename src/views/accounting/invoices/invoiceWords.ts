@@ -92,4 +92,19 @@ export const sendOnlyThisTime = (clientAddress: string) => `Only for this time. 
 export const SEND_ANSWER_OWNER = "Your client's answer goes to your e-mail address.";
 export const SEND_ANSWER_ACCOUNTANT = "Your client's answer goes to the business owner's e-mail address.";
 // AM-562 2: in place of "Send queued.", once the server took the send (202).
-export const onItsWay = (address: string) => `The invoice is on its way to ${address}.`;
+// AM-564 B 4: a credit note says credit note.
+export const onItsWay = (address: string, credit = false) => `The ${credit ? 'credit note' : 'invoice'} is on its way to ${address}.`;
+export const SEND_TITLE_CREDIT = 'Send credit note';
+
+// INV-5W (AM-564 B 3): "Issue invoice" says for how much (the server's figure,
+// under the same word as the page's last row) and to whom.
+export const ISSUE_TITLE = 'Issue invoice';
+export const toClient = (name: string) => `To ${name}`;
+export const ISSUE_WORDS =
+  'It gets its number and goes into your books. After that it cannot be changed: a mistake is corrected with a credit note.';
+
+// With a holdback (an amount, or a tax that waits for it) the last row is "Due now", else "Total".
+export const isHeld = (holdback: string | null | undefined, taxWaits: boolean): boolean => !isZeroMoney(holdback) || taxWaits;
+
+// INV-5W (AM-564 B 5): a holdback invoice whose lines the server does not give.
+export const PDF_LISTS = 'The PDF lists what this invoice bills.';

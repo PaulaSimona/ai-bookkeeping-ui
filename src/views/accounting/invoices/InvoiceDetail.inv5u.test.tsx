@@ -265,13 +265,14 @@ describe('C 1: each line shows its amount; a draft its figures', () => {
     expect(totals()[2]).toEqual(['Total', 'US$231.00']);
   });
 
-  it("a zero-rated line of a draft: the figures' 0.00, as the issued line will say", async () => {
+  // INV-5W (AM-564 B 6): the word, as on the paper (was the figures' $0.00).
+  it('a zero-rated line of a draft: "Zero-rated", as the issued line will say', async () => {
     await open({
       ...PLAIN_DRAFT,
       lines: [line(1, { tax_treatment: 'zero_rated', amount: '10.00' })],
       figures: { ...PLAIN_DRAFT.figures!, lines: [{ id: 'ln-1', amount: '10.00', tax_rate: '0.0000', tax_amount: '0.00' }] },
     });
-    expect(wideRows()[1][4]).toBe('$0.00');
+    expect(wideRows()[1][4]).toBe('Zero-rated');
   });
 
   it('an issued line without an amount among lines with one: a dash, nothing worked out', async () => {

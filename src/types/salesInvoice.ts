@@ -2,7 +2,7 @@
 // SalesInvoiceReadSerializer / write shapes. Money values are backend Decimal
 // STRINGS — display-only, never arithmetic in JS.
 
-export type InvoiceKind = 'invoice' | 'credit_note';
+export type InvoiceKind = 'invoice' | 'credit_note' | 'holdback';
 export type InvoiceStatus =
   | 'draft' | 'issued' | 'sent' | 'partial' | 'paid' | 'voided';
 export type TaxTreatment = 'taxable' | 'zero_rated' | 'exempt';
@@ -68,6 +68,17 @@ export interface SalesInvoice {
   // Absent on an older server.
   tax_name?: string | null;
   figures?: DraftFigures | null;
+  // INV-5F (AM-564 A 9; inv5f_report.md "FOR THE SCREENS"), on the read of ONE
+  // invoice only, absent on an older server. The address "Send" uses when none
+  // is typed, frozen at the issue ("" when there was none, null for a draft);
+  // and the lines a holdback invoice's paper prints (null for every other one).
+  bill_to_email?: string | null;
+  holdback_lines?: HoldbackLine[] | null;
+}
+
+export interface HoldbackLine {
+  description: string;
+  amount: string;
 }
 
 // INV-5 (AM-558 A 1, 2): what "Issue" would make now, or its refusal in its
