@@ -20,11 +20,36 @@ export const QUIET_READ_MS = 4_000;
 export const lineOf = (emails: EstimateEmail[] | undefined, no: number, status: VersionStatus | undefined): EstimateEmail | null =>
   emails?.find((m) => m.version_no === no && (status !== 'replaced' || m.status === 'sent')) ?? null;
 
-export const EmailLine: FC<{ email: EstimateEmail; className?: string }> = ({ email, className = '' }) => (
-  <span className={`block [overflow-wrap:anywhere] ${email.status === 'failed' ? 'text-red-700' : 'text-gray-700'} ${className}`}>
-    {email.status === 'sent' ? T.sentTo(email.to, longDay(localDay(email.created_at))) : email.status === 'failed' ? T.notSentTo(email.to) : T.estimateOnItsWay(email.to)}
-  </span>
-);
+// AM-568 5: an e-mail still queued ten minutes after it was made is lost to us
+// (the server was restarted in that moment): it is not "on its way" any more.
+const LOST_AFTER_MS = 10 * 60_000;
+const msLeft = (email: EstimateEmail): number => new Date(email.created_at).getTime() + LOST_AFTER_MS - Date.now();
+export const isLost = (email: EstimateEmail): boolean => email.status === 'queued' && msLeft(email) <= 0;
+
+export const EmailLine: FC<{ email: EstimateEmail; className?: string }> = ({ email, className = '' }) => {
+  // A page left open says it when the ten minutes are over, without a read.
+  const [, again] = useState(0);
+  useEffect(() => {
+    if (email.status !== 'queued') return;
+    const left = msLeft(email);
+    if (!(left > 0)) return;
+    const t = window.setTimeout(() => again((n) => n + 1), left);
+    return () => window.clearTimeout(t);
+  }, [email]);
+  const lost = isLost(email);
+  const color = email.status === 'failed' ? 'text-red-700' : lost ? 'text-amber-900' : 'text-gray-700';
+  return (
+    <span className={`block [overflow-wrap:anywhere] ${color} ${className}`}>
+      {email.status === 'sent'
+        ? T.sentTo(email.to, longDay(localDay(email.created_at)))
+        : email.status === 'failed'
+          ? T.notSentTo(email.to)
+          : lost
+            ? T.maybeNotSent(email.to)
+            : T.estimateOnItsWay(email.to)}
+    </span>
+  );
+};
 
 // The server's words: of the field when it names one, else its sentence.
 const refusalOf = (res: Res): string => {
@@ -54,6 +79,9 @@ export const EmailWindow: FC<Props> = ({ estimateId, no, emails, clientEmail, no
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  // AM-568 3: the newest e-mail of this version failed: its address stands in
+  // the field, to be checked.
+  const newest = emails.find((m) => m.version_no === no);
   const orgRef = useOrgNow();
   // A press without an answer: the address, and what was known before it.
   const [lost, setLost] = useState<{ to: string; before: EstimateEmail[] } | null>(null);
@@ -113,6 +141,7 @@ export const EmailWindow: FC<Props> = ({ estimateId, no, emails, clientEmail, no
       busy={busy}
       error={error}
       clientEmail={clientEmail}
+      startWith={newest?.status === 'failed' ? newest.to : undefined}
       owner
       onClose={() => {
         if (!busy) onClose();

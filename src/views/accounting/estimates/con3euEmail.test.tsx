@@ -25,8 +25,15 @@ let w: EstWired;
 let e: StubEstimate;
 // The quiet reads waiting for their moment ("a few seconds after the press").
 let later: (() => void)[];
+// The end of the ten minutes, for an e-mail with SEVEN seconds left (AM-568 5).
+const SEVEN = 7_000;
+let tenMinutes: (() => void)[];
+
+// The reader's clock (AM-568 5): the e-mails below are a minute old.
+const NOW = new Date('2026-12-31T18:06:00Z');
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   h.org.activeOrgId = 'org-1';
   h.org.activeRole = 'owner';
   const mock = api as unknown as ApiMock;
@@ -42,14 +49,18 @@ beforeEach(() => {
   e = seedMaple(w.es, 'org-1');
   e.client_id = 'cl-1';
   later = [];
+  tenMinutes = [];
   const real = window.setTimeout;
   vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
-    if (ms !== QUIET_READ_MS) return real(fn, ms);
-    later.push(fn);
+    if (ms !== QUIET_READ_MS && ms !== SEVEN) return real(fn, ms);
+    (ms === SEVEN ? tenMinutes : later).push(fn);
     return 0 as unknown as ReturnType<typeof setTimeout>;
   }) as typeof setTimeout);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const aFewSecondsLater = async () => {
@@ -247,6 +258,7 @@ describe("the server's refusals, in its words, in the window", () => {
   const problems = [{ place: 'estimate', field: 'to', code: 'invalid', detail: 'Enter a valid email address.' }];
   it.each([
     ['invalid', { status: 400, data: { code: 'invalid', detail: 'The body has problems. Nothing was stored.', problems } }, 'Enter a valid email address.'],
+    ['max_length', { status: 400, data: { code: 'invalid', detail: 'The body has problems. Nothing was stored.', problems: [{ ...problems[0], code: 'max_length', detail: 'Ensure this field has no more than 254 characters.' }] } }, 'Ensure this field has no more than 254 characters.'],
     ['a role changed meanwhile', { status: 403, data: { detail: 'Only the organization owner can use construction setup.' } }, 'Only the organization owner can use construction setup.'],
     ['construction_off', { status: 403, data: { code: 'construction_off', detail: 'Construction is not switched on for this business.' } }, 'Construction is not switched on for this business.'],
     ['not_found', { status: 404, data: { code: 'not_found', detail: 'Not found.' } }, 'Not found.'],
@@ -466,6 +478,146 @@ describe("the estimate's own page: beside the version", () => {
     await openEstimate();
     expect(screen.queryByText(/Sent to|on its way/)).toBeNull();
     expect(later).toEqual([]);
+  });
+});
+
+// AM-568: commit 2.
+describe("AM-568 1 and 2: the next step on the estimate's page", () => {
+  const openEstimate = async (query = '') => {
+    renderEstimates({ path: `/accounting/estimates/${e.id}${query}` });
+    await screen.findByRole('button', { name: /^V2, / });
+    await settle();
+  };
+  const link = (name: string) => screen.getByRole('link', { name });
+  const accept = () => screen.getByRole('button', { name: 'Client accepted, open the job' });
+  // The row of the version's own buttons, as they stand.
+  const row = () => [...link(screen.queryByRole('link', { name: 'Send to the client' }) ? 'Send to the client' : 'Client PDF').parentElement!.children].map((x) => x.textContent);
+
+  it('DENY: an older server: "Client PDF", and "Client accepted" blue, as today', async () => {
+    w.es.of('org-1').mail = false;
+    await openEstimate();
+    expect(row()).toEqual(['Download to revise', 'Client accepted, open the job', 'Client PDF']);
+    expect(isBlue(accept())).toBe(true);
+    expect(isBlue(link('Client PDF'))).toBe(false);
+  });
+
+  it('DENY: a replaced version: "Client PDF", never "Send to the client"', async () => {
+    await openEstimate('?v=1');
+    expect(link('Client PDF')).toHaveAttribute('href', pathOf(1));
+    expect(screen.queryByRole('link', { name: 'Send to the client' })).toBeNull();
+  });
+
+  it.each([
+    ['never sent', []],
+    ['only a failed one', [mail({ status: 'failed' })]],
+    ['only V1 was sent', [mail({ version_no: 1 })]],
+  ] as [string, StubEmail[]][])('%s: "Send to the client" first and the only blue one, "Client accepted" beside it', async (_name, emails) => {
+    e.emails = emails;
+    await openEstimate();
+    expect(row()).toEqual(['Send to the client', 'Client accepted, open the job', 'Download to revise']);
+    expect(link('Send to the client')).toHaveAttribute('href', pathOf(2));
+    expect(isBlue(link('Send to the client'))).toBe(true);
+    expect(isBlue(accept())).toBe(false);
+    expect(isBlue(screen.getByRole('button', { name: 'Download to revise' }))).toBe(false);
+  });
+
+  it.each([
+    ['sent', [mail()]],
+    ['on its way', [mail({ status: 'queued' })]],
+    ['sent, and a later one failed', [mail({ status: 'failed', to: 'bad@harbour.test' }), mail()]],
+  ] as [string, StubEmail[]][])('%s: "Client accepted" is the blue one, in its place as today; "Send to the client" stays', async (_name, emails) => {
+    e.emails = emails;
+    await openEstimate();
+    expect(row()).toEqual(['Download to revise', 'Client accepted, open the job', 'Send to the client']);
+    expect(isBlue(accept())).toBe(true);
+    expect(isBlue(link('Send to the client'))).toBe(false);
+  });
+
+  it('never sent, "Client accepted" pressed: the acceptance opens as today', async () => {
+    await openEstimate();
+    fireEvent.click(accept());
+    await settle();
+    expect(screen.getByTestId('location').textContent).toContain('accept=1');
+  });
+
+  it('accepted: "Send to the client" stays, not blue; no "Client accepted"', async () => {
+    e.versions[1].status = 'accepted';
+    await openEstimate();
+    expect(isBlue(link('Send to the client'))).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Client accepted, open the job' })).toBeNull();
+  });
+});
+
+describe('AM-568 3: after a failed send', () => {
+  it('the window opens with the address that failed, and says the client\'s own address stays; the one in the field is posted', async () => {
+    e.emails = [mail({ status: 'failed', to: 'm.chen@harborview.test' }), mail()];
+    await open();
+    openWindow();
+    expect(field().value).toBe('m.chen@harborview.test');
+    expect(screen.getByText(`Only for this time. The client's address stays ${ADDRESS}.`)).toBeInTheDocument();
+    fireEvent.change(field(), { target: { value: 'm.chen@harbourview.test' } });
+    send();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toEqual({ to: 'm.chen@harbourview.test' });
+  });
+
+  it("the client's own address failed: it stands in the field, no word of another one", async () => {
+    e.emails = [mail({ status: 'failed' })];
+    await open();
+    openWindow();
+    expect(field().value).toBe(ADDRESS);
+    expect(screen.queryByText(/Only for this time/)).toBeNull();
+  });
+
+  it('failed, then sent to another one; or V1 failed: the window opens with the client\'s address', async () => {
+    e.emails = [mail({ to: 'good@harbour.test' }), mail({ status: 'failed', to: 'bad@harbour.test' }), mail({ version_no: 1, status: 'failed', to: 'one@harbour.test' })];
+    await open();
+    openWindow();
+    expect(field().value).toBe(ADDRESS);
+  });
+});
+
+describe('AM-568 5: still "queued" 10 minutes after it was made', () => {
+  const LOST_MAIL = (a: string) => `We do not know if it reached ${a}. Ask your client before you send it again.`;
+  const madeAgo = (ms: number) => mail({ status: 'queued', created_at: new Date(NOW.getTime() - ms).toISOString() });
+  const TEN = 10 * 60_000;
+
+  it("the client's page: amber, the words; it can be sent again; no quiet read", async () => {
+    e.emails = [madeAgo(TEN)];
+    await open();
+    expect(screen.getByText(LOST_MAIL(ADDRESS)).className).toContain('text-amber-900');
+    expect(screen.queryByText(/on its way|Sent to|Could not/)).toBeNull();
+    expect(emailButton()).toBeInTheDocument();
+    expect(later).toEqual([]);
+  });
+
+  it('seven seconds before: still "on its way"; the page left open says the words when the ten minutes are over', async () => {
+    e.emails = [madeAgo(TEN - SEVEN)];
+    await open();
+    expect(screen.getByText(ON_ITS_WAY(ADDRESS))).toBeInTheDocument();
+    expect(tenMinutes.length).toBeGreaterThan(0);
+    vi.setSystemTime(NOW.getTime() + SEVEN);
+    await act(async () => tenMinutes.splice(0).forEach((fn) => fn()));
+    expect(screen.getByText(LOST_MAIL(ADDRESS))).toBeInTheDocument();
+    expect(screen.queryByText(/on its way/)).toBeNull();
+  });
+
+  it("the estimate's page: amber in the version's card, and no quiet read for it", async () => {
+    e.emails = [madeAgo(TEN)];
+    renderEstimates({ path: `/accounting/estimates/${e.id}` });
+    expect((await screen.findByText(LOST_MAIL(ADDRESS))).className).toContain('text-amber-900');
+    await settle();
+    expect(later).toEqual([]);
+  });
+});
+
+describe('AM-568 4: the shared window on a phone', () => {
+  it('"Cancel" and "Send" are at least 44 px high under 768 px', async () => {
+    await open();
+    openWindow();
+    for (const name of ['Cancel', 'Send']) {
+      expect(within(field().form!).getByRole('button', { name }).className.split(' ')).toContain('not-print:max-md:min-h-11');
+    }
   });
 });
 

@@ -2,7 +2,8 @@
 // invoice uses (from InvoiceActions.tsx, unchanged). CON-3EU (AM-567 B 2): the
 // estimate's "E-mail the estimate" is this same window: the same field, the
 // same sentences, the same behaviour. It gives its own title and field id, and
-// a note over the field when the price was only valid until a day that is past.
+// a note over the field when the price was only valid until a day that is past,
+// and the address that failed to start with (AM-568 3).
 import { type FC, type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Card } from '@/components/t2/Card';
 import { inputCls, primaryBtn, secondaryBtn } from '@/hooks/useSalesInvoices';
@@ -15,6 +16,9 @@ import {
   SEND_TYPE_ADDRESS,
   sendOnlyThisTime,
 } from './invoiceWords';
+
+// AM-568 4: this window's two buttons are at least 44 px high under 768 px.
+const PHONE_HIGH = ' not-print:max-md:min-h-11';
 
 // Inline error inside a dialog (house field-error → detail → fallback shape).
 export const InlineError: FC<{ error?: string | null }> = ({ error }) =>
@@ -56,12 +60,13 @@ export const SendDialog: FC<{
   owner: boolean;
   fieldId?: string;
   note?: string | null;
+  startWith?: string;
   onClose: () => void;
   onConfirm: (recipient: string) => void;
-}> = ({ title, busy, error, invoiceEmail, clientEmail, owner, fieldId = 'invoice-send-to', note, onClose, onConfirm }) => {
+}> = ({ title, busy, error, invoiceEmail, clientEmail, owner, fieldId = 'invoice-send-to', note, startWith, onClose, onConfirm }) => {
   const today = clientEmail?.trim();
   const known = today || (invoiceEmail ?? '').trim();
-  const [own, setOwn] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(startWith ?? null);
   const to = own ?? known;
   const typed = to.trim();
   const stays = today && typed !== '' && typed.toLowerCase() !== today.toLowerCase() ? today : null;
@@ -105,8 +110,8 @@ export const SendDialog: FC<{
         <p id={`${fieldId}-answer`} className="mt-1.5 text-sm text-gray-500">{owner ? SEND_ANSWER_OWNER : SEND_ANSWER_ACCOUNTANT}</p>
         <InlineError error={error} />
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" className={secondaryBtn} onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className={primaryBtn} disabled={busy || !typed}>{busy ? 'Working…' : 'Send'}</button>
+          <button type="button" className={secondaryBtn + PHONE_HIGH} onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" className={primaryBtn + PHONE_HIGH} disabled={busy || !typed}>{busy ? 'Working…' : 'Send'}</button>
         </div>
       </form>
     </Modal>
