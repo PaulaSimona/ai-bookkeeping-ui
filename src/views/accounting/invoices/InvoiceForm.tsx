@@ -67,7 +67,7 @@ export const InvoiceForm: FC = () => {
   const { id } = useParams<{ id: string }>();
   const isEdit = Boolean(id);
 
-  const { role, isLoading: roleLoading, error: roleError, refetch: readRoleAgain } = useOrgMe();
+  const { role, isLoading: roleLoading, refetch: readRoleAgain } = useOrgMe();
   const canWrite = role === 'owner' || role === 'accountant';
   const { options: counterparties, refetch: refetchCounterparties } = useCounterpartyOptions();
   // Every active account of the active org, all pages; the picker narrows
@@ -163,10 +163,12 @@ export const InvoiceForm: FC = () => {
 
   // AM-561 3: while the role is read, the page's quiet loading words; the
   // refusal only once the answer says so; a failed read is said as such.
+  // INV-5W (AM-564 B 8): a dropped connection too, which sets no error (the api
+  // client gives no answer): no role and nothing being read is a failed read.
   if (roleLoading) {
     return <div className="min-h-screen bg-gray-50 px-6 py-8 text-gray-500">Loading…</div>;
   }
-  if (role === undefined && roleError) {
+  if (role === undefined) {
     return <CouldNotLoad onRetry={readRoleAgain} />;
   }
   if (!canWrite) {
