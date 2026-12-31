@@ -57,7 +57,7 @@ import { T_CLIENT_GONE, T_LOADING, T_OPENING } from '@/views/accounting/jobs/tex
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { DetailsBox } from './EstimateBox';
 import { DoneReport, UploadControl } from './UploadParts';
-import { EmailLine, QUIET_READ_MS, isLost, lineOf } from './EmailParts';
+import { EmailLine, lineOf, useQuietReads } from './EmailParts';
 import { ESTIMATES_PATH, clientPath } from './EstimatesListPage';
 import { before, longDay, percent, plain, shortDay } from './format';
 import * as T from './texts';
@@ -106,6 +106,8 @@ export const EstimatePage: FC = () => {
   const editingRef = useRef(editing || accepting);
   editingRef.current = editing || accepting;
   const lastRead = useRef(0);
+  // When the last read that came back (answered or failed) went out.
+  const [readAt, setReadAt] = useState(0);
   // A done upload of this estimate, handed over in memory by the page that
   // sent the file (this one or the list, or the questions page).
   const [done, setDone] = useState<UploadAnswer | null>(null);
@@ -130,9 +132,11 @@ export const EstimatePage: FC = () => {
     if (!activeOrgId) return;
     let cancelled = false;
     const orgId = activeOrgId;
-    lastRead.current = Date.now();
+    const started = Date.now();
+    lastRead.current = started;
     void tracked(readEstimate(estimateId)).then((res: Res) => {
       if (cancelled || res === null) return;
+      setReadAt(started);
       if (res?.status === 200 && res.data?.id) setEst({ orgId, value: res.data as Estimate, error: null, notFound: false });
       else setEst((prev) => ({ orgId, value: prev?.orgId === orgId ? prev.value : null, error: errorOf(res, T.T_ESTIMATE_FAILED), notFound: res?.status === 404 }));
     });
@@ -154,20 +158,14 @@ export const EstimatePage: FC = () => {
 
   const estimate = est && est.orgId === activeOrgId ? est.value : null;
 
-  // CON-3EU (AM-567 B 4): opened while an e-mail is on its way: read once more a
-  // few seconds later, by the rules of F-5 (no call out, no box open). Once: an
-  // e-mail can stay on its way when the server was restarted in that moment.
-  const onItsWay = !!estimate?.emails?.some((m) => m.status === 'queued' && !isLost(m));
-  const readAfter = useRef(false);
-  useEffect(() => {
-    if (!onItsWay || readAfter.current) return;
-    const t = window.setTimeout(() => {
-      readAfter.current = true;
-      if (out.current > 0 || editingRef.current) return;
-      setRevision((r) => r + 1);
-    }, QUIET_READ_MS);
-    return () => window.clearTimeout(t);
-  }, [onItsWay]);
+  // CON-3EU (AM-567 B 4), CON-3EV (AM-570 1): opened while an e-mail is on its
+  // way: read again quietly, by the rules of F-5 (no call out, no box open;
+  // then a little later).
+  useQuietReads(estimate?.emails, readAt, () => {
+    if (out.current > 0 || editingRef.current) return false;
+    setRevision((r) => r + 1);
+    return true;
+  });
 
   // A customer of the books: its name is found in the customers' list once
   // (estimate_answer has the id only; F-1).
@@ -423,7 +421,7 @@ export const EstimatePage: FC = () => {
         <NoVersion estimateId={estimate.id} onSaved={reread} onBusy={busy} />
       ) : (
         <>
-          <Versions ordered={ordered} shownNo={shownNo} onShow={show} emails={estimate.emails} />
+          <Versions ordered={ordered} shownNo={shownNo} onShow={show} emails={estimate.emails} readAt={readAt} />
           {inForce && shownNo !== null && shownNo !== inForce.version_no && (
             <p className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{T.lookingAt(shownNo, inForce.version_no)}</p>
           )}
@@ -501,7 +499,7 @@ const BackLink: FC = () => (
 
 // ── The versions as buttons, the one in force first ──────────────────────────
 // Each says what was e-mailed of it, to whom and when (AM-567 B 4).
-const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no: number) => void; emails?: EstimateEmail[] }> = ({ ordered, shownNo, onShow, emails }) => {
+const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no: number) => void; emails?: EstimateEmail[]; readAt: number }> = ({ ordered, shownNo, onShow, emails, readAt }) => {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="mt-6">
@@ -526,7 +524,7 @@ const Versions: FC<{ ordered: VersionRow[]; shownNo: number | null; onShow: (no:
                 {[longDay(v.estimate_date), v.change_note, v.source === 'upload' ? T.T_FROM_EXCEL : T.T_TYPED].filter(Boolean).join(' · ')}
               </span>
               <span className="block tabular-nums text-gray-900">{money(v.contract_amount)}</span>
-              {email && <EmailLine email={email} className="mt-1 max-w-xs text-xs" />}
+              {email && <EmailLine email={email} readAt={readAt} className="mt-1 max-w-xs text-xs" />}
             </button>
           );
         })}

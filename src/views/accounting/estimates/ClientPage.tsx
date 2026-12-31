@@ -12,19 +12,20 @@
 // Calls: GET settings/client-terms/, GET estimates/<id>/ (which version is in
 // force), then GET versions/<n>/client/ once the words are confirmed; the PDF:
 // one GET client.pdf as a blob (its address released after the download). The
-// e-mail: one POST versions/<n>/email/, and the estimate read again quietly a
-// few seconds later (at once too when no answer came).
+// e-mail: the estimate read again when the window opens, one POST
+// versions/<n>/email/, and the quiet reads after it (useQuietReads; at once too
+// when no answer came, and before the next press after that; CON-3EV).
 import { useCallback, useEffect, useId, useRef, useState, type FC, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { useOrgNow } from '@/hooks/useOrgNow';
 import { companyToday, useConstructionSettings } from '@/hooks/useConstructionSetup';
-import { downloadClientPdf, readClientPage, readEstimate, type ClientPage as Page, type Estimate, type EstimateEmail, type Res } from '@/hooks/useEstimates';
+import { downloadClientPdf, readClientPage, readEstimate, rereadEstimate, type ClientPage as Page, type Estimate, type EstimateEmail, type Res } from '@/hooks/useEstimates';
 import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/construction/parts';
 import { estimatePath } from './EstimatesListPage';
 export { clientPath } from './EstimatesListPage';
 import { inForceOf } from './EstimatePage';
-import { EmailLine, EmailWindow, QUIET_READ_MS, lineOf } from './EmailParts';
+import { EmailLine, EmailWindow, lineOf, useQuietReads, wasSent, withNew, type LostPress } from './EmailParts';
 import { before, longDay, plain } from './format';
 import { TermsBox, useTerms } from './TermsBox';
 import * as T from './texts';
@@ -41,11 +42,27 @@ export const ClientPage: FC = () => {
   const confirmed = terms.terms?.confirmed === true;
   // F-10: after "Use these words" the box gives way to the page: the focus goes to its heading.
   const heading = useRef<HTMLHeadingElement>(null);
+  // "Open V2" (AM-570 5): the page of another version, the same: to its heading.
+  const shownNo = useRef(no);
+  useEffect(() => {
+    if (shownNo.current !== no) heading.current?.focus();
+    shownNo.current = no;
+  }, [no]);
 
+  // When the last read (answered or failed) went out.
+  const [readAt, setReadAt] = useState(0);
+  // The reads are numbered: an older one that answers late changes nothing.
+  const asked = useRef(0);
+  const newest = useRef(0);
   useEffect(() => {
     let cancelled = false;
+    const mine = (asked.current += 1);
+    const started = Date.now();
     void readEstimate(estimateId).then((res: Res) => {
-      if (!cancelled && res?.status === 200 && res.data?.id) setEstimate(res.data as Estimate);
+      if (cancelled || mine < newest.current || res?.status !== 200 || !res.data?.id) return;
+      newest.current = mine;
+      setEstimate(res.data as Estimate);
+      setReadAt(started);
     });
     return () => {
       cancelled = true;
@@ -56,25 +73,34 @@ export const ClientPage: FC = () => {
   const reread = useCallback(async (): Promise<Estimate | null> => {
     const org = orgRef.current;
     if (!org) return null;
-    const res: Res = await Promise.resolve(readEstimate(estimateId)).catch(() => undefined);
-    if (orgRef.current !== org || res?.status !== 200 || res.data?.id !== estimateId) return null;
-    setEstimate(res.data as Estimate);
+    const mine = (asked.current += 1);
+    const started = Date.now();
+    const res: Res = await Promise.resolve(rereadEstimate(estimateId)).catch(() => undefined);
+    if (orgRef.current !== org) return null;
+    setReadAt((at) => Math.max(at, started));
+    if (res?.status !== 200 || res.data?.id !== estimateId) return null;
+    if (mine > newest.current) {
+      newest.current = mine;
+      setEstimate(res.data as Estimate);
+    }
     return res.data as Estimate;
   }, [estimateId, orgRef]);
-  const timer = useRef<number | null>(null);
-  const stopTimer = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
-  useEffect(() => stopTimer, [estimateId]);
-  const rereadLater = useCallback(() => {
-    stopTimer();
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
+  // A press without an answer: kept here, for the next press (AM-570 4).
+  const [lost, setLost] = useState<LostPress | null>(null);
+  useQuietReads(
+    estimate?.emails,
+    readAt,
+    () => {
       void reread();
-    }, QUIET_READ_MS);
-  }, [reread]);
-  const taken = useCallback((email: EstimateEmail) => setEstimate((now) => (now ? { ...now, emails: [email, ...(now.emails ?? [])] } : now)), []);
+      return true;
+    },
+    lost && !wasSent(lost, estimate?.emails ?? []) ? `${lost.at} ${lost.tries}` : '',
+  );
+  const taken = useCallback((email: EstimateEmail) => {
+    // A read that went out before the server took it does not know it.
+    newest.current = asked.current;
+    setEstimate((now) => (now ? { ...now, emails: withNew(now.emails, email) } : now));
+  }, []);
 
   // The page is read only once the words are confirmed, and again after each confirmation.
   const confirmedAt = terms.terms?.confirmed_at ?? null;
@@ -151,6 +177,7 @@ export const ClientPage: FC = () => {
               onWordsAgain={() => terms.reload()}
               canEmail={!!mail && row?.status !== 'replaced'}
               line={mail && row ? lineOf(mail.emails, no, row.status) : null}
+              readAt={readAt}
               window={(close) =>
                 mail && (
                   <EmailWindow
@@ -159,11 +186,13 @@ export const ClientPage: FC = () => {
                     emails={mail.emails}
                     clientEmail={mail.clientEmail}
                     note={until && before(until, companyToday(settings)) ? T.estimateWasValid(longDay(until)) : null}
+                    replacedBy={replacedBy}
+                    lost={lost}
+                    onLost={setLost}
                     onClose={close}
                     onTaken={taken}
                     onWordsAgain={() => terms.reload()}
                     reread={reread}
-                    rereadLater={rereadLater}
                   />
                 )
               }
@@ -201,6 +230,7 @@ const Download: FC<{
   onWordsAgain: () => void;
   canEmail: boolean;
   line: EstimateEmail | null;
+  readAt: number;
   window: (close: () => void) => ReactNode;
 }> = ({
   estimateId,
@@ -210,6 +240,7 @@ const Download: FC<{
   onWordsAgain,
   canEmail,
   line,
+  readAt,
   window: emailWindow,
 }) => {
   const [emailing, setEmailing] = useState(false);
@@ -272,7 +303,7 @@ const Download: FC<{
         </button>
       </div>
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
-      <div role="status">{line && <EmailLine email={line} className="mt-3 text-sm" />}</div>
+      <div role="status">{line && <EmailLine email={line} readAt={readAt} className="mt-3 text-sm" />}</div>
       {emailing && emailWindow(() => setEmailing(false))}
     </div>
   );

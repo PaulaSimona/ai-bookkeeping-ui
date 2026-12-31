@@ -188,6 +188,8 @@ export const listEstimates = (page: number, result: Result | null) =>
   api.get(ESTIMATES_URL, { params: { page, page_size: LIST_PAGE_SIZE, ...(result ? { result } : {}) } });
 export const readSummary = () => api.get(SUMMARY_URL);
 export const readEstimate = (estimateId: string) => api.get(estimateUrl(estimateId));
+// The quiet read around an e-mail (CON-3EV): a press may wait for it, so it has the time limit of a write.
+export const rereadEstimate = (estimateId: string) => api.get(estimateUrl(estimateId), LIMIT);
 export const createEstimate = (body: EstimateHeader) => api.post(ESTIMATES_URL, body);
 export const setResult = (estimateId: string, result: Result) => api.post(resultUrl(estimateId), { result });
 export const patchEstimate = (estimateId: string, body: Partial<EstimateHeader>) => api.patch(estimateUrl(estimateId), body);
