@@ -84,7 +84,9 @@ const waitOf = (res: Res): number | null => {
 // AM-556 C: "E-mail the link". The server sends it to the person's stored
 // address; the screen never holds the link (202 carries none). A 429 is said
 // in the app's words: a wait of more than an hour is the person's 5 a day,
-// else (or no wait to read) the user's 10 an hour.
+// else (or no wait to read) the user's 10 an hour. INV-5W (AM-564 B 7): the
+// server that counts the person's day itself says so by its code, without a wait.
+const PERSON_DAY = 'person_email_limit';
 export type EmailResult = { kind: 'sent' } | { kind: 'off' } | { kind: 'refused'; words: string | null } | { kind: 'lost' } | null;
 export const mailLink = async (personId: string, keep: () => boolean): Promise<EmailResult> => {
   let res: Res;
@@ -96,7 +98,7 @@ export const mailLink = async (personId: string, keep: () => boolean): Promise<E
   if (res === null || !keep()) return null;
   if (res?.status === 202) return { kind: 'sent' };
   if (res?.status === 503 && codeOf(res) === 'links_not_configured') return { kind: 'off' };
-  if (res?.status === 429) return { kind: 'refused', words: (waitOf(res) ?? 0) > HOUR ? T_EMAIL_DAY_LIMIT : T_EMAIL_HOUR_LIMIT };
+  if (res?.status === 429) return { kind: 'refused', words: codeOf(res) === PERSON_DAY || (waitOf(res) ?? 0) > HOUR ? T_EMAIL_DAY_LIMIT : T_EMAIL_HOUR_LIMIT };
   if (lostAnswer(res)) return { kind: 'lost' };
   return { kind: 'refused', words: wordsOf(res) };
 };

@@ -278,4 +278,26 @@ describe('AM-560 1: a stored report of this kind, corrected without touching it'
       { job_item_id: null, quantity: '0', ...otherSent },
     ]);
   });
+
+  // INV-5W (AM-564 B 10; F-S3): the item stored with fewer hours than are left keeps
+  // them: 10 h, not the 24 h (or the 22 h beside other work) of "Who worked".
+  it.each([
+    ['one item, no other work', [], '10 of 24 h placed.', []],
+    ['one item and other work', [{ job_item_id: null, description: 'No item', quantity: '0.000', crew_hours: '2.00', workers: 1, hours_each: '2.00' }], '12 of 24 h placed.', [{ job_item_id: null, quantity: '0', workers: 1, hours_each: '2' }]],
+  ])('%s, stored with fewer hours than are left: it keeps its 10 h', async (_what, others, line, othersSent) => {
+    world(server);
+    const body = stored({}, '10.00');
+    server.on('GET', `/api/field/reports/${sent23}/`, { status: 200, body: { ...body, items: [body.items[0], ...others] } });
+    const { user } = await openPage();
+    await user.click(screen.getByRole('button', { name: `Wednesday 23 December ${W.sent}` }));
+    await user.click(await screen.findByRole('button', { name: W.correct }));
+    await screen.findByText(W.didCrewWork);
+    expect(totalOf('Slab on grade')).toBe('Total 10 h');
+    expect(placed()).toBe(line);
+    await user.type(screen.getByRole('textbox', { name: W.note }), 'Rebar delivered.');
+    server.on('POST', '/api/field/reports/', reply('correction_201'));
+    await user.click(sendButton());
+    await screen.findByText(W.sentThanks('Dave'));
+    expect(posts(server)[0].items).toEqual([{ job_item_id: ID.slab, quantity: '10', crew_hours: '10' }, ...othersSent]);
+  });
 });

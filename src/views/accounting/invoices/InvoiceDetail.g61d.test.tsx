@@ -358,16 +358,18 @@ describe('the other kinds', () => {
       lines: [line(1, { description: 'Site visit not made', quantity: '1.0000', unit_price: '85.00', tax_treatment: 'zero_rated', tax_amount: '0.00' })],
     }));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Credit note INV-00012');
-    expect(blockTexts(within(phoneLines()).getByRole('listitem'))).toEqual(['Site visit not made', '1 × $85.00', 'Tax: $0.00', '4000 Sales Revenue']);
+    // INV-5W (AM-564 B 6): the word (was Tax: $0.00).
+    expect(blockTexts(within(phoneLines()).getByRole('listitem'))).toEqual(['Site visit not made', '1 × $85.00', 'Tax: Zero-rated', '4000 Sales Revenue']);
     expect(meta('Terms')).toBe('—');
   });
 
-  it('a holdback invoice (CON-7a kind "holdback"): read as an invoice, its line as a block', async () => {
+  // INV-5W (AM-564 B 5): headed "Holdback invoice" (was "Invoice").
+  it('a holdback invoice (CON-7a kind "holdback"): its title, its line as a block', async () => {
     await open(invoice({
       kind: 'holdback' as SalesInvoice['kind'], invoice_number: 1050, payment_terms: 'net_60',
       lines: [line(1, { description: 'Holdback release, 10 % of INV-01042', quantity: '1.0000', unit_price: '12875.00', tax_amount: '643.75', account_code: '1130', account_name: 'Holdback receivable' })],
     }));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Invoice INV-01050');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Holdback invoice INV-01050');
     expect(blockTexts(within(phoneLines()).getByRole('listitem'))).toEqual(['Holdback release, 10 % of INV-01042', '1 × $12,875.00', 'Tax: $643.75', '1130 Holdback receivable']);
     expect(meta('Terms')).toBe('Net 60');
   });

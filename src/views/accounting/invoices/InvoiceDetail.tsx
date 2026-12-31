@@ -18,6 +18,10 @@
 // holdback); without: Subtotal, the tax by its name, Total. The column "Tax"
 // shows the rate when the holdback's tax waits. Dates in words. Nothing is
 // added up or multiplied here: an older server's answer shows as before.
+//
+// INV-5W (AM-564 B 5, B 6, B 9): a holdback invoice says so and shows the lines
+// its paper prints; a zero-rated or exempt line says so in "Tax" on every
+// document; a client's name with a very long word breaks inside the page.
 import { type FC, useLayoutEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -43,6 +47,7 @@ import {
   DRAFT_NUMBER,
   DRAFT_TOTALS,
   HOLDBACK_TAX_WAITS,
+  PDF_LISTS,
   T_AMOUNT,
   T_DUE_NOW,
   T_SUBTOTAL,
@@ -50,6 +55,7 @@ import {
   T_TOTAL,
   T_WORK,
   dateWords,
+  isHeld,
   isZeroMoney,
   lessHoldback,
   quantityWords,
@@ -65,6 +71,8 @@ import { DraftReady, ProgressDraftParts } from './ProgressDraft';
 export const HEADER_PHONE = 'not-print:max-md:[&>div]:flex-col';
 export const WIDE_ONLY = 'not-print:max-md:hidden';
 export const PHONE_ONLY = 'hidden not-print:max-md:block';
+// The client's name under the title (PageHeader's own subtitle, unchanged).
+const NAME_BREAKS = '[&_h1+p]:[overflow-wrap:anywhere]';
 
 const LINE_COLS: T2Column[] = [
   { label: 'Description', fr: 2.2 },
@@ -75,6 +83,12 @@ const LINE_COLS: T2Column[] = [
 ];
 // With the server's line amounts (INV-5), one more column at the end.
 const LINE_COLS_AMOUNT: T2Column[] = [...LINE_COLS, { label: T_AMOUNT, fr: 1, align: 'right' }];
+
+// A holdback invoice (B 5): as on its paper, what it bills and the amount.
+const HOLDBACK_COLS: T2Column[] = [
+  { label: 'Description', fr: 4 },
+  { label: T_AMOUNT, fr: 1, align: 'right' },
+];
 
 const PAY_COLS: T2Column[] = [
   { label: 'Date', fr: 1 },
@@ -113,6 +127,8 @@ export const InvoiceDetail: FC = () => {
   const cp = byId[invoice.counterparty];
   const meta = statusMeta(invoice.status, invoice.is_overdue);
   const isCredit = invoice.kind === 'credit_note';
+  const isHoldback = invoice.kind === 'holdback';
+  const kindWords = isCredit ? 'Credit note' : isHoldback ? 'Holdback invoice' : 'Invoice';
   const isDraft = invoice.status === 'draft';
   // INV-5: a draft's figures (null for every other document, absent on an older server).
   const figures = isDraft ? (invoice.figures ?? null) : null;
@@ -127,6 +143,7 @@ export const InvoiceDetail: FC = () => {
   const figureLine = new Map((counted?.lines ?? []).map((f) => [f.id, f]));
   const taxWaits = counted ? counted.tax_waits === true : !isDraft && !isZeroMoney(invoice.holdback_tax_deferred);
   const taxCell = (l: SalesInvoiceLine) => {
+    if (l.tax_treatment === 'zero_rated' || l.tax_treatment === 'exempt') return taxWords(l.tax_treatment);
     const f = figureLine.get(l.id);
     const amount = f ? f.tax_amount : l.tax_amount;
     if (amount == null) return taxWords(l.tax_treatment);
@@ -134,6 +151,8 @@ export const InvoiceDetail: FC = () => {
   };
   const withAmounts = invoice.lines.some((l) => l.amount != null);
   const lineCols = withAmounts ? LINE_COLS_AMOUNT : LINE_COLS;
+  const billed = isHoldback ? (invoice.holdback_lines ?? []) : [];
+  const noLines = isHoldback ? PDF_LISTS : 'No lines.';
 
   return (
     <div ref={pageRef} className="min-h-screen bg-gray-50 text-gray-900">
@@ -142,12 +161,14 @@ export const InvoiceDetail: FC = () => {
           ← Invoices
         </button>
 
-        <div className={HEADER_PHONE}>
-          <PageHeader
-            title={`${isCredit ? 'Credit note' : 'Invoice'} ${invoiceNumberLabel(invoice)}`}
-            subtitle={cp?.name}
-            right={<InvoiceActionBar invoice={invoice} canWrite={canWrite} counterpartyEmail={cp?.email} owner={role === 'owner'} onChanged={refetch} onSent={reread} />}
-          />
+        <div className={NAME_BREAKS}>
+          <div className={HEADER_PHONE}>
+            <PageHeader
+              title={`${kindWords} ${invoiceNumberLabel(invoice)}`}
+              subtitle={cp?.name}
+              right={<InvoiceActionBar invoice={invoice} canWrite={canWrite} counterpartyName={cp?.name} counterpartyEmail={cp?.email} owner={role === 'owner'} onChanged={refetch} reread={reread} />}
+            />
+          </div>
         </div>
 
         <div className="mt-4 flex items-center gap-3">
@@ -178,26 +199,44 @@ export const InvoiceDetail: FC = () => {
 
         <Card className="mt-4">
           <div className={WIDE_ONLY} data-testid="invoice-lines-table">
-            <TableShell columns={lineCols} isEmpty={invoice.lines.length === 0} empty="No lines.">
-              {invoice.lines.map((l) => (
-                <TableRow
-                  key={l.id}
-                  columns={lineCols}
-                  cells={[
-                    l.description,
-                    <span className="text-gray-500">{l.account_code} {l.account_name}</span>,
-                    <span className="tabular-nums">{quantityWords(l.quantity)}</span>,
-                    <span className="tabular-nums">{fmtMoney(l.unit_price, cur)}</span>,
-                    <span className="tabular-nums">{taxCell(l)}</span>,
-                    ...(withAmounts ? [<span className="font-medium tabular-nums text-gray-900">{fmtMoney(l.amount, cur)}</span>] : []),
-                  ]}
-                />
-              ))}
-            </TableShell>
+            {billed.length > 0 ? (
+              <TableShell columns={HOLDBACK_COLS}>
+                {billed.map((l, i) => (
+                  <TableRow
+                    key={i}
+                    columns={HOLDBACK_COLS}
+                    cells={[l.description, <span className="font-medium tabular-nums text-gray-900">{fmtMoney(l.amount, cur)}</span>]}
+                  />
+                ))}
+              </TableShell>
+            ) : (
+              <TableShell columns={lineCols} isEmpty={invoice.lines.length === 0} empty={noLines}>
+                {invoice.lines.map((l) => (
+                  <TableRow
+                    key={l.id}
+                    columns={lineCols}
+                    cells={[
+                      l.description,
+                      <span className="text-gray-500">{l.account_code} {l.account_name}</span>,
+                      <span className="tabular-nums">{quantityWords(l.quantity)}</span>,
+                      <span className="tabular-nums">{fmtMoney(l.unit_price, cur)}</span>,
+                      <span className="tabular-nums">{taxCell(l)}</span>,
+                      ...(withAmounts ? [<span className="font-medium tabular-nums text-gray-900">{fmtMoney(l.amount, cur)}</span>] : []),
+                    ]}
+                  />
+                ))}
+              </TableShell>
+            )}
           </div>
           <ul className={PHONE_ONLY} data-testid="invoice-lines-phone">
-            {invoice.lines.length === 0 && <li className="px-4 py-10 text-center text-[13.5px] text-gray-400">No lines.</li>}
-            {invoice.lines.map((l) => (
+            {billed.map((l, i) => (
+              <li key={i} className="border-b border-gray-50 px-4 py-3 last:border-0">
+                <p className="break-words text-[13.5px] font-medium text-gray-900">{l.description}</p>
+                <p className="mt-1 text-[13.5px] font-medium tabular-nums text-gray-900">{fmtMoney(l.amount, cur)}</p>
+              </li>
+            ))}
+            {billed.length === 0 && invoice.lines.length === 0 && <li className="px-4 py-10 text-center text-[13.5px] text-gray-400">{noLines}</li>}
+            {billed.length === 0 && invoice.lines.map((l) => (
               <li key={l.id} className="border-b border-gray-50 px-4 py-3 last:border-0">
                 <p className="break-words text-[13.5px] font-medium text-gray-900">{l.description}</p>
                 <p className="mt-1 break-words text-[13.5px] tabular-nums text-gray-700">
@@ -269,7 +308,7 @@ export const InvoiceDetail: FC = () => {
 const Meta: FC<{ label: string; value: string }> = ({ label, value }) => (
   <div>
     <div className="text-xs font-medium text-gray-400">{label}</div>
-    <div className="mt-0.5 text-gray-800">{value}</div>
+    <div className="mt-0.5 text-gray-800 [overflow-wrap:anywhere]">{value}</div>
   </div>
 );
 
@@ -320,7 +359,7 @@ const draftSums = (f: DraftFigures): Sums => ({
 // never says "Due now": its last line is "Total", as on its paper.
 const Totals: FC<{ sums: Sums; cur: string; note?: string; credit?: boolean }> = ({ sums, cur, note, credit = false }) => {
   const { waits } = sums;
-  const held = !isZeroMoney(sums.holdback) || waits;
+  const held = isHeld(sums.holdback, waits);
   const taxLabel = sums.taxName || T_TAX;
   return (
     <div className="flex flex-col items-end border-t border-gray-100 px-4 py-4">

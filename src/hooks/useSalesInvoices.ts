@@ -15,6 +15,11 @@ import type {
 
 const BASE = '/api/accounting/sales-invoices/';
 
+// INV-5W (AM-566 3, 5): the time limit (60 seconds) of the five requests an
+// invoice's windows make, and of a quiet read again. Past it the wrapper gives
+// undefined, as for a dropped connection: no answer.
+const LIMIT = { timeout: 60_000 };
+
 // ── Detail ────────────────────────────────────────────────────────────────────
 
 export const useSalesInvoice = (id: string | undefined) => {
@@ -24,31 +29,41 @@ export const useSalesInvoice = (id: string | undefined) => {
   const [revision, setRevision] = useState(0);
   // INV-5U (AM-562 2): a reread keeps the page as it is while it reads, and
   // a failed one changes nothing (only a good answer replaces the invoice).
+  // INV-5W (AM-566 2): it gives the invoice it read to the one who asked, null
+  // when there was no good answer (or a later read took its place).
   const quiet = useRef(false);
+  const asked = useRef<((now: SalesInvoice | null) => void) | null>(null);
 
   const refetch = useCallback(() => { quiet.current = false; setRevision((r) => r + 1); }, []);
-  const reread = useCallback(() => { quiet.current = true; setRevision((r) => r + 1); }, []);
+  const reread = useCallback(() => new Promise<SalesInvoice | null>((tell) => {
+    asked.current?.(null);
+    asked.current = tell;
+    quiet.current = true;
+    setRevision((r) => r + 1);
+  }), []);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     const keep = quiet.current;
     quiet.current = false;
+    const tell = asked.current;
+    asked.current = null;
     if (!keep) {
       setIsLoading(true);
       setError(null);
     }
-    api.get(`${BASE}${id}/`)
+    (keep ? api.get(`${BASE}${id}/`, LIMIT) : api.get(`${BASE}${id}/`))
       .then((res) => {
         if (cancelled || res == null) return;
-        if (res.status === 200) setInvoice(res.data as SalesInvoice);
+        if (res.status === 200) { setInvoice(res.data as SalesInvoice); tell?.(res.data as SalesInvoice); }
         else if (!keep) { setInvoice(null); setError(res.data?.detail ?? 'Failed to load invoice'); }
       })
       .catch((err) => {
         if (!cancelled && !keep) setError(err?.response?.data?.detail ?? 'Failed to load invoice');
       })
-      .finally(() => { if (!cancelled) setIsLoading(false); });
-    return () => { cancelled = true; };
+      .finally(() => { if (!cancelled) setIsLoading(false); tell?.(null); });
+    return () => { cancelled = true; tell?.(null); };
   }, [id, revision]);
 
   return { invoice, isLoading, error, refetch, reread };
@@ -93,15 +108,15 @@ export const useCounterpartyOptions = () => {
 export const createInvoice = (payload: InvoiceCreatePayload) => api.post(BASE, payload);
 export const patchInvoice = (id: string, payload: Partial<InvoiceCreatePayload>) =>
   api.patch(`${BASE}${id}/`, payload);
-export const issueInvoice = (id: string) => api.post(`${BASE}${id}/issue/`, {});
+export const issueInvoice = (id: string) => api.post(`${BASE}${id}/issue/`, {}, LIMIT);
 export const voidInvoice = (id: string, reason: string) =>
-  api.post(`${BASE}${id}/void/`, { reason });
+  api.post(`${BASE}${id}/void/`, { reason }, LIMIT);
 export const recordInvoicePayment = (id: string, payload: PaymentPayload) =>
-  api.post(`${BASE}${id}/payments/`, payload);
+  api.post(`${BASE}${id}/payments/`, payload, LIMIT);
 export const createCreditNote = (id: string, lines: InvoiceLineInput[]) =>
-  api.post(`${BASE}${id}/credit-notes/`, { lines });
+  api.post(`${BASE}${id}/credit-notes/`, { lines }, LIMIT);
 export const sendInvoice = (id: string, recipient?: string) =>
-  api.post(`${BASE}${id}/send/`, recipient ? { recipient } : {});
+  api.post(`${BASE}${id}/send/`, recipient ? { recipient } : {}, LIMIT);
 
 // ── Display helpers (display-only; ZERO money arithmetic in JS) ────────────────
 
