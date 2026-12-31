@@ -115,8 +115,8 @@ describe('DENY: not for sale (the parameter false), there is no card for anybody
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('the switch is false until the release (AM-518 C)', () => {
-    expect(CONSTRUCTION_FOR_SALE).toBe(false);
+  it('the switch is true since the release (AM-518 C, CON-REL)', () => {
+    expect(CONSTRUCTION_FOR_SALE).toBe(true);
   });
 });
 

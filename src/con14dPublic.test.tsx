@@ -115,22 +115,24 @@ const starsOf = (root: HTMLElement) => {
 };
 
 describe('DENY, not for sale: the three pages are today\'s', () => {
-  it('the switch is off until the release; the card passes on the one switch', () => {
-    expect(sale.CONSTRUCTION_FOR_SALE).toBe(false);
+  it('the switch is on since the release (CON-REL); the card passes on the one switch', () => {
+    expect(sale.CONSTRUCTION_FOR_SALE).toBe(true);
     expect(passedOn).toBe(sale.CONSTRUCTION_FOR_SALE);
   });
 
   it('the switch\'s file imports nothing, so the public pages load no signed-in machinery through it', () => {
     const src = readFileSync(join(process.cwd(), 'src/constants/constructionSale.ts'), 'utf8');
     expect(src).not.toMatch(/^\s*import\s|\sfrom\s+['"]|\brequire\(|\bimport\(/m);
-    expect(src).toMatch(/^export const CONSTRUCTION_FOR_SALE = false;$/m);
+    expect(src).toMatch(/^export const CONSTRUCTION_FOR_SALE = true;$/m);
   });
 
   for (const page of ['landing', 'pricing'] as const) {
-    it(`${page}: byte for byte as on origin/main, by the parameter and by the default`, () => {
+    it(`${page}: byte for byte as before the sale, by the parameter; the default is the page for sale`, () => {
       const off = markupOf(page, false);
       expect(off).toMatchSnapshot();
-      expect(markupOf(page)).toBe(off);
+      const on = markupOf(page, true);
+      expect(markupOf(page)).toBe(on);
+      expect(on).not.toBe(off);
     });
 
     it(`${page}: no "*", no note, no new word "construction"`, () => {
@@ -218,7 +220,7 @@ describe('the card, for sale (AM-527 D)', () => {
   it('the new price and what it includes; "250" and "1,000" nowhere on the card', async () => {
     await plansPage(true);
     const card = screen.getByTestId('plan-construction');
-    expect(within(card).getByText('$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus tax')).toBeInTheDocument();
+    expect(within(card).getByText('$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus applicable taxes')).toBeInTheDocument();
     expect(
       within(card).getByText(
         'Includes the Bookkeeping Service with 500 documents a month. Your books also need a reviewer: your own person, or our staff for an extra fee. We go over it in the demo.',

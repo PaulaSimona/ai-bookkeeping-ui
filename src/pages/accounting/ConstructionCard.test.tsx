@@ -49,10 +49,10 @@ const post = api.post as unknown as Mock;
 // Paula AM-530 1): the price and what it includes.
 const W = {
   title: 'Construction',
-  price: '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus tax',
+  price: '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus applicable taxes',
   contractors:
-    "For contractors: from your Excel estimate to the job, the foreman's daily report, and progress invoices with holdback.",
-  contractorsWithout: 'For contractors: from your Excel estimate to the job, and progress invoices with holdback.',
+    "For contractors: from our Excel estimate template to the job, the foreman's daily report, and progress invoices with holdback.",
+  contractorsWithout: 'For contractors: from our Excel estimate template to the job, and progress invoices with holdback.',
   includes:
     'Includes the Bookkeeping Service with 500 documents a month. Your books also need a reviewer: your own person, or our staff for an extra fee. We go over it in the demo.',
   button: 'Request setup',
@@ -66,7 +66,7 @@ const W = {
   thanks: (t: string) =>
     `Thank you. We received your request and will contact you within 24 hours. Your ticket number is ${t}.`,
   tooMany: 'You sent several requests. Please try again in an hour.',
-  failed: 'Could not send your request. Please try again, or use Contact support below.',
+  failed: 'Could not send your request. Please try again, or use Support in the menu.',
 };
 const TICKET = 'AIB-20270103-4821';
 const THANKS_START = 'Thank you.';
@@ -406,7 +406,7 @@ describe('the words', () => {
   });
 
   it('AM-454 (3): the daily report is one switch; without it the sentence reads as approved', () => {
-    expect(DAILY_REPORT_LIVE).toBe(false);
+    expect(DAILY_REPORT_LIVE).toBe(true);
     expect(contractorsLine(true)).toBe(W.contractors);
     expect(contractorsLine(false)).toBe(W.contractorsWithout);
   });

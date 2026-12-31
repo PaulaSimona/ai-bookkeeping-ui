@@ -31,7 +31,7 @@ vi.mock('@/utils/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 const get = api.get as unknown as Mock;
 const post = api.post as unknown as Mock;
 const LINK = 'Use the Document Organizer instead';
-const FAILED = 'Could not send your request. Please try again, or use Contact support below.';
+const FAILED = 'Could not send your request. Please try again, or use Support in the menu.';
 const NEW_OWNER = { ...STATE.none, can_manage: true, can_start_checkout: true, had_trial: false };
 
 const supportCalls = () => post.mock.calls.filter(([u]) => u === SUPPORT_URL);

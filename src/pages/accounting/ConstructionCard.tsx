@@ -14,10 +14,10 @@
 // no attribute, no address, no browser store, no breadcrumb of our own, no
 // advertising event.
 //
-// CON-14c (AM-507, AM-518 C): not for sale until the release. While
-// CONSTRUCTION_FOR_SALE is false the card is nothing at all: no word, no
-// node, no call, on the plans page and in Settings. The Manager turns the
-// sale on by setting it to true (CON-14d: in '@/constants/constructionSale').
+// CON-14c (AM-507, AM-518 C): for sale since the release of January 3, 2027
+// (CON-REL): CONSTRUCTION_FOR_SALE is true (CON-14d: it lives in
+// '@/constants/constructionSale'). While it is false the card is nothing at
+// all: no word, no node, no call, on the plans page and in Settings.
 // Tests choose the state by the `forSale` parameter, never by editing the
 // constant.
 import { type FC, type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
@@ -28,12 +28,12 @@ import { userKeyOf } from '@/utils/activeOrg';
 import { type RootState } from '@/store/store';
 import { CONSTRUCTION_FOR_SALE } from '@/constants/constructionSale';
 
-// AM-454 (3): "the foreman's daily report" leaves the sentence while the daily
-// report (CON-6) is not live (CON-14c: false; the Manager turns it on).
-export const DAILY_REPORT_LIVE = false;
+// AM-454 (3): "the foreman's daily report" stands in the sentence only while the
+// daily report (CON-6) is live. It is, since the release (CON-REL): true.
+export const DAILY_REPORT_LIVE = true;
 export const DAILY_REPORT_PHRASE = "the foreman's daily report";
 export const contractorsLine = (dailyReport: boolean): string =>
-  `For contractors: from your Excel estimate to the job, ${dailyReport ? `${DAILY_REPORT_PHRASE}, ` : ''}and progress invoices with holdback.`;
+  `For contractors: from our Excel estimate template to the job, ${dailyReport ? `${DAILY_REPORT_PHRASE}, ` : ''}and progress invoices with holdback.`;
 
 // CON-14c (AM-518 C): the one switch of the sale. false: the card and the
 // locked Construction tab exist for nobody. CON-14d: it lives in a file that
@@ -48,7 +48,7 @@ export const BOOK_CALL_URL = 'https://cal.com/paula-ripanu-5zc5f3/construction-d
 
 export const CONSTRUCTION_TEXT = {
   title: 'Construction',
-  price: '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus tax',
+  price: '$1,500 CAD/USD set-up, then $399 CAD/USD per month, plus applicable taxes',
   contractors: contractorsLine(DAILY_REPORT_LIVE),
   includes:
     'Includes the Bookkeeping Service with 500 documents a month. Your books also need a reviewer: your own person, or our staff for an extra fee. We go over it in the demo.',
@@ -65,7 +65,7 @@ export const CONSTRUCTION_TEXT = {
   sent: (ticket: string) =>
     `Thank you. We received your request and will contact you within 24 hours. Your ticket number is ${ticket}.`,
   tooMany: 'You sent several requests. Please try again in an hour.',
-  failed: 'Could not send your request. Please try again, or use Contact support below.',
+  failed: 'Could not send your request. Please try again, or use Support in the menu.',
 } as const;
 
 export const SUPPORT_URL = '/api/support/';
