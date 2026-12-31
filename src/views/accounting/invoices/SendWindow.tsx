@@ -3,7 +3,7 @@
 // estimate's "E-mail the estimate" is this same window: the same field, the
 // same sentences, the same behaviour. It gives its own title and field id, and
 // a note over the field when the price was only valid until a day that is past,
-// and the address that failed to start with (AM-568 3).
+// and the address that was pressed (CON-3EV): the field holds it under a press.
 import { type FC, type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Card } from '@/components/t2/Card';
 import { inputCls, primaryBtn, secondaryBtn } from '@/hooks/useSalesInvoices';
@@ -21,7 +21,7 @@ import {
 const PHONE_HIGH = ' not-print:max-md:min-h-11';
 
 // Inline error inside a dialog (house field-error → detail → fallback shape).
-export const InlineError: FC<{ error?: string | null }> = ({ error }) =>
+export const InlineError: FC<{ error?: ReactNode }> = ({ error }) =>
   error ? <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null;
 
 // ── Modal shell ───────────────────────────────────────────────
@@ -54,20 +54,20 @@ export const Modal: FC<{ title: string; onClose: () => void; children: ReactNode
 export const SendDialog: FC<{
   title: string;
   busy: boolean;
-  error?: string | null;
+  error?: ReactNode;
   invoiceEmail?: string | null;
   clientEmail?: string;
   owner: boolean;
   fieldId?: string;
   note?: string | null;
-  startWith?: string;
+  pressed?: string | null;
   onClose: () => void;
   onConfirm: (recipient: string) => void;
-}> = ({ title, busy, error, invoiceEmail, clientEmail, owner, fieldId = 'invoice-send-to', note, startWith, onClose, onConfirm }) => {
+}> = ({ title, busy, error, invoiceEmail, clientEmail, owner, fieldId = 'invoice-send-to', note, pressed, onClose, onConfirm }) => {
   const today = clientEmail?.trim();
   const known = today || (invoiceEmail ?? '').trim();
-  const [own, setOwn] = useState<string | null>(startWith ?? null);
-  const to = own ?? known;
+  const [own, setOwn] = useState<string | null>(null);
+  const to = own ?? pressed ?? known;
   const typed = to.trim();
   const stays = today && typed !== '' && typed.toLowerCase() !== today.toLowerCase() ? today : null;
   useEffect(() => {

@@ -372,10 +372,11 @@ describe('B 4: after the press, and what stands there', () => {
     const line = await screen.findByText(ON_ITS_WAY(ADDRESS));
     expect(line.closest('[role="status"]')).not.toBeNull();
     await settle();
-    expect(reads()).toBe(before);
+    // AM-570 3: opening the window read it once.
+    expect(reads()).toBe(before + 1);
     e.emails![0].status = 'sent';
     await aFewSecondsLater();
-    expect(reads()).toBe(before + 1);
+    expect(reads()).toBe(before + 2);
     expect(screen.getByText(`Sent to ${ADDRESS}, Dec 31, 2026`)).toBeInTheDocument();
     expect(screen.queryByText(/on its way/)).toBeNull();
     expect(screen.getByRole('article')).toBeInTheDocument();
@@ -548,14 +549,15 @@ describe("AM-568 1 and 2: the next step on the estimate's page", () => {
   });
 });
 
-describe('AM-568 3: after a failed send', () => {
-  it('the window opens with the address that failed, and says the client\'s own address stays; the one in the field is posted', async () => {
+describe('AM-570 2 (in place of AM-568 3): after a failed send', () => {
+  it('the window opens with the client\'s address, not the one that failed; another one typed: it says the client\'s own stays, and the one in the field is posted', async () => {
     e.emails = [mail({ status: 'failed', to: 'm.chen@harborview.test' }), mail()];
     await open();
     openWindow();
-    expect(field().value).toBe('m.chen@harborview.test');
-    expect(screen.getByText(`Only for this time. The client's address stays ${ADDRESS}.`)).toBeInTheDocument();
+    expect(field().value).toBe(ADDRESS);
+    expect(screen.queryByText(/Only for this time/)).toBeNull();
     fireEvent.change(field(), { target: { value: 'm.chen@harbourview.test' } });
+    expect(screen.getByText(`Only for this time. The client's address stays ${ADDRESS}.`)).toBeInTheDocument();
     send();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].body).toEqual({ to: 'm.chen@harbourview.test' });
