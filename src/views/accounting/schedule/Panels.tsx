@@ -7,7 +7,7 @@ import { useEffect, useId, useState, type FC, type ReactNode } from 'react';
 import { Field, buttonCls, fieldCls } from '@/views/accounting/construction/parts';
 import { isWindow, readDays, type Booking, type BookingFields, type ScheduleJob, type ScheduleWindow } from '@/hooks/useSchedule';
 import { add, away, booked, isWho, jobDates, later, seenOf, takeOut, whoOf, type Change, type Label, type Who } from './changes';
-import { isDay, jobEnd, jobsOn, nextCompanyDay, stripDays, stripGaps, touches, withDaysOf, workDaysOf, worksOn } from './days';
+import { isDay, jobEnd, jobsOn, jobsToday, nextCompanyDay, rainOpensOn, stripDays, stripGaps, touches, withDaysOf, workDaysOf, worksOn } from './days';
 import { jobOf, type Model } from './model';
 import { Sheet, bigButton, quietButton } from './Sheet';
 import * as T from './texts';
@@ -472,20 +472,24 @@ const RainJobs: FC<Pick<Shared, 'm' | 'press'> & { day: string; moved: string[] 
     </>
   );
 };
-// AM-586 4: today's jobs, or those of the next day the company works. The day
-// he chose stays that day, also when midnight passes while this is open.
+// AM-586 4, AM-589 B 2: today's jobs, or those of the next day the company
+// works; no "Today" when it opened without jobs today. The day it opened on, or
+// he chose, stays that day, also when midnight passes while this is open.
 const RainPanel: FC<Shared & { moved: Record<string, string[]> }> = ({ m, press, error, onClose, moved }) => {
   const { today } = m.data;
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(() => rainOpensOn(m.data));
   const day = chosen !== null && chosen > today ? chosen : today;
   const next = nextCompanyDay(m.data);
-  const choices = [[T.S_TODAY, today], ...(next === null ? [] : [[T.S_TOMORROW, next]])];
+  const choices = [
+    ...(day === today || jobsToday(m.data).length > 0 ? [{ d: today, words: [T.S_TODAY, T.stripDay(today).join(' ')] }] : []),
+    ...(next === null ? [] : [{ d: next, words: T.nextDayWords(next, today) }]),
+  ];
   return (
     <Sheet title={T.S_RAIN_DAY} step="rain" busy={m.busy} error={error} onClose={onClose}>
-      <div className="mb-2 grid grid-cols-2 gap-2">
-        {choices.map(([words, d]) => (
+      <div className={`mb-2 grid gap-2 ${choices.length > 1 ? 'grid-cols-2' : ''}`}>
+        {choices.map(({ d, words }) => (
           <button
-            key={words}
+            key={d}
             type="button"
             aria-pressed={d === day}
             aria-disabled={m.busy}
@@ -494,7 +498,7 @@ const RainPanel: FC<Shared & { moved: Record<string, string[]> }> = ({ m, press,
               d === day ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white text-gray-900 hover:bg-blue-50'
             }`}
           >
-            <span className="block font-semibold">{words}</span> <span className="block text-sm">{T.stripDay(d).join(' ')}</span>
+            <span className="block font-semibold">{words[0]}</span> <span className="block text-sm">{words[1]}</span>
           </button>
         ))}
       </div>

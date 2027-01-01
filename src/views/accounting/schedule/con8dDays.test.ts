@@ -2,7 +2,7 @@
 // 6, 10), each held against a slow count of its own, over many made-up jobs.
 import { describe, expect, it } from 'vitest';
 import type { Booking, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
-import { daysToClear, jobsInARow, jobsToday, lateBookings, movedLater, nextCompanyDay, nextWorkDays, redOf, stripDays, stripGaps, workDaysOf } from './days';
+import { daysToClear, jobsInARow, jobsToday, lateBookings, movedLater, nextCompanyDay, nextWorkDays, rainOpensOn, redOf, stripDays, stripGaps, workDaysOf } from './days';
 import { TINTS, tintOf, tintsFor } from './tints';
 
 const DAY = 86_400_000;
@@ -244,4 +244,30 @@ it('"Tomorrow": the next day the company works', () => {
   expect(on(11, saturday)).toBe(at(12));
   expect(on(11, { ...saturday, jobs: [job({ finish_date: at(13), status: 'closed', closed_on: at(13) })] })).toBe(at(14));
   expect(on(11, { to: at(13) })).toBeNull();
+});
+
+it('"Rain day" opens on today, else on the next day the company works, else not at all: against a slow count', () => {
+  const r = dice(589);
+  const got = { today: 0, next: 0, none: 0 };
+  for (let i = 0; i < 1500; i++) {
+    const off = Array.from({ length: pick(r, 4) }, () => at(pick(r, 21)));
+    const today = at(7 + pick(r, 7));
+    const jobs = [0, 1].map((n) => job({ id: `j${n}`, status: pick(r, 4) ? 'open' : 'closed' }));
+    const bookings = jobs.map((j, n) => {
+      const first = pick(r, 20);
+      return booking({ id: `b${n}`, job_id: j.id, first_day: at(first), last_day: at(first + pick(r, 4)), saturday: !pick(r, 3), sunday: !pick(r, 4) });
+    });
+    const busy = (d: string) => bookings.some((b) => jobs.find((j) => j.id === b.job_id)!.status === 'open' && works(b, d, off));
+    // The next day on which the company works, by the calendar.
+    let n = 1;
+    const after = () => new Date(Date.parse(today) + n * DAY).toISOString().slice(0, 10);
+    while (!busy(after()) && (off.includes(after()) || [0, 6].includes(weekdayOf(after())))) n += 1;
+    const want = busy(today) ? today : busy(after()) ? after() : null;
+    got[want === today ? 'today' : want ? 'next' : 'none'] += 1;
+    const window = data({ today, jobs, bookings, days_off: off.map((day) => ({ day, name: 'x' })) });
+    expect(rainOpensOn(window)).toBe(want);
+    // Today is not among the days that are held: nobody knows.
+    expect(rainOpensOn({ ...window, from: at(14) })).toBeNull();
+  }
+  expect(Math.min(got.today, got.next, got.none)).toBeGreaterThan(100);
 });

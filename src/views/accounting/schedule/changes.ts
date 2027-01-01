@@ -187,8 +187,8 @@ export const away = (label: Label, booking: Booking, seen: string, to: { id: str
   own: [booking.id],
 });
 
-// The bookings by what they say, not by their ids: one that was taken out
-// comes back with a new one.
+// The bookings by what they say, not by their ids: an older server gives one
+// that was taken out a new one.
 const said = (b: Booking) => [b.crew_id, b.machine_id, b.first_day, b.last_day, b.saturday, b.sunday, b.start_time, b.end_time].join();
 export const undo = (step: Step): Change => {
   const { done, before } = step;
@@ -318,7 +318,7 @@ export const withRow = async (line: LineState, done: Done, now: ScheduleWindow, 
   const all: Next = {
     jobs: ids.map((id) => ({ id, onDay: jobIn(held, id)!.start_date })),
     days,
-    words: T.moveRowWords(ids.length, who ? label(who) : null, days, ids.length === row.ids.length),
+    words: T.moveRowWords(ids.length, who ? label(who) : null, days),
   };
   return { ...line, next: [...line.next.slice(0, at + 1), all, ...line.next.slice(at + 1)] };
 };

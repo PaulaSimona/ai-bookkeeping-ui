@@ -25,7 +25,7 @@ import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
 import { CrewsGrid, WideCards } from './Cards';
 import { ChangeLine } from './ChangeLine';
 import { later, plainLine, undo, type Label, type Next, type Who } from './changes';
-import { askDays, canChange, columnsOf, daysOffOf, isDay, jobsToday, lateBookings, mondayOf, noJobAtAll, openingWeek, plusDays, shownSpan, stepDays, touches, weekday, type Span, type View } from './days';
+import { askDays, canChange, columnsOf, daysOffOf, isDay, lateBookings, mondayOf, noJobAtAll, openingWeek, plusDays, rainOpensOn, shownSpan, stepDays, touches, weekday, type Span, type View } from './days';
 import type { Model, Opens } from './model';
 import { Panels, type PanelAt } from './Panels';
 import { PhoneList, TABS, type Tab } from './PhoneList';
@@ -316,7 +316,7 @@ const Schedule: FC = () => {
 
   if (state === 'gone') return <Navigate to={DENIED_PATH} replace />;
   const m: Model | null = model && { ...model, openJob: (id, dates) => void openJob(id, dates), putAway: (job) => void putAway(job), busy: write.busy, open: changes ? opens8d : null };
-  const rain = !!m && changes && jobsToday(m.data).length > 0;
+  const rain = !!m && changes && rainOpensOn(m.data) !== null;
   const now = today;
   // One sheet a week; "All" is one sheet of weeks.
   const sheets: Model[] = !m || !printing ? [] : view === 'all' ? [m] : Array.from({ length: stepDays(view) / 7 }, (_, i) => {

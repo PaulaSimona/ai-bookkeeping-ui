@@ -359,7 +359,7 @@ describe('"Change days", the last and the smallest', () => {
     await says('Crew 2 is on Maple St, Jan 11 to 22, 7:00 am to 2:00 pm.');
     expect(line()).toHaveTextContent('Crew 2 is now on two jobs from Mon Jan 11 to Fri Jan 15.');
     expect((api as unknown as ApiMock).patch.mock.calls[0][1]).toEqual({ seen: 1, end_time: '14:00' });
-    expect(buttons(line()!)).toEqual(['Move Pier 7 10 days later too', 'Move both next jobs of Crew 2 10 days later too', 'Undo', 'Close']);
+    expect(buttons(line()!)).toEqual(['Move Pier 7 10 days later too', "Move Crew 2's next 2 jobs 10 days later too", 'Undo', 'Close']);
     await waitFor(() => expect(document.querySelectorAll('[data-tone="red"]')).toHaveLength(2));
   });
   it('a job that has begun is never offered to move, also where this crew joins it only today', async () => {
@@ -400,7 +400,7 @@ describe('"Change days", the last and the smallest', () => {
 });
 
 describe('"Undo"', () => {
-  it('after a second change it takes back the second only; once; the line goes with "Close"', async () => {
+  it('after a second change it takes back the second, then the first (AM-589 A); each once; the line goes with "Close"', async () => {
     await open();
     await bar(MAPLE);
     await press('1 day later');
@@ -410,6 +410,9 @@ describe('"Undo"', () => {
     await says('Maple St moved 1 day later, now Jan 12 to 26.'.replace('12 to 26', '13 to 26'));
     await press('Undo');
     await says('Undone. Maple St is Jan 12 to 25 again.');
+    await asServer();
+    await press('Undo');
+    await says('Undone. Maple St is Jan 11 to 22 again.');
     expect(within(line()!).queryByRole('button', { name: 'Undo' })).toBeNull();
     await asServer();
     await press('Close');
@@ -470,11 +473,12 @@ describe('"Rain day"', () => {
     const ticks = within(panel()).getAllByRole('checkbox') as HTMLInputElement[];
     expect(ticks.map((t) => [t.closest('label')!.textContent, t.checked])).toEqual([['27-003 Pier 7Moved already', false]]);
   });
-  it('a day without work has no "Rain day"', async () => {
+  it('a day without work: "Rain day" is for the next one, and there is no "Today" (AM-589 B 2)', async () => {
     w.ss.dayOff('2027-01-11', 'Our day');
     await open();
     await screen.findByRole('button', { name: MAPLE });
-    expect(screen.queryByRole('button', { name: 'Rain day' })).toBeNull();
+    await press('Rain day');
+    expect(buttons(panel()).filter((b) => /Jan 1[12]/.test(b))).toEqual(['Tomorrow Tue Jan 12']);
   });
   it('more than fifty jobs today: fifty ticked, and it says so', async () => {
     for (let i = 0; i < 54; i++) w.ss.job(`Job ${i}`, '2027-01-11', '2027-01-15', w.ss.crew(`Team ${i}`));
@@ -528,12 +532,13 @@ describe('a job past its finish', () => {
     await says('Curb repair now ends Fri Jan 15.');
     expect(curb.finish_date).toBe('2027-01-15');
   });
-  it('closed by someone meanwhile: the press is refused in the server\'s words, and the page is read again', async () => {
+  it('closed by someone meanwhile: the new finish is refused in the server\'s words, and the page is read again', async () => {
     await open('');
     await bar(/^Crew 3 on 27-003 Curb repair/);
     Object.assign(curb, { status: 'closed', closed_on: '2027-01-11' });
     await press('Fri Jan 15', panel());
-    await waitFor(() => expect(document.body).toHaveTextContent('Only an open job can be changed this way.'));
+    // A closed job is another state: the job's own route answers that (88a65f5).
+    await waitFor(() => expect(document.body).toHaveTextContent('Someone changed this in the meantime. Nothing was stored.'));
     expect(curb.finish_date).toBe('2027-01-08');
   });
   it('closed while its panel is open: after the refusal only what the server still takes is offered', async () => {

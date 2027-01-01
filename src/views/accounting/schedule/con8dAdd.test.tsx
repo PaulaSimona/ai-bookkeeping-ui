@@ -95,8 +95,8 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     w.ss.of().bookings[3].first_day = '2027-02-02';
     await open();
     await rain();
-    expect(presses()).toContain('Move both next jobs of Crew 2 1 day later too');
-    await press(/^Move both/);
+    expect(presses()).toContain("Move Crew 2's next 2 jobs 1 day later too");
+    await press(/next 2 jobs/);
     await says('2 jobs moved 1 day later.');
     expect(days(...jobs)).toEqual(['01-12 01-18', '01-19 01-25', '01-26 02-01', '02-02 02-05', '02-08 02-12']);
     expect(line()).not.toHaveTextContent('two jobs');
@@ -132,17 +132,17 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     await open();
     await rain();
     w.answerNext('POST', '/schedule/later/', { status: 400, data: { code: 'bad_move', detail: 'Too much at once. Choose fewer jobs.' } });
-    await press('Move all 4 next jobs of Crew 2 1 day later too');
+    await press("Move Crew 2's next 4 jobs 1 day later too");
     await says('Too much at once. Choose fewer jobs.');
     expect(days(...jobs).slice(1)).toEqual(['01-18 01-22', '01-25 01-29', '02-01 02-05', '02-08 02-12']);
-    expect(presses()).toEqual(['Move Oak Ave 1 day later too', 'Move all 4 next jobs of Crew 2 1 day later too', 'Undo', 'Close']);
+    expect(presses()).toEqual(['Move Oak Ave 1 day later too', "Move Crew 2's next 4 jobs 1 day later too", 'Undo', 'Close']);
   });
   it('someone else changed one of them: none moves', async () => {
     const jobs = row(4);
     await open();
     await rain();
     w.ss.changes.touch(jobs[2].id);
-    await press(/^Move all 3/);
+    await press(/next 3 jobs/);
     await says('Someone changed this in the meantime. Nothing was stored.');
     expect(days(...jobs).slice(1)).toEqual(['01-18 01-22', '01-25 01-29', '02-01 02-05']);
   });
@@ -150,7 +150,7 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     row(4);
     await open();
     await rain();
-    const b = within(line()!).getByRole('button', { name: /^Move all 3/ });
+    const b = within(line()!).getByRole('button', { name: /next 3 jobs/ });
     await act(async () => {
       b.click();
       b.click();
@@ -163,7 +163,7 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     const jobs = row(n);
     await open();
     await rain();
-    const all = n === 3 ? 'Move both next jobs of Crew 2 1 day later too' : `Move all ${n - 1} next jobs of Crew 2 1 day later too`;
+    const all = `Move Crew 2's next ${n - 1} jobs 1 day later too`;
     expect(presses()).toEqual(['Move Oak Ave 1 day later too', all, 'Undo', 'Close']);
     await press(all);
     await says(`${n - 1} jobs moved 1 day later.`);
@@ -180,8 +180,8 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     await bar(/^Crew 2 on 27-001 Maple St/);
     await press('Wed Jan 20', panel());
     await says('Crew 2 is now on two jobs from Mon Jan 18 to Wed Jan 20.');
-    expect(presses()).toEqual(['Move Oak Ave 3 days later too', 'Move all 3 next jobs of Crew 2 3 days later too', 'Undo', 'Close']);
-    await press(/^Move all 3/);
+    expect(presses()).toEqual(['Move Oak Ave 3 days later too', "Move Crew 2's next 3 jobs 3 days later too", 'Undo', 'Close']);
+    await press(/next 3 jobs/);
     await says('3 jobs moved 3 days later.');
     expect(days(...jobs)).toEqual(['01-11 01-20', '01-21 01-27', '01-28 02-03', '02-04 02-10']);
     await asServer();
@@ -194,8 +194,8 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     w.ss.book(dock, digger, '2027-01-25', '2027-01-29');
     await open();
     await rain();
-    expect(presses()).toEqual(['Move Oak Ave 1 day later too', 'Move all 3 next jobs 1 day later too', 'Undo', 'Close']);
-    await press(/^Move all 3/);
+    expect(presses()).toEqual(['Move Oak Ave 1 day later too', 'Move the next 3 jobs 1 day later too', 'Undo', 'Close']);
+    await press(/next 3 jobs/);
     await says('3 jobs moved 1 day later.');
     expect(dock.start_date).toBe('2027-01-26');
     expect(line()).not.toHaveTextContent('two jobs');
@@ -206,7 +206,7 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     jobs.forEach((j) => w.ss.book(j, digger, j.start_date, j.finish_date!));
     await open();
     await rain(/^Crew 1 on 27-001 Maple St/);
-    expect(presses()).toContain('Move both next jobs of Excavator 1 day later too');
+    expect(presses()).toContain("Move Excavator's next 2 jobs 1 day later too");
   });
   it('by the hour: a job of the other half of the day is not in the row', async () => {
     w.ss.of().plan_by = 'hour';
@@ -215,7 +215,7 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     Object.assign(w.ss.of().bookings[3], { start_time: '13:00', end_time: '17:00' });
     await open();
     await rain();
-    await press('Move both next jobs of Crew 2 1 day later too');
+    await press("Move Crew 2's next 2 jobs 1 day later too");
     await says('2 jobs moved 1 day later.');
     expect(line()).not.toHaveTextContent('two jobs');
     expect(jobs[3].start_date).toBe('2027-02-01');
@@ -227,9 +227,9 @@ describe('several jobs in a row: one press for all of them (AM-586 1)', () => {
     await press('Rain day');
     await press('Move 1 day later');
     await says('2 jobs moved 1 day later.');
-    expect(presses()).toEqual(['Move these 2 jobs 1 day later too', 'Move all 5 next jobs 1 day later too', 'Undo', 'Close']);
+    expect(presses()).toEqual(['Move these 2 jobs 1 day later too', 'Move the next 5 jobs 1 day later too', 'Undo', 'Close']);
   });
-  it('more than fifty: the next fifty, and it does not say "all"; then the rest', async () => {
+  it('more than fifty: the next fifty; then the rest', async () => {
     const many = Array.from({ length: 30 }, (_, i) => w.ss.crew(`Team ${i}`));
     const jobs = many.flatMap((c) => row(3, c));
     await open();
@@ -370,13 +370,16 @@ describe('"Undo" step by step (AM-586 2)', () => {
     await says('No answer came. It was saved.');
     expect(offered()).toBe(false);
   });
-  it('the same job changed twice: one step back, and no "Undo" that the server would refuse', async () => {
+  it('the same job changed twice: two steps back (AM-589 A), and then no "Undo"', async () => {
     await open();
     await rain();
     await rain();
     await says('now Jan 13 to 19');
     await press('Undo');
     await says('Undone. Maple St is Jan 12 to 18 again.');
+    expect(offered()).toBe(true);
+    await press('Undo');
+    await says('Undone. Maple St is Jan 11 to 15 again.');
     expect(offered()).toBe(false);
     expect(line()!.querySelector('[role=alert]')).toBeNull();
   });
@@ -439,7 +442,7 @@ describe('"Undo" step by step (AM-586 2)', () => {
     w.ss.job('Elm Ct', '2027-02-01', '2027-02-05', crews[1]);
     await open();
     await rain();
-    await press('Move all 3 next jobs of Crew 2 1 day later too');
+    await press("Move Crew 2's next 3 jobs 1 day later too");
     await says('3 jobs moved 1 day later.');
     await press('Undo');
     await says('Undone. 3 jobs are 1 day earlier again.');
@@ -576,7 +579,7 @@ describe('rain tomorrow (AM-586 4)', () => {
     w.ss.of().bookings[1].first_day = '2027-01-19';
     await open();
     await press('Rain day');
-    await press(/^Tomorrow/);
+    await press(/^Monday/);
     expect(panel()).toHaveTextContent('No jobs on this day.');
     await press('Move 1 day later');
     expect(writes()).toEqual([]);
@@ -596,19 +599,19 @@ describe('rain tomorrow (AM-586 4)', () => {
     expect(days(maple, dock, pier)).toEqual(['01-11 01-18', '01-13 01-15', '01-11 01-11']);
     await asServer();
   });
-  it('on a Friday it is Monday; before a day off the day after it', async () => {
+  it('on a Friday it is Monday, by its name; before a day off the day after it', async () => {
     w.ss.today = '2027-01-15';
     await open();
     await press('Rain day');
-    expect(choices()[1][0]).toBe('Tomorrow Mon Jan 18');
-    await press(/^Tomorrow/);
+    expect(choices()[1][0]).toBe('Monday Jan 18');
+    await press(/^Monday/);
     expect(jobs()).toEqual(['27-002 Oak Ave']);
     await press('Close', panel());
     w.ss.dayOff('2027-01-18', 'Our day');
     vi.setSystemTime(Date.now() + 11 * 60_000);
     await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
     await press('Rain day');
-    await waitFor(() => expect(choices()[1][0]).toBe('Tomorrow Tue Jan 19'));
+    await waitFor(() => expect(choices()[1][0]).toBe('Tuesday Jan 19'));
   });
   it('what was moved for today is not "moved already" for tomorrow, and the other way round', async () => {
     await open();

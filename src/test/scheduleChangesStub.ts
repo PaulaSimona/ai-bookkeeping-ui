@@ -1,5 +1,5 @@
 // A stand-in for the changes of the schedule (CON-8b, con/con8b-schedule-
-// changes 4c5b093), for tests only: the six routes of its report's "FOR THE
+// changes 88a65f5), for tests only: the six routes of its report's "FOR THE
 // SCREENS", with its codes and its words, and the job's own PATCH with `seen`.
 // The days are moved as the server's rules say them (trace 3.2, AM-580 A); the
 // reports of a day are left out. scheduleStub.ts hands them over when
@@ -25,27 +25,40 @@ export interface StubUndo {
   taken_out: unknown[];
   sign?: string;
 }
+const hashOf = (text: string) => {
+  let [a, b] = [7, 11];
+  for (const c of text) [a, b] = [(a * 31 + c.charCodeAt(0)) % 2147483647, (b * 37 + c.charCodeAt(0)) % 2147483629];
+  return [a, b];
+};
 // The sign stands for every byte of the other four parts, in their order.
 const signOf = ({ sign: _, ...parts }: StubUndo) => {
-  let [a, b] = [7, 11];
-  for (const c of JSON.stringify(parts)) [a, b] = [(a * 31 + c.charCodeAt(0)) % 2147483647, (b * 37 + c.charCodeAt(0)) % 2147483629];
+  const [a, b] = hashOf(JSON.stringify(parts));
   return `${a.toString(36)}-${b.toString(36)}`.padEnd(43, '_');
 };
 const MOST_COLLIDES = 50;
 
 export class ScheduleChanges {
-  // How often a job changed: its `seen` is made of it.
-  private versions = new Map<string, number>();
+  // What someone else did to a job that this page does not show (its foreman).
+  private others = new Map<string, number>();
+  // Every write: no booking ever had a higher version (highest_version).
+  private writes = 0;
   // false: 8b before its repair (6081681): no `sign`, no `collides_more`.
   signs = true;
   constructor(private ss: ScheduleStub) {}
 
+  // What the job and its bookings ARE, not how often they were written
+  // (job_seen, AM-589 A 1): the same state again = the same word again.
   word(jobId: string): string {
-    return `${jobId.slice(-6)}${String(this.versions.get(jobId) ?? 1).padStart(10, '0')}`;
+    const o = this.ss.of();
+    const job = o.jobs.find((j) => j.id === jobId);
+    const mine = o.bookings.filter((b) => b.job_id === jobId).sort((a, b) => a.id.localeCompare(b.id));
+    return hashOf(JSON.stringify([job?.status, job?.start_date, job?.finish_date, this.others.get(jobId), mine.map((b) => [b.id, ...FIELDS.map((f) => b[f])])]))
+      .map((n) => n.toString(16).padStart(8, '0'))
+      .join('');
   }
   // Someone else did something to this job.
   touch(jobId: string) {
-    this.versions.set(jobId, (this.versions.get(jobId) ?? 1) + 1);
+    this.others.set(jobId, (this.others.get(jobId) ?? 0) + 1);
   }
 
   private off(o: ScheduleOrg) {
@@ -100,7 +113,7 @@ export class ScheduleChanges {
       const old = was.find((x) => x.id === b.id);
       if (old && !same(old, b)) b.seen = old.seen + 1;
     }
-    ids.forEach((id) => this.touch(id));
+    this.writes += 1;
     const row = (b: Booking) => Object.fromEntries(FIELDS.map((f) => [f, b[f]]));
     const collides: Collision[] = [];
     for (const [key, days] of this.pairs(o)) {
@@ -126,7 +139,7 @@ export class ScheduleChanges {
         jobs: jobs.map((j) => ({ id: j.id, seen: this.word(j.id), reports: 0, start_date: j.start_date, finish_date: j.finish_date, crew_id: null, foreman_id: null, machines_not_needed: false })),
         bookings: was.filter((b) => now.some((x) => x.id === b.id && !same(x, b))).map((b) => ({ id: b.id, ...row(b) })),
         made: now.filter((b) => !was.some((x) => x.id === b.id)).map((b) => b.id),
-        taken_out: was.filter((b) => !now.some((x) => x.id === b.id)).map((b) => ({ job_id: b.job_id, ...row(b) })),
+        taken_out: was.filter((b) => !now.some((x) => x.id === b.id)).map((b) => ({ id: b.id, job_id: b.job_id, ...row(b), version: b.seen })),
       });
       done.undo = { ...parts, ...(this.signs ? { sign: signOf(parts) } : {}) };
     }
@@ -184,10 +197,10 @@ export class ScheduleChanges {
     const jobs = (body.jobs as { id: string; seen: string }[]).map((x) => ({ ...x, job: o.jobs.find((j) => j.id === x.id) }));
     if (jobs.length < 1 || jobs.length > 50 || !(body.days >= 1 && body.days <= 30)) return no(400, 'bad_move', 'Choose 1 to 50 jobs, a day, and 1 to 30 working days.');
     if (jobs.some((x) => !x.job)) return gone;
-    const old = jobs.filter((x) => x.seen !== this.word(x.id)).map((x) => x.id);
-    if (old.length) return this.movedOn(old);
     const shut = jobs.map((x) => this.notOpen(x.job!)).find(Boolean);
     if (shut) return shut;
+    const old = jobs.filter((x) => x.seen !== this.word(x.id)).map((x) => x.id);
+    if (old.length) return this.movedOn(old);
     const still: string[] = [];
     return this.change(
       jobs.map((x) => x.id),
@@ -220,10 +233,10 @@ export class ScheduleChanges {
     const job = o.jobs.find((j) => j.id === b.job_id)!;
     const to = body.to_job ? o.jobs.find((j) => j.id === body.to_job.id) : undefined;
     if (body.to_job && !to) return gone;
-    const old = [body.seen !== this.word(job.id) && job.id, to && body.to_job.seen !== this.word(to.id) && to.id].filter((x): x is string => !!x);
-    if (old.length) return this.movedOn(old);
     const shut = this.notOpen(job) ?? (to && this.notOpen(to));
     if (shut) return shut;
+    const old = [body.seen !== this.word(job.id) && job.id, to && body.to_job.seen !== this.word(to.id) && to.id].filter((x): x is string => !!x);
+    if (old.length) return this.movedOn(old);
     if (body.first_day < b.first_day || body.last_day > b.last_day || body.last_day < body.first_day) return no(400, 'outside_booking', 'Choose days inside this booking, with a day it works in them.');
     if (to?.id === job.id) return bad('to_job', 'Choose another job.');
     const two = to && this.there(o, to.id, b, body.first_day, body.last_day);
@@ -259,12 +272,15 @@ export class ScheduleChanges {
     if (old.length) return this.movedOn(old);
     const shut = ids.map((id) => this.notOpen(o.jobs.find((j) => j.id === id)!)).find(Boolean);
     if (shut) return shut;
+    // Back as itself: its own id, and a version it never had (_put_back).
+    const out = undo.taken_out as (Omit<Booking, 'seen'> & { version: number })[];
+    if (out.some((row) => o.bookings.some((b) => b.id === row.id))) return no(400, 'bad_undo', 'This cannot be undone. Nothing was stored.');
     return this.change(
       ids,
       () => {
         o.bookings = o.bookings.filter((b) => !undo.made.includes(b.id));
         for (const row of undo.bookings as unknown as Booking[]) Object.assign(o.bookings.find((b) => b.id === row.id)!, row);
-        for (const row of undo.taken_out as unknown as Booking[]) o.bookings.push({ ...row, id: this.ss.newId(), seen: 1 });
+        for (const { version, ...row } of out) o.bookings.push({ ...row, seen: Math.max(1 + this.writes, version) + 1 });
         for (const row of undo.jobs) Object.assign(o.jobs.find((j) => j.id === row.id)!, { start_date: row.start_date, finish_date: row.finish_date });
       },
       {},

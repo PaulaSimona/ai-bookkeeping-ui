@@ -61,6 +61,7 @@ export const S_ESTIMATES = 'Go to Estimates';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const LONG_WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const month = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
 const number = (iso: string) => String(Number(iso.slice(8, 10)));
 const year = (iso: string) => iso.slice(0, 4);
@@ -247,6 +248,9 @@ export const S_CHANGE_FAILED = 'Could not save this.';
 export const daysWords = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 // "Fri", "Jan 15": a day of the strip.
 export const stripDay = (iso: string) => [WEEKDAYS[weekday(iso)], monthDay(iso)] as const;
+// The other day of "Rain day" (AM-589 B 2): "Tomorrow", "Mon Jan 18" only when
+// it is tomorrow; else "Monday", "Jan 18".
+export const nextDayWords = (iso: string, now: string) => (iso === plusDays(now, 1) ? [S_TOMORROW, stripDay(iso).join(' ')] : [LONG_WEEKDAYS[weekday(iso)], monthDay(iso)]);
 export const pastTitle = (n: number) => `${n} ${n === 1 ? 'job is past its finish' : 'jobs are past their finish'} and still open`;
 export const finishWas = (iso: string, now: string) => `Finish was ${longDayOf(iso, now)}.`;
 export const addWords = (who: string, day: string, now: string) => `${S_ADD}: ${who}, ${longDayOf(day, now)}`;
@@ -272,10 +276,9 @@ export const takenOutWords = (names: string[]) =>
 export const undoneWords = (jobs: ScheduleJob[], now: string) => (jobs.length === 1 ? `Undone. ${jobs[0].job_name} is ${nowDays(jobs[0], now)} again.` : 'Undone.');
 export const nowTwice = (who: string, c: Pick<Conflict, 'first_day' | 'last_day'>, now: string) => `${who} is now on two jobs ${onDays(c.first_day, c.last_day, now)}.`;
 export const andMore = (n: number) => `And ${n} more.`;
-// Several jobs in a row (AM-586 1). `who`: the crew or machine all of them
-// have; `all` false: more than one press can move.
-export const moveRowWords = (n: number, who: string | null, days: number, all: boolean) =>
-  `Move ${all ? (n === 2 ? 'both next jobs' : `all ${n} next jobs`) : `the next ${n} jobs`}${who === null ? '' : ` of ${who}`} ${daysWords(days)} later too`;
+// Several jobs in a row (AM-586 1, AM-589 B 1). `who`: the crew or machine all
+// of them have.
+export const moveRowWords = (n: number, who: string | null, days: number) => `Move ${who === null ? 'the' : `${who}'s`} next ${n} jobs ${daysWords(days)} later too`;
 // What "Undo" took back (AM-586 2), from the server's answer.
 export const earlierAgain = (n: number, days: number) => `Undone. ${n} jobs are ${daysWords(days)} earlier again.`;
 export const onAgain = (who: string, j: { job_name: string }) => `Undone. ${who} is on ${j.job_name} again.`;

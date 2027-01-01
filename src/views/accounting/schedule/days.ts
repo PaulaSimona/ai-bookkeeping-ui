@@ -364,7 +364,7 @@ export const jobsInARow = (data: ScheduleWindow, firsts: string[], n: number, st
   return { ids: [...row].sort((a, b) => start(a).localeCompare(start(b))), whole };
 };
 
-// "Tomorrow" of "Rain day" (AM-586 4): the next day the company works. Monday
+// The other day of "Rain day" (AM-586 4): the next day the company works. Monday
 // to Friday and no day off; a Saturday or Sunday when somebody works on it.
 // Null: it lies outside the days that are held.
 export const nextCompanyDay = (data: ScheduleWindow): string | null => {
@@ -372,6 +372,14 @@ export const nextCompanyDay = (data: ScheduleWindow): string | null => {
   for (let day = plusDays(data.today, 1); day <= data.to; day = plusDays(day, 1))
     if (!off.has(day) && (weekday(day) < 5 || jobsOn(data, day).length > 0)) return day;
   return null;
+};
+
+// The day "Rain day" opens on (AM-589 B 2): today when it has jobs, else the
+// next day the company works. Null: neither has one, or the days that are held
+// do not hold today, and nobody knows; then there is no "Rain day".
+export const rainOpensOn = (data: ScheduleWindow): string | null => {
+  if (data.from > data.today) return null;
+  return [data.today, nextCompanyDay(data)].find((day) => day !== null && jobsOn(data, day).length > 0) ?? null;
 };
 
 // "Rain day" (AM-581 4): the open jobs somebody works on that day, in the order
