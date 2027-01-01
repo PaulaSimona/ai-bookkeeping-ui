@@ -58,6 +58,7 @@ import { Banner, button2Cls, buttonCls, money } from '@/views/accounting/constru
 import { DetailsBox } from './EstimateBox';
 import { DoneReport, UploadControl } from './UploadParts';
 import { EmailLine, lineOf, useQuietReads } from './EmailParts';
+import { DayWords } from './DayWords';
 import { ESTIMATES_PATH, clientPath } from './EstimatesListPage';
 import { before, longDay, percent, plain, shortDay } from './format';
 import * as T from './texts';
@@ -424,6 +425,11 @@ export const EstimatePage: FC = () => {
           <Versions ordered={ordered} shownNo={shownNo} onShow={show} emails={estimate.emails} readAt={readAt} />
           {inForce && shownNo !== null && shownNo !== inForce.version_no && (
             <p className="mt-3 rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700">{T.lookingAt(shownNo, inForce.version_no)}</p>
+          )}
+          {(version as VersionTerms | null)?.planned_start && (
+            <p className="mt-3 text-sm text-gray-900">
+              <DayWords day={(version as VersionTerms).planned_start!} estimateDate={version!.estimate_date} words={T.plannedStart} />
+            </p>
           )}
           {done && <DoneReport answer={done} taxLabel={done.version_no !== null ? versions[done.version_no]?.value?.tax_label ?? null : null} />}
           {pending && canAccept && !formOpen && (

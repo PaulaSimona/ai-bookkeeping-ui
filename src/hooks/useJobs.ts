@@ -178,8 +178,10 @@ export type SummaryWithJobs = Summary & { cancelled_jobs?: number };
 export type VersionTerms = Version & { planned_start?: string | null; payment_days?: number; holdback_percent?: string | null };
 
 // ── Bodies: each built from its own fixed list of keys ───────────────────────
+// confirm_client (AM-585 B 2): only after the server's client_differs; an older
+// server never asks, and refuses a key it does not know.
 export const ACCEPT_KEYS = [
-  'version_no', 'client_id', 'acceptance_kind', 'acceptance_date', 'contract_amount', 'confirm_amount',
+  'version_no', 'client_id', 'acceptance_kind', 'acceptance_date', 'contract_amount', 'confirm_amount', 'confirm_client',
   'start_date', 'finish_date', 'area_id', 'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id',
   'pm_sees_prices', 'contract_role', 'province', 'client_po', 'note', 'acceptance_file_id',
 ] as const;
@@ -330,6 +332,31 @@ export const findClientName = async (clientId: string, keep: () => boolean): Pro
     if (!res.data.next) break;
   }
   return { missing: true };
+};
+
+// ── A typed name that is not among the customers (AM-588 B 3) ────────────────
+// Is it in the books all the same: archived, or not marked as a customer? The
+// books' lists are read, the archived ones too, and the names are compared
+// here: no name goes into an address (the logs keep those).
+export const CLIENTS_PATH = '/accounting/clients';
+const BOOKS_URL = '/api/accounting/counterparties/';
+export type InBooks = { away: 'archived' | 'notCustomer'; name: string } | { none: true } | { failed: true };
+export const findInBooks = async (name: string, same: (a: string, b: string) => boolean, keep: () => boolean): Promise<InBooks | null> => {
+  const look = async (archived: boolean): Promise<InBooks | null> => {
+    for (let page = 1; page <= CLIENT_PAGES_MAX; page += 1) {
+      const res: Res = await api.get(BOOKS_URL, { params: { archived: String(archived), page, page_size: JOB_PAGE_SIZE } });
+      if (res === null || !keep()) return null;
+      if (res?.status !== 200 || !Array.isArray(res.data?.results)) return { failed: true };
+      const row = (res.data.results as { name?: unknown; is_client?: unknown }[]).find((r) => typeof r.name === 'string' && same(r.name, name) && (archived || r.is_client === false));
+      if (row) return { away: archived ? 'archived' : 'notCustomer', name: row.name as string };
+      if (!res.data.next) break;
+    }
+    return { none: true };
+  };
+  const [active, archived] = await Promise.all([look(false), look(true)]);
+  if (!active || !archived) return null;
+  if ('away' in active) return active;
+  return 'away' in archived || 'failed' in archived ? archived : active;
 };
 
 // ── An acceptance on its way (AM-520 A F-8) ──────────────────────────────────

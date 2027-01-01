@@ -348,7 +348,7 @@ describe('"Change the details"', () => {
     const user = userEvent.setup();
     open(e);
     const form = await openBox(user);
-    const site = within(form).getByLabelText('Site address');
+    const site = within(form).getByLabelText('Project address');
     await user.clear(site);
     await user.type(site, '1490 Maple St, Burnaby');
     await user.click(within(form).getByRole('button', { name: 'Save the details' }));
@@ -361,7 +361,7 @@ describe('"Change the details"', () => {
     const user = userEvent.setup();
     open(e);
     const form = await openBox(user);
-    await user.type(within(form).getByLabelText('Job name'), ' extended');
+    await user.type(within(form).getByLabelText('Project name'), ' extended');
     await user.click(within(form).getByRole('button', { name: 'Save the details' }));
     expect(await within(form).findByText('Ensure this field has no more than 200 characters.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Maple St warehouse floor');

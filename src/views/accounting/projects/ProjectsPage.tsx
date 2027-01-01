@@ -7,7 +7,7 @@
 // list has been read again. While Projects is off the page says so and links
 // to Settings → Projects, and reads no project (R-J1C-4). Client lane only;
 // presentational pieces from components/t2.
-import { useId, useState, type FC, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { FilterChip } from '@/components/t2/FilterChip';
@@ -27,6 +27,8 @@ import {
   type ProjectRow,
   type ProjectStatus,
 } from '@/hooks/useProjects';
+import { useConstructionSettings } from '@/hooks/useConstructionSetup';
+import { findProjectJob } from '@/hooks/useJobs';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
 import { useScheduleMenu } from '@/hooks/useConstructionStatus';
 import { formatIsoDate } from '@/utils/dates';
@@ -72,6 +74,8 @@ interface ProjectFormProps {
   // CON-4U: the number of the construction job holding this project: its
   // reference and customer are shown as the job set them, not changed here.
   heldBy?: string | null;
+  // CON-T (AM-585 B 7): whether a job holds it is being asked: both stand as text.
+  asking?: boolean;
 }
 
 interface PickListProps {
@@ -128,7 +132,7 @@ const PickList: FC<PickListProps> = ({
 const AskSchedule: FC<{ children: (on: boolean) => ReactNode }> = ({ children }) => <>{children(useScheduleMenu())}</>;
 
 // J1c-3a: also the "Edit" of a project's own page.
-export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose, heldBy = null }) => {
+export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose, heldBy = null, asking = false }) => {
   // The pick lists are read when the form opens.
   const options = useProjectFormOptions();
   const [name, setName] = useState(project?.name ?? '');
@@ -288,9 +292,9 @@ export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefuse
             <label htmlFor={fieldId('reference')} className={labelCls}>
               Reference
             </label>
-            {heldBy ? (
+            {heldBy || asking ? (
               <p id={fieldId('reference')} className="mt-1 text-sm text-gray-900">
-                {project?.reference || '—'} <span className="text-gray-600">{`Set by job ${heldBy}.`}</span>
+                {project?.reference || '—'} {heldBy && <span className="text-gray-600">{`Set by job ${heldBy}.`}</span>}
               </p>
             ) : (
               <input
@@ -309,9 +313,9 @@ export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefuse
             <label htmlFor={fieldId('customer_id')} className={labelCls}>
               Customer
             </label>
-            {heldBy ? (
+            {heldBy || asking ? (
               <p id={fieldId('customer_id')} className="mt-1 text-sm text-gray-900">
-                {project?.customer_name ?? 'No customer'} <span className="text-gray-600">{`Set by job ${heldBy}.`}</span>
+                {project?.customer_name ?? 'No customer'} {heldBy && <span className="text-gray-600">{`Set by job ${heldBy}.`}</span>}
               </p>
             ) : (
               <PickList
@@ -361,6 +365,36 @@ export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefuse
       </form>
     </Card>
   );
+};
+
+// CON-T (AM-585 B 7): "Edit" in the list. A row does not say whether a
+// construction job holds the project, so it is asked when the form opens, as on
+// the project's own page (owner, construction on; a project without a reference
+// has no job). A question that fails leaves the fields as they were: the server
+// refuses a change of a held project in its own words (project_has_a_job).
+const ListedProjectForm: FC<ProjectFormProps> = (props) => {
+  const { activeRole } = useOrgContext();
+  return activeRole === 'owner' && props.project?.reference ? <AskedProjectForm {...props} /> : <ProjectForm {...props} />;
+};
+const AskedProjectForm: FC<ProjectFormProps> = (props) => {
+  const { project } = props;
+  const construction = useConstructionSettings(true);
+  const jobsOn = !!construction.settings?.available && !!construction.settings?.enabled;
+  const [found, setFound] = useState<{ heldBy: string | null } | null>(null);
+  const projectId = project?.id ?? '';
+  const reference = project?.reference ?? '';
+  useEffect(() => {
+    if (!jobsOn) return undefined;
+    let cancelled = false;
+    void findProjectJob(reference, projectId, () => !cancelled).then((answer) => {
+      if (cancelled || answer === null) return;
+      setFound({ heldBy: 'job' in answer && answer.job.status !== 'undone' ? answer.job.job_number : null });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobsOn, projectId, reference]);
+  return <ProjectForm {...props} heldBy={found?.heldBy ?? null} asking={construction.isLoading || (jobsOn && !found)} />;
 };
 
 // ── The list (mounted only while Projects is on) ─────────────────────────────
@@ -515,7 +549,7 @@ const ProjectsList: FC<{ canWrite: boolean }> = ({ canWrite }) => {
       )}
 
       {canWrite && form && (
-        <ProjectForm
+        <ListedProjectForm
           key={form.project?.id ?? 'new'}
           project={form.project}
           onAttempt={() => say(null)}

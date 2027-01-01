@@ -54,7 +54,7 @@ const amount = () => screen.getByRole('textbox', { name: 'The client accepted' }
 const openButton = () => screen.getByRole('button', { name: 'Open the job' });
 const fillMaple = async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Signed estimate' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
   await screen.findByText('Harbourview Property Group is added to your customers.');
   fireEvent.change(screen.getByLabelText('Start'), { target: { value: '2027-01-04' } });
 };

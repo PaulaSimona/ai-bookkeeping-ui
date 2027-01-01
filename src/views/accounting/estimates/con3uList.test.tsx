@@ -292,11 +292,11 @@ describe('"New estimate": made first, then its file', () => {
     seedPerson(w.cs.orgs['org-1'], { full_name: 'Paul Super', office_roles: ['superintendent'] });
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Maple St warehouse floor');
-    await user.selectOptions(within(form).getByLabelText('Client'), 'Another client: type the name');
+    await user.type(within(form).getByLabelText('Project name'), 'Maple St warehouse floor');
+    await user.selectOptions(within(form).getByLabelText('Client'), 'New client: type the name in the next field');
     await user.type(within(form).getByLabelText("Client's name"), 'Harbourview Property Group');
     await user.type(within(form).getByLabelText('Contact'), 'M. Chen');
-    await user.type(within(form).getByLabelText('Site address'), '1480 Maple St, Burnaby');
+    await user.type(within(form).getByLabelText('Project address'), '1480 Maple St, Burnaby');
     const estimators = within(within(form).getByLabelText('Estimator')).getAllByRole('option').map((o) => o.textContent);
     expect(estimators).toEqual(['No estimator', 'Erin Estimator']);
     await user.selectOptions(within(form).getByLabelText('Estimator'), 'Erin Estimator');
@@ -318,7 +318,7 @@ describe('"New estimate": made first, then its file', () => {
     w.es.of('org-1').clients.push({ id: estId('c11'), name: 'Lakeside Developments', is_client: true, archived: false });
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Pacific Ave demolition');
+    await user.type(within(form).getByLabelText('Project name'), 'Pacific Ave demolition');
     await waitFor(() => expect(within(within(form).getByLabelText('Client')).getAllByRole('option').map((o) => o.textContent)).toContain('Lakeside Developments'));
     await user.selectOptions(within(form).getByLabelText('Client'), 'Lakeside Developments');
     await user.click(create(form));
@@ -330,7 +330,7 @@ describe('"New estimate": made first, then its file', () => {
     const user = userEvent.setup();
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Oak Crescent walkway');
+    await user.type(within(form).getByLabelText('Project name'), 'Oak Crescent walkway');
     w.answerNext('POST', (u) => u.endsWith('/estimates/'), {
       status: 400,
       data: { code: 'invalid_estimate', detail: 'The estimate has problems.', problems: [{ place: 'client_id', field: 'client_id', code: 'not_found', detail: 'Not found.' }] },
@@ -346,7 +346,7 @@ describe('"New estimate": made first, then its file', () => {
     const user = userEvent.setup();
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Birch Lane patio');
+    await user.type(within(form).getByLabelText('Project name'), 'Birch Lane patio');
     w.answerNext('GET', (u) => u.endsWith('/template.xlsx'), { status: 503, data: {} });
     await user.click(create(form));
     expect(await screen.findByText('EST-26-001 is made, but its Excel file could not be downloaded.')).toBeInTheDocument();
@@ -359,7 +359,7 @@ describe('"New estimate": made first, then its file', () => {
     const user = userEvent.setup();
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Kingsway parkade repair');
+    await user.type(within(form).getByLabelText('Project name'), 'Kingsway parkade repair');
     w.answerNext('POST', (u) => u.endsWith('/estimates/'), LOST);
     await user.click(create(form));
     const ask = await within(form).findByRole('group', { name: 'We could not hear back from the server. Is one of these the estimate you just made?' });
@@ -376,7 +376,7 @@ describe('"New estimate": made first, then its file', () => {
     const user = userEvent.setup();
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Kingsway parkade repair');
+    await user.type(within(form).getByLabelText('Project name'), 'Kingsway parkade repair');
     w.answerNext('POST', (u) => u.endsWith('/estimates/'), DROPPED);
     await user.click(create(form));
     expect(await within(form).findByText('The estimate is not saved. Press the button again to make it.')).toBeInTheDocument();
@@ -388,7 +388,7 @@ describe('"New estimate": made first, then its file', () => {
     const user = userEvent.setup();
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Kingsway parkade repair');
+    await user.type(within(form).getByLabelText('Project name'), 'Kingsway parkade repair');
     w.answerNext('POST', (u) => u.endsWith('/estimates/'), LOST);
     w.answerNext('GET', (u) => u.endsWith('/estimates/'), { status: 503, data: {} });
     await user.click(create(form));
@@ -402,7 +402,7 @@ describe('"New estimate": made first, then its file', () => {
     const user = userEvent.setup();
     renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Cedar Ave drywall');
+    await user.type(within(form).getByLabelText('Project name'), 'Cedar Ave drywall');
     act(() => {
       create(form).click();
       create(form).click();
@@ -451,7 +451,7 @@ describe('another business chosen while "New estimate" waits (commit 3, useOrgNo
     const user = userEvent.setup();
     const view = renderEstimates();
     const form = await open(user);
-    await user.type(within(form).getByLabelText('Job name'), 'Kingsway parkade repair');
+    await user.type(within(form).getByLabelText('Project name'), 'Kingsway parkade repair');
     const release = w.holdNext('POST', (u) => u.endsWith('/estimates/'));
     await user.click(create(form));
     await waitFor(() => expect(writes()).toHaveLength(1));

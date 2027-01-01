@@ -82,7 +82,8 @@ export const W = {
   errPeopleMissing: 'Type how many people.',
 
   // The answers (B 6, B 7, B 9)
-  sentThanks: (firstName: string) => `Sent. Thank you, ${firstName}.`,
+  // AM-590 A 2: no second dot after a name that ends in one ("J.").
+  sentThanks: (firstName: string) => `Sent. Thank you, ${firstName}.`.replace(/\.\.$/, '.'),
   quantityOver: 'This is more than the job has. Is it extra work?',
   overLine: (today: string, unit: string, toDate: string, total: string) => `today ${today} ${unit}, ${toDate} of ${total} ${unit} so far`,
   yesSendIt: 'Yes, send it',
