@@ -54,5 +54,20 @@ export const oddDay = (day: string | null | undefined, estimateDate: string | nu
   return before(day, estimateDate!) || before(`${String(Number(m[1]) + 1).padStart(4, '0')}-${m[2]}-${m[3]}`, day);
 };
 
+// AM-588 B 6: a day that may have its day and month changed over (April 1 for
+// January 4): changed back it is a day from the estimate's date to 60 days
+// after it, and the day shown is later than those 60 days. That day, or null.
+const MEANT_DAYS = 60;
+const dayNumber = (m: RegExpExecArray) => Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86_400_000;
+export const meantDay = (day: string | null | undefined, estimateDate: string | null | undefined): string | null => {
+  const shown = day ? DAY.exec(day) : null;
+  const from = estimateDate ? DAY.exec(estimateDate) : null;
+  if (!shown || !from || Number(shown[3]) > 12) return null;
+  const back = `${shown[1]}-${shown[3]}-${shown[2]}`;
+  const first = dayNumber(from);
+  const meant = dayNumber(DAY.exec(back)!);
+  return meant >= first && meant <= first + MEANT_DAYS && dayNumber(shown) > first + MEANT_DAYS ? back : null;
+};
+
 // YYYY-MM-DD strings compare as days.
 export const before = (a: string, b: string): boolean => a.slice(0, 10) < b.slice(0, 10);

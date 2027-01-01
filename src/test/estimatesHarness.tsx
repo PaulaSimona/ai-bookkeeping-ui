@@ -54,7 +54,7 @@ export const wireEstimates = (api: ApiMock, activeOrg: () => string | null): Est
   const serve = (method: string, url: string, body?: Record<string, unknown>, params?: Record<string, unknown>): Answer => {
     const one = url.match(/^\/api\/accounting\/counterparties\/([0-9a-f-]{36})\/$/);
     if (one) return es.counterparty(one[1]);
-    if (url.startsWith('/api/accounting/counterparties/')) return es.counterparties(params);
+    if (url.startsWith('/api/accounting/counterparties/')) return es.counterparties(params, url);
     // The Projects settings (ProjectSettingsProvider), from the business's own flag.
     if (url === '/api/accounting/projects/settings/') {
       const o = cs.orgs[activeOrg() ?? Object.keys(cs.orgs)[0]];

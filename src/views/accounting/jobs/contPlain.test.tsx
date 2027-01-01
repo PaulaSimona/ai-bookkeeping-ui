@@ -63,6 +63,19 @@ describe('the words of the forms and of the estimate\'s page (B 4)', () => {
     expect(labels(screen.getByRole('form', { name: 'The details of the estimate' }))).toEqual(WORDS);
   });
 
+  it('an emptied name in both forms: "Give the project a name." (AM-588 B 5)', async () => {
+    const view = renderJobs({ path: '/accounting/estimates' });
+    fireEvent.click(await screen.findByRole('button', { name: 'New estimate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create and download the template' }));
+    expect(await screen.findByText('Give the project a name.')).toBeTruthy();
+    view.unmount();
+    await openPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the details' }));
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the details' }));
+    expect(await screen.findByText('Give the project a name.')).toBeTruthy();
+  });
+
   it('a typed name with a link to another customer: "Change the details" shows the name the page shows; another field saved leaves the client alone', async () => {
     e.client_id = OAK_ID;
     await openPage();
@@ -106,6 +119,21 @@ describe('the planned start (B 5)', () => {
     ['2029-02-28', '2028-02-29', 'Planned start: February 28, 2029'],
     ['2029-03-01', '2028-02-29', 'Planned start: March 1, 2029 Check this date.'],
     [null, '2026-12-27', null],
+    // AM-588 B 6: the day and the month changed over.
+    ['2027-04-01', '2027-01-01', 'Planned start: April 1, 2027 Check this date. Did you mean January 4, 2027?'],
+    ['2027-04-01', '2027-01-04', 'Planned start: April 1, 2027 Check this date. Did you mean January 4, 2027?'],
+    ['2027-04-01', '2027-01-05', 'Planned start: April 1, 2027'],
+    ['2027-04-01', '2027-03-10', 'Planned start: April 1, 2027'],
+    ['2027-04-13', '2027-01-01', 'Planned start: April 13, 2027'],
+    ['2027-04-04', '2027-01-01', 'Planned start: April 4, 2027'],
+    // Changed over: March 5. 60 days after January 4, 61 after January 3.
+    ['2027-05-03', '2027-01-04', 'Planned start: May 3, 2027 Check this date. Did you mean March 5, 2027?'],
+    ['2027-05-03', '2027-01-03', 'Planned start: May 3, 2027'],
+    // Shown: March 2, 60 days after January 1, 61 after December 31.
+    ['2027-03-02', '2027-01-01', 'Planned start: March 2, 2027'],
+    ['2027-03-02', '2026-12-31', 'Planned start: March 2, 2027 Check this date. Did you mean February 3, 2027?'],
+    // More than a year after, and changed over in the 60 days.
+    ['2027-12-01', '2026-11-30', 'Planned start: December 1, 2027 Check this date. Did you mean January 12, 2027?'],
   ])('start %s, estimate of %s: %s', async (planned, estimate, said) => {
     terms(planned, estimate);
     await openPage();
@@ -128,6 +156,8 @@ describe('the planned start (B 5)', () => {
     expect(under('Finish')).toBe('January 4, 2028 Check this date.');
     type('Finish', '2027-02-26');
     expect(under('Finish')).toBe('February 26, 2027');
+    type('Start', '2027-04-01');
+    expect(under('Start')).toBe('April 1, 2027 Check this date. Did you mean January 4, 2027?');
     type('Start', '');
     expect(screen.getByLabelText('Start').getAttribute('aria-describedby')).toBeNull();
   });
@@ -136,7 +166,12 @@ describe('the planned start (B 5)', () => {
 describe('the client\'s PO number (B 6, as A 4)', () => {
   it.each([
     ['PO-77', 'PO-77'], ['po 77', 'po 77'], ['Po.77', 'Po.77'], ['PO#77', 'PO#77'], ['PO77', 'PO77'], ['pO-7', 'pO-7'],
-    ['77', 'PO 77'], ['4500-17', 'PO 4500-17'], ['Portland 12', 'PO Portland 12'], ['P0-1', 'PO P0-1'], ['PO', 'PO PO'], ['X PO-1', 'PO X PO-1'],
+    ['77', 'PO 77'], ['4500-17', 'PO 4500-17'], ['Portland 12', 'PO Portland 12'], ['P0-1', 'PO P0-1'], ['PO', 'PO'], ['X PO-1', 'PO X PO-1'],
+    // AM-588 A 2, B 5: PO, P.O., P.O and P/O in any case, and then no letter.
+    ['P.O. 77', 'P.O. 77'], ['P.O.77', 'P.O.77'], ['P.O 77', 'P.O 77'], ['P.O-77', 'P.O-77'], ['P/O 77', 'P/O 77'], ['p.o. 77', 'p.o. 77'], ['p/o#77', 'p/o#77'], ['P/O77', 'P/O77'],
+    ['P.O.', 'P.O.'], ['P/O', 'P/O'], ['PO:77', 'PO:77'], ['PO/77', 'PO/77'], ['PO\u00a077', 'PO\u00a077'],
+    ['PO\u201377', 'PO\u201377'], ['PO\u201477', 'PO\u201477'], ['PO\u201077', 'PO\u201077'],
+    ['POLAR-7', 'PO POLAR-7'], ['POs 12', 'PO POs 12'], ['PO\u00c9-7', 'PO PO\u00c9-7'], ['P/Ork 1', 'PO P/Ork 1'], ['P.Oak 1', 'PO P.Oak 1'], ['P-O 77', 'PO P-O 77'], ['P O 77', 'PO P O 77'],
   ])('%s is written "%s"', (typed, written) => {
     expect(itemsFact(2, typed)).toBe(`2 items, ${written}`);
   });

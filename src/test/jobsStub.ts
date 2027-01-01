@@ -29,6 +29,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // job_service.WORDS, word for word.
 export const WORDS = {
+  counterparty_exists: 'A counterparty with this name already exists.',
   estimate_accepted: 'This estimate was accepted. Extra work goes into a change order.',
   version_not_current: 'Only the current version can be accepted.',
   version_not_acceptable: 'A version is accepted with at least one item and a contract above 0.00.',
@@ -379,6 +380,8 @@ export class JobsStub {
       const id = this.activeOrg() ?? Object.keys(this.cs.orgs)[0];
       const name = clean(b.name);
       if (!name) return { status: 400, data: { name: ['This field may not be blank.'] } };
+      // counterparty_views: one name once (iexact), archived and suppliers too.
+      if (this.es.of(id).clients.some((c) => c.name.toLowerCase() === name.toLowerCase())) return { status: 400, data: { detail: WORDS.counterparty_exists } };
       const c = { id: jobStubId('c11e'), name, is_client: true, archived: false };
       this.es.of(id).clients.push(c);
       return { status: 201, data: { ...c, contact_name: '', email: '', city: '', province: '', payment_terms: '', is_supplier: false, created_at: this.now, updated_at: this.now } };

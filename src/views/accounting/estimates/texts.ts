@@ -59,7 +59,7 @@ export const T_ESTIMATOR_NONE = 'No estimator';
 export const T_ESTIMATOR_HINT = 'People with the office role Estimator.';
 export const T_CREATE = 'Create and download the template';
 export const T_CANCEL = 'Cancel';
-export const T_JOB_NEEDED = 'Give the job a name.';
+export const T_JOB_NEEDED = 'Give the project a name.';
 export const T_CREATE_FAILED = 'Could not make the estimate.';
 export const T_LISTS_FAILED = 'Could not load the clients or the estimators.';
 export const made = (number: string) => `${number} is made. Its Excel file is downloading.`;
@@ -90,6 +90,8 @@ export const T_LABEL_ESTIMATOR = 'Estimator';
 // AM-585 B 5: the version's planned start, the month in words.
 export const plannedStart = (day: string) => `Planned start: ${day}`;
 export const T_CHECK_DATE = 'Check this date.';
+// AM-588 B 6.
+export const didYouMean = (day: string) => `Did you mean ${day}?`;
 export const priceWasValid = (day: string) => `The price was valid until ${day}`;
 export const T_VERSIONS = 'Versions';
 export const versionName = (no: number, status: 'current' | 'replaced' | 'accepted') =>

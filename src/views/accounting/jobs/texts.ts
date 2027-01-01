@@ -47,6 +47,11 @@ export const T_CHOOSE_ANOTHER = 'Choose another customer';
 export const goesTo = (name: string) => `The job and its invoices go to ${name}.`;
 export const T_CLIENT_ADD_OR_CHOOSE = 'Add this client or choose another customer before you open the job.';
 export const sameNames = (n: number, name: string) => `You have ${n} customers named ${name}. Choose one before you open the job.`;
+export const T_CLIENT_CHOOSE = 'Choose a customer before you open the job.';
+// AM-588 B 3: the typed name is in the books, but not among the customers.
+export const inBooks = (name: string, away: 'archived' | 'notCustomer') =>
+  away === 'archived' ? `${name} is in your books, but archived.` : `${name} is in your books, but not marked as a customer.`;
+export const T_OPEN_CLIENTS = 'Open Clients';
 export const T_CLIENT_NOBODY = 'This estimate has no client. Choose a customer before you open the job.';
 export const T_CLIENT_WAIT = 'Your customers are still loading. Press "Open the job" again in a moment.';
 export const yesClient = (name: string) => `Yes, ${name} is the client`;
@@ -247,8 +252,8 @@ export const T_NONE_YET = 'None yet';
 const factParts = (parts: [number, string][]) => parts.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(', ') || T_NONE_YET;
 // AM-557 4: the row's fact says it all ("1 sent, 1 no work, 2 missing"); no line of counts inside.
 export const reportsFact = (sent: number, noWork: number, missing: number) => factParts([[sent, 'sent'], [noWork, 'no work'], [missing, 'missing']]);
-// AM-585 A 4, B 6: a number that begins with PO (any case; then a space, a dash, a dot, a # or a digit) stands as typed.
-export const poWords = (po: string) => (/^po[\s\-.#\d]/iu.test(po) ? po : `PO ${po}`);
+// AM-588 A 2, B 5 (the server's rule): a number that begins with PO, P.O., P.O or P/O (any case), and then no letter, stands as typed.
+export const poWords = (po: string) => (/^(?:po|p\.o\.?|p\/o)(?!\p{L})/iu.test(po) ? po : `PO ${po}`);
 export const itemsFact = (n: number, po: string) => `${n === 1 ? '1 item' : `${n} items`}${po ? `, ${poWords(po)}` : ''}`;
 export const T_EDIT_PROJECT = 'Edit the project';
 

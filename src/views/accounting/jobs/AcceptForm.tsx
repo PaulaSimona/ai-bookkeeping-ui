@@ -37,6 +37,7 @@ import { createCounterparty } from '@/hooks/useCounterparties';
 import { CLIENTS_URL, readEstimate, type Counterparty, type Estimate, type Res } from '@/hooks/useEstimates';
 import {
   PROVINCES,
+  CLIENTS_PATH,
   PROJECTS_PATH,
   acceptEstimate,
   acceptPending,
@@ -45,6 +46,7 @@ import {
   codeOf,
   detailOf,
   findEstimateJob,
+  findInBooks,
   handJobOver,
   handedOf,
   isJob,
@@ -53,6 +55,7 @@ import {
   projectPath,
   type AcceptBody,
   type AcceptanceKind,
+  type InBooks,
   type ContractRole,
   type Job,
   type VersionTerms,
@@ -132,6 +135,16 @@ export type ClientShown = { state: 'loading' } | { state: 'name'; name: string }
 // do not count (AM-520 A F-7; the books refuse a second one, iexact).
 const sameName = (a: string, b: string) => a.replace(/\s+/gu, ' ').trim().toLowerCase() === b.replace(/\s+/gu, ' ').trim().toLowerCase();
 
+// AM-588 B 2: a question of the server comes into sight, its whole box, and
+// its sentence takes the focus.
+const intoSight = (sentence: HTMLElement | null) => {
+  if (!sentence) return;
+  sentence.parentElement?.scrollIntoView?.({ block: 'center' });
+  // A box higher than the window: its sentence is what has to be seen.
+  sentence.scrollIntoView?.({ block: 'nearest' });
+  sentence.focus({ preventScroll: true });
+};
+
 // F-8: an acceptance of this estimate on its way (from this form or one that
 // is gone): the page and the form keep the button off until the answer.
 export const useAcceptPending = (orgId: string | null, estimateId: string): boolean =>
@@ -172,9 +185,13 @@ export const AcceptForm: FC<{
   // 3. The job
   // AM-585 B 1: a typed name is the client the page shows, also when a link is there.
   const typedClient = !!estimate.client_name;
-  const knownClient = typedClient ? null : estimate.client_id;
+  const linkedId = typedClient ? null : estimate.client_id;
+  // "Choose again" for the linked customer: it is not taken any more.
+  const [dropped, setDropped] = useState<string | null>(null);
+  const isDropped = !!linkedId && dropped === linkedId;
+  const knownClient = linkedId && !isDropped && client.state !== 'missing' ? linkedId : null;
   const [clientId, setClientId] = useState('');
-  const [choosing, setChoosing] = useState(!knownClient && !typedClient);
+  const [choosing, setChoosing] = useState(!linkedId && !typedClient);
   const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
   const [addWords, setAddWords] = useState<string | null>(null);
   const addedRef = useRef<HTMLParagraphElement>(null);
@@ -182,6 +199,15 @@ export const AcceptForm: FC<{
   // client_differs: the customer it was asked for, and the server's sentence.
   const [other, setOther] = useState<{ id: string; name: string; words: string } | null>(null);
   const otherRef = useRef<HTMLParagraphElement>(null);
+  const differsRef = useRef<HTMLParagraphElement>(null);
+  // AM-588 B 2: when a question is asked (not when it is shown again) it comes
+  // into sight; by an effect, so its sentence stands on the page by then.
+  useEffect(() => {
+    if (other) intoSight(otherRef.current);
+  }, [other]);
+  useEffect(() => {
+    if (differs) intoSight(differsRef.current);
+  }, [differs]);
   const pickerRef = useRef<HTMLSelectElement>(null);
   // Pressed without a client: the sentence that stands there turns red and takes the focus.
   const [clientAsked, setClientAsked] = useState(false);
@@ -192,11 +218,33 @@ export const AcceptForm: FC<{
   const customers = useConstructionList<Counterparty>(CLIENTS_URL, choosing || typedClient);
   const listed = typedClient && !customers.isLoading && !customers.error ? customers.items.filter((c) => sameName(c.name, estimate.client_name)) : null;
   const matched = listed && listed.length === 1 ? listed[0] : null;
+  // After "Choose again" nobody is chosen for him.
+  const emptied = useRef(false);
   useEffect(() => {
-    if (matched && !clientId && !added) setClientId(matched.id);
+    if (matched && !clientId && !added && !emptied.current) setClientId(matched.id);
     // Chosen once, when the list shows the one customer of that name.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matched?.id]);
+  // AM-588 B 3: no customer has the typed name: is it in the books all the same,
+  // archived or not marked as a customer? Asked before "Add" is offered, and
+  // again when the books refuse the name. Not read: "Add", and the books answer.
+  const unlisted = listed !== null && listed.length === 0 && !added;
+  const [inBooks, setInBooks] = useState<InBooks | null>(null);
+  const [booksRound, setBooksRound] = useState(0);
+  useEffect(() => {
+    if (!unlisted) return;
+    let cancelled = false;
+    void findInBooks(estimate.client_name, sameName, () => !cancelled)
+      .catch((): InBooks => ({ failed: true }))
+      .then((found) => {
+        if (!cancelled && found !== null) setInBooks(found);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [unlisted, estimate.client_name, booksRound]);
+  const looking = unlisted && inBooks === null;
+  const away = unlisted && inBooks && 'away' in inBooks ? inBooks : null;
   const [areaId, setAreaId] = useState('');
   const [people, setPeople] = useState<PeopleValues>({
     start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '',
@@ -239,19 +287,20 @@ export const AcceptForm: FC<{
     [people.foremanId, people.superId, people.pmId, lists.persons, crew],
   );
   const hasAreas = lists.areas.length > 0;
-  const chosenClient = added?.id ?? clientId;
+  // AM-588 B 1: who the page names is who is sent, a linked client too.
+  const chosenClient = added?.id || clientId || knownClient || '';
   // AM-585 B 3: the customer the job gets, by name (null: nobody yet, or not known).
   const customerName = added?.name ?? customers.items.find((c) => c.id === clientId)?.name ?? (!clientId && knownClient && client.state === 'name' ? client.name : null);
-  const missing =
-    chosenClient || knownClient
-      ? null
-      : !typedClient
-        ? T.T_CLIENT_NOBODY
-        : customers.isLoading
-          ? T.T_CLIENT_WAIT
-          : listed && listed.length > 1
-            ? T.sameNames(listed.length, estimate.client_name)
-            : T.T_CLIENT_ADD_OR_CHOOSE;
+  const missing = ((): string | null => {
+    if (chosenClient) return null;
+    if (isDropped) return T.T_CLIENT_CHOOSE;
+    if (linkedId) return T.T_CLIENT_GONE;
+    if (!typedClient) return T.T_CLIENT_NOBODY;
+    if (customers.isLoading || looking) return T.T_CLIENT_WAIT;
+    if (listed && listed.length > 1) return T.sameNames(listed.length, estimate.client_name);
+    if (matched) return T.T_CLIENT_CHOOSE;
+    return away ? T.inBooks(away.name, away.away) : T.T_CLIENT_ADD_OR_CHOOSE;
+  })();
 
   const change = <V,>(set: (v: V) => void) => (value: V) => {
     if (busy) return;
@@ -279,13 +328,19 @@ export const AcceptForm: FC<{
       return;
     }
     setAddWords(detailOf(res) ?? firstFieldWords(res) ?? T.T_ADD_FAILED);
+    setBooksRound((n) => n + 1);
   };
 
   // "Choose again" after client_differs: the choice is emptied, the list opens.
   const chooseAgain = () => {
     if (busy) return;
     setOther(null);
-    setAdded(null);
+    emptied.current = true;
+    if (added) {
+      setAdded(null);
+      customers.refetch();
+    }
+    setDropped(linkedId);
     setClientId('');
     setChoosing(true);
     window.setTimeout(() => pickerRef.current?.focus(), 0);
@@ -423,8 +478,6 @@ export const AcceptForm: FC<{
       const customer = typeof res?.data?.customer === 'string' ? res.data.customer : customerName ?? '';
       setDiffers(null);
       setOther({ id: chosenClient, name: customer, words: detailOf(res) ?? '' });
-      // The button pressed stands below it: the question takes the focus, so it is seen.
-      window.setTimeout(() => otherRef.current?.focus(), 0);
       return;
     }
     if (code === 'amount_differs') {
@@ -507,7 +560,8 @@ export const AcceptForm: FC<{
     <div className="space-y-2">
       <p className={labelCls}>{T.T_CLIENT}</p>
       {client.state === 'loading' && <p className="text-sm text-gray-500">{T.T_LOADING}</p>}
-      {client.state === 'name' && <p className="text-sm text-gray-900">{client.name}</p>}
+      {client.state === 'name' && !isDropped && <p className="text-sm text-gray-900">{client.name}</p>}
+      {isDropped && missingLine}
       {client.state === 'failed' && (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-sm text-red-700">
@@ -520,7 +574,7 @@ export const AcceptForm: FC<{
       )}
       {client.state === 'missing' && (
         <>
-          <p className="text-sm text-gray-900">{T.T_CLIENT_GONE}</p>
+          {!isDropped && (missingLine || <p className="text-sm text-gray-900">{T.T_CLIENT_GONE}</p>)}
           {chooseButton}
         </>
       )}
@@ -540,7 +594,7 @@ export const AcceptForm: FC<{
       );
     }
     if (!estimate.client_name) return missingLine;
-    if (customers.isLoading) return missingLine || <p className="text-sm text-gray-500">{T.T_LOADING}</p>;
+    if (customers.isLoading || looking) return missingLine || <p className="text-sm text-gray-500">{T.T_LOADING}</p>;
     if (matched && !choosing) {
       return (
         <>
@@ -557,7 +611,20 @@ export const AcceptForm: FC<{
         </>
       );
     }
-    if (matched) return null;
+    if (matched) return missingLine;
+    if (away) {
+      return (
+        <>
+          {missingLine || <p className="text-sm text-gray-900">{T.inBooks(away.name, away.away)}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <Link to={CLIENTS_PATH} className={linkCls}>
+              {T.T_OPEN_CLIENTS}
+            </Link>
+            {chooseWith(T.T_CHOOSE_ANOTHER)}
+          </div>
+        </>
+      );
+    }
     return (
       <>
         {!customers.error && <p className="text-sm text-gray-900">{T.notCustomer(estimate.client_name)}</p>}
@@ -572,7 +639,7 @@ export const AcceptForm: FC<{
     );
   })();
 
-  const clientPart: ReactNode = knownClient ? (
+  const clientPart: ReactNode = linkedId ? (
     knownPart
   ) : (
     <div className="space-y-2">
@@ -706,7 +773,7 @@ export const AcceptForm: FC<{
             </p>
             {differsNow && (
               <div className="rounded-lg bg-amber-50 p-3">
-                <p role="alert" className="text-sm text-amber-900">
+                <p ref={differsRef} tabIndex={-1} role="alert" className="text-sm text-amber-900 focus:outline-none">
                   {differsNow.words}
                 </p>
                 <dl className="mt-2 space-y-1">
@@ -736,10 +803,11 @@ export const AcceptForm: FC<{
                   {otherNow.words}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" className={buttonCls} aria-disabled={busy} onClick={(e) => void submit(e as unknown as FormEvent, 'client')}>
+                  {/* AM-588 B 4: the strong button is the way back, not the one that sends the invoices to another customer. */}
+                  <button type="button" className={button2Cls} aria-disabled={busy} onClick={(e) => void submit(e as unknown as FormEvent, 'client')}>
                     {T.yesClient(otherNow.name)}
                   </button>
-                  <button type="button" className={button2Cls} aria-disabled={busy} onClick={chooseAgain}>
+                  <button type="button" className={buttonCls} aria-disabled={busy} onClick={chooseAgain}>
                     {T.T_CHOOSE_AGAIN}
                   </button>
                 </div>

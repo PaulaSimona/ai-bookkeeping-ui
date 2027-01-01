@@ -157,7 +157,12 @@ describe('the form before the press', () => {
     await openForm();
     expect(await screen.findByText('Harbourview Property Group is not in your customers yet')).toBeTruthy();
     expect(screen.getByText('Add this client or choose another customer before you open the job.')).toBeTruthy();
-    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual(['GET /counterparties/?role=client&page=1&page_size=200']);
+    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual([
+      'GET /counterparties/?role=client&page=1&page_size=200',
+      // AM-588 B 3: in the books all the same? No name in the address.
+      'GET /counterparties/?archived=false&page=1&page_size=200',
+      'GET /counterparties/?archived=true&page=1&page_size=200',
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Choose another customer' }));
     expect(screen.getByRole('combobox', { name: 'Customer' })).toBeTruthy();
   });
