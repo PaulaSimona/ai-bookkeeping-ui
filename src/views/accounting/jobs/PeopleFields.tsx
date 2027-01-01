@@ -26,6 +26,7 @@ import {
   type Person,
 } from '@/hooks/useConstructionSetup';
 import type { JobPerson } from '@/hooks/useJobs';
+import { DayWords } from '@/views/accounting/estimates/DayWords';
 import { Field, fieldCls, linkCls } from '@/views/accounting/construction/parts';
 import { CONSTRUCTION_TAB_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
 import * as T from './texts';
@@ -74,9 +75,11 @@ export const PeopleFields: FC<{
   busy: boolean;
   crewBrings: 'foreman' | 'nobody';
   startRequired: boolean;
+  // AM-585 B 5: the estimate's date (the acceptance): each day in words, "Check this date." beside an odd one.
+  estimateDate?: string;
   // The job's own choices, kept on offer when a list no longer has them.
   keep?: { crew: { id: string; name: string } | null; foreman: JobPerson | null; superintendent: JobPerson | null; projectManager: JobPerson | null };
-}> = ({ v, onChange, lists, fields, busy, crewBrings, startRequired, keep }) => {
+}> = ({ v, onChange, lists, fields, busy, crewBrings, startRequired, estimateDate, keep }) => {
   const crew = lists.crews.find((c) => c.id === v.crewId);
   const members = crew?.members ?? [];
   const supers = byRole(lists.persons, 'superintendent');
@@ -134,12 +137,13 @@ export const PeopleFields: FC<{
       </Link>
     </p>
   );
+  const inWords = (day: string) => (estimateDate && day ? <DayWords day={day} estimateDate={estimateDate} /> : undefined);
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label={T.T_START} error={fields.start_date}>
+      <Field label={T.T_START} error={fields.start_date} hint={inWords(v.start)}>
         {(p) => <input {...p} type="date" required={startRequired} className={fieldCls} value={v.start} aria-disabled={busy} onChange={(e) => onChange({ start: e.target.value })} />}
       </Field>
-      <Field label={T.T_FINISH} error={fields.finish_date} hint={T.T_OPTIONAL}>
+      <Field label={T.T_FINISH} error={fields.finish_date} hint={inWords(v.finish) ?? T.T_OPTIONAL}>
         {(p) => <input {...p} type="date" className={fieldCls} value={v.finish} min={v.start || undefined} aria-disabled={busy} onChange={(e) => onChange({ finish: e.target.value })} />}
       </Field>
       <Field label={T.T_CREW} error={fields.crew_id}>

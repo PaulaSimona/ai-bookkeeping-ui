@@ -63,7 +63,7 @@ const choose = (label: string, optionText: string | RegExp, scope: HTMLElement =
 };
 const fillMaple = async () => {
   signed();
-  fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
   await screen.findByText('Harbourview Property Group is added to your customers.');
   setDate('Start', '2027-01-04');
   choose('Crew', /^Crew 1/);
@@ -307,7 +307,7 @@ describe('F-7: a typed client that is a customer already', () => {
     await openForm();
     expect(await screen.findByText('Harbourview Property Group is one of your customers.')).toBeTruthy();
     expect(screen.queryByText(/is not in your customers yet/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add as a customer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add .* as a customer$/ })).toBeNull();
     signed();
     setDate('Start', '2027-01-04');
     fireEvent.click(openButton());
@@ -322,7 +322,7 @@ describe('F-7: a typed client that is a customer already', () => {
     expect(await screen.findByRole('button', { name: 'Choose a customer' })).toBeTruthy();
     expect(screen.queryByText(/is not in your customers yet/)).toBeNull();
     expect(screen.queryByText(/is one of your customers/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add as a customer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add .* as a customer$/ })).toBeNull();
   });
 });
 
@@ -373,7 +373,7 @@ describe('F-10, F-11: the estimates list', () => {
 describe('F-12: the focus goes to what happened, or to the heading of the part', () => {
   it('Add as a customer: to "… is added to your customers."', async () => {
     await openForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
     const said = await screen.findByText('Harbourview Property Group is added to your customers.');
     await waitFor(() => expect(said).toBe(document.activeElement));
   });

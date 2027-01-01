@@ -70,7 +70,7 @@ const choose = (label: string, optionText: string | RegExp) => {
 // as a customer, start 2027-01-04, Crew 1 with Dave Miller.
 const fillMaple = async () => {
   signed();
-  fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
   await screen.findByText('Harbourview Property Group is added to your customers.');
   setDate('Start', '2027-01-04');
   choose('Crew', /^Crew 1/);
@@ -156,8 +156,14 @@ describe('the form before the press', () => {
   it('a typed client: "not in your customers yet", add it or choose one (the customers are read at once, to find the name)', async () => {
     await openForm();
     expect(await screen.findByText('Harbourview Property Group is not in your customers yet')).toBeTruthy();
-    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual(['GET /counterparties/?role=client&page=1&page_size=200']);
-    fireEvent.click(screen.getByRole('button', { name: 'Choose a customer' }));
+    expect(screen.getByText('Add this client or choose another customer before you open the job.')).toBeTruthy();
+    expect(w.sent().filter((s) => s.startsWith('GET /counterparties/'))).toEqual([
+      'GET /counterparties/?role=client&page=1&page_size=200',
+      // AM-588 B 3: in the books all the same? No name in the address.
+      'GET /counterparties/?archived=false&page=1&page_size=200',
+      'GET /counterparties/?archived=true&page=1&page_size=200',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another customer' }));
     expect(screen.getByRole('combobox', { name: 'Customer' })).toBeTruthy();
   });
 
@@ -166,7 +172,7 @@ describe('the form before the press', () => {
     w.es.of('org-1').clients.push({ id, name: 'Harbourview Property Group', is_client: true, archived: false } as never);
     e.client_id = id;
     await openForm();
-    expect(screen.queryByRole('button', { name: 'Add as a customer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Add .* as a customer$/ })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Customer' })).toBeNull();
   });
 
@@ -363,8 +369,10 @@ describe('refusals: the server\'s words and the way on', () => {
 
   it('client_required: the server\'s words at the client, the list opens', async () => {
     await openForm();
-    signed();
-    setDate('Start', '2027-01-04');
+    // CON-T (AM-585 B 1): without a client nothing is sent any more; the server
+    // may still say it (the estimate changed meanwhile), so it is made to.
+    await fillMaple();
+    w.answerNext('POST', (u) => u.endsWith('/accept/'), { status: 400, data: { code: 'client_required', detail: WORDS.client_required } });
     fireEvent.click(openButton());
     await screen.findByText(WORDS.client_required);
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Customer' })).toBe(document.activeElement));
@@ -373,7 +381,7 @@ describe('refusals: the server\'s words and the way on', () => {
   it('a start missing: the server\'s word at Start, in focus', async () => {
     await openForm();
     signed();
-    fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
     await screen.findByText('Harbourview Property Group is added to your customers.');
     fireEvent.click(openButton());
     await screen.findByText('The start date is required.');
@@ -441,7 +449,7 @@ describe('two presses, a lost answer, another business', () => {
   it('two presses in one moment make one call (Open the job, Add as a customer, Yes)', async () => {
     await openForm();
     signed();
-    const add = screen.getByRole('button', { name: 'Add as a customer' });
+    const add = screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' });
     act(() => {
       add.click();
       add.click();
@@ -623,7 +631,7 @@ describe('the paper', () => {
     await openForm(b);
     expect(screen.queryByText('signed-a.pdf')).toBeNull();
     signed();
-    fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
     await screen.findByText('Harbourview Property Group is added to your customers.');
     setDate('Start', '2027-01-04');
     fireEvent.click(openButton());

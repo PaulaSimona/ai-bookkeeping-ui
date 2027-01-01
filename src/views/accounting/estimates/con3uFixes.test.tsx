@@ -143,6 +143,11 @@ describe('F-6: an older Excel file and a workbook with macros get the server\'s 
   const openList = async () => {
     renderEstimates();
     await screen.findByRole('button', { name: 'Upload a file' });
+    // AM-588 B 7: the button is drawn before the page's effects have run, and one
+    // of them empties what the upload says. On a slow runner the file was chosen
+    // in between and its sentence was gone for good (runs 52844638207,
+    // 53184353970). The list is asked for by an effect of the same moment.
+    await waitFor(() => expect(w.sent()).toContain('GET /estimates/?page=1&page_size=50'));
   };
   it.each([
     ['Maple St.xls', OLD_OR_PROTECTED_EXCEL],

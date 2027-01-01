@@ -592,10 +592,14 @@ export class EstimatesStub {
     return { status: 405, data: { detail: 'Method "GET" not allowed.' } };
   }
 
-  // GET /api/accounting/counterparties/?role=client (AccountingPagination).
-  counterparties(params?: Body): Answer {
+  // GET /api/accounting/counterparties/ (counterparty_views, AccountingPagination):
+  // ?role=client, ?archived=true (false when left out).
+  counterparties(params?: Body, url = '/api/accounting/counterparties/?role=client'): Answer {
     const id = this.activeOrg() ?? Object.keys(this.cs.orgs)[0];
-    const rows = this.of(id).clients.filter((c) => c.is_client && !c.archived).map((c) => ({ id: c.id, name: c.name }));
+    const asked = { ...Object.fromEntries(new URLSearchParams(url.split('?')[1] ?? '')), ...params } as Record<string, unknown>;
+    const rows = this.of(id)
+      .clients.filter((c) => c.archived === (String(asked.archived ?? 'false').toLowerCase() === 'true') && (asked.role !== 'client' || c.is_client))
+      .map((c) => ({ id: c.id, name: c.name, is_client: c.is_client, archived: c.archived }));
     return this.page(rows, params, '/api/accounting/counterparties/');
   }
 }
