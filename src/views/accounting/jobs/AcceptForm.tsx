@@ -245,6 +245,12 @@ export const AcceptForm: FC<{
   }, [unlisted, estimate.client_name, booksRound]);
   const looking = unlisted && inBooks === null;
   const away = unlisted && inBooks && 'away' in inBooks ? inBooks : null;
+  // AM-590 A 1: no customer has the typed name, but the estimate is linked to
+  // one of the customers (renamed in the books after the Excel file was
+  // uploaded): the page asks who it is, until one is chosen.
+  const linkedToo = unlisted && !looking && !away ? (customers.items.find((c) => c.id === estimate.client_id) ?? null) : null;
+  // The list was not read: a linked one may be in it, so "Add" has to wait.
+  const linkUnread = typedClient && !!estimate.client_id && !added && !!customers.error;
   const [areaId, setAreaId] = useState('');
   const [people, setPeople] = useState<PeopleValues>({
     start: version.planned_start ?? '', finish: '', crewId: '', foremanId: '', superId: '', pmId: '',
@@ -299,6 +305,8 @@ export const AcceptForm: FC<{
     if (customers.isLoading || looking) return T.T_CLIENT_WAIT;
     if (listed && listed.length > 1) return T.sameNames(listed.length, estimate.client_name);
     if (matched) return T.T_CLIENT_CHOOSE;
+    if (linkUnread) return choosing ? T.T_CLIENT_CHOOSE : T.T_CUSTOMERS_FAILED;
+    if (linkedToo) return T.whoIsClient(linkedToo.name, estimate.client_name);
     return away ? T.inBooks(away.name, away.away) : T.T_CLIENT_ADD_OR_CHOOSE;
   })();
 
@@ -343,6 +351,13 @@ export const AcceptForm: FC<{
     setDropped(linkedId);
     setClientId('');
     setChoosing(true);
+    window.setTimeout(() => pickerRef.current?.focus(), 0);
+  };
+  // AM-590 A 1: the linked customer, chosen as if in the list.
+  const chooseLinked = (id: string) => {
+    if (busy) return;
+    setChoosing(true);
+    setClientId(id);
     window.setTimeout(() => pickerRef.current?.focus(), 0);
   };
   // The server refused the customer: the list opens, also after "Add … as a customer".
@@ -526,19 +541,35 @@ export const AcceptForm: FC<{
 
   const otherNow = other && other.id === chosenClient ? other : null;
 
+  // AM-590 A 3: the customers are asked for again; the form stays as it is.
+  const customersAgain = (
+    <button type="button" className={button2Cls} onClick={customers.refetch}>
+      {T.T_TRY_AGAIN}
+    </button>
+  );
   const picker = (
-    <Field label={T.T_CUSTOMER} error={fields.client_id ?? (customers.error ? T.T_CUSTOMERS_FAILED : undefined)}>
-      {(p) => (
-        <select {...p} ref={pickerRef} className={fieldCls} value={clientId} aria-disabled={busy} onChange={(e) => change(setClientId)(e.target.value)}>
-          <option value="">{T.T_CHOOSE}</option>
-          {customers.items.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+    <div className="space-y-2">
+      <Field label={T.T_CUSTOMER} error={fields.client_id}>
+        {(p) => (
+          <select {...p} ref={pickerRef} className={fieldCls} value={clientId} aria-disabled={busy} onChange={(e) => change(setClientId)(e.target.value)}>
+            <option value="">{T.T_CHOOSE}</option>
+            {customers.items.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {customers.error && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-red-700">
+            {T.T_CUSTOMERS_FAILED}
+          </p>
+          {customersAgain}
+        </div>
       )}
-    </Field>
+    </div>
   );
   const chooseWith = (words: string) =>
     !choosing && (
@@ -594,7 +625,25 @@ export const AcceptForm: FC<{
       );
     }
     if (!estimate.client_name) return missingLine;
-    if (customers.isLoading || looking) return missingLine || <p className="text-sm text-gray-500">{T.T_LOADING}</p>;
+    if (customers.isLoading || looking) {
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          {missingLine || <p className="text-sm text-gray-500">{T.T_LOADING}</p>}
+          {looking && chooseWith(T.T_CHOOSE_ANOTHER)}
+        </div>
+      );
+    }
+    if (linkUnread) {
+      // With the list open, its own "Try again" stands there.
+      return choosing ? (
+        missingLine
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {missingLine}
+          {customersAgain}
+        </div>
+      );
+    }
     if (matched && !choosing) {
       return (
         <>
@@ -620,6 +669,25 @@ export const AcceptForm: FC<{
             <Link to={CLIENTS_PATH} className={linkCls}>
               {T.T_OPEN_CLIENTS}
             </Link>
+            {chooseWith(T.T_CHOOSE_ANOTHER)}
+          </div>
+        </>
+      );
+    }
+    if (linkedToo) {
+      // One is chosen: answered. Taken away again, it is asked again.
+      if (clientId) return null;
+      return (
+        <>
+          {missingLine}
+          {/* None is blue: the file can be right, or the link. */}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button2Cls} aria-disabled={busy || adder.busy} onClick={() => !adder.busy && chooseLinked(linkedToo.id)}>
+              {linkedToo.name}
+            </button>
+            <button type="button" className={button2Cls} aria-disabled={busy || adder.busy} onClick={() => !busy && void addCustomer()}>
+              {T.addAsCustomer(estimate.client_name)}
+            </button>
             {chooseWith(T.T_CHOOSE_ANOTHER)}
           </div>
         </>

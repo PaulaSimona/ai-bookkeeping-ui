@@ -4,6 +4,7 @@
 import { money } from '@/views/accounting/construction/parts';
 import { plain } from '@/views/accounting/estimates/format';
 import type { AcceptanceKind, ContractRole } from '@/hooks/useJobs';
+import { endDot } from '@/utils/endDot';
 
 // ── The acceptance (commit 1) ────────────────────────────────────────────────
 export const acceptTitle = (no: number) => `The client accepted V${no}`;
@@ -44,9 +45,12 @@ export const notCustomer = (name: string) => `${name} is not in your customers y
 // AM-585 B 1–3: the client the page shows is the client the job gets.
 export const addAsCustomer = (name: string) => `Add ${name} as a customer`;
 export const T_CHOOSE_ANOTHER = 'Choose another customer';
-export const goesTo = (name: string) => `The job and its invoices go to ${name}.`;
+export const goesTo = (name: string) => `The job and its invoices go to ${endDot(name)}`;
 export const T_CLIENT_ADD_OR_CHOOSE = 'Add this client or choose another customer before you open the job.';
-export const sameNames = (n: number, name: string) => `You have ${n} customers named ${name}. Choose one before you open the job.`;
+export const sameNames = (n: number, name: string) => `You have ${n} customers named ${endDot(name)} Choose one before you open the job.`;
+// AM-590 A 1: the customer the estimate is linked to was renamed after the Excel file was uploaded.
+export const whoIsClient = (linked: string, typed: string) =>
+  `This estimate was made for ${linked}, who is in your customers. The Excel file says ${endDot(typed)} Who is the client?`;
 export const T_CLIENT_CHOOSE = 'Choose a customer before you open the job.';
 // AM-588 B 3: the typed name is in the books, but not among the customers.
 export const inBooks = (name: string, away: 'archived' | 'notCustomer') =>

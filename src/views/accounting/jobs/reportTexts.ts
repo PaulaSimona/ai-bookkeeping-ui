@@ -4,6 +4,7 @@
 // The cost is "the cost by your rates", never the other word (AM-524 4).
 import { longDay } from '@/views/accounting/estimates/format';
 import type { DayState, Filled, NoWorkReason } from '@/hooks/useDailyReports';
+import { endDot } from '@/utils/endDot';
 
 // ── The days (D 1) ───────────────────────────────────────────────────────────
 export const T_DAILY_REPORTS = 'Daily reports';
@@ -71,7 +72,7 @@ export const T_TOTAL = 'Total';
 export const T_NOT_BOOKS = 'This is the cost of the job by your rates. It is not an entry in your books.';
 export const T_NO_RATE = 'No rate';
 const names = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
-export const rateMissing = (list: string[]) => `No rate on this day for ${names(list)}. Add it in Settings → Construction, then correct the report.`;
+export const rateMissing = (list: string[]) => `No rate on this day for ${endDot(names(list))} Add it in Settings → Construction, then correct the report.`;
 export const T_OLDER = 'Older versions';
 export const T_NOT_COUNTING = 'An older version. It no longer counts.';
 // AM-556 A 3: the report opened, under an item's work hours; the row without an item.
@@ -108,8 +109,8 @@ export const T_LINK_LABEL = 'Link for daily reports';
 export const T_COPY_LINK = 'Copy link';
 // AM-556 C 2.
 export const T_EMAIL_LINK = 'E-mail the link';
-export const emailed = (first: string) => `E-mailed to ${first}.`;
-export const copiedFor = (first: string) => `Link copied. Paste it into a message to ${first}.`;
+export const emailed = (first: string) => `E-mailed to ${endDot(first)}`;
+export const copiedFor = (first: string) => `Link copied. Paste it into a message to ${endDot(first)}`;
 export const T_TEXT_LINK = 'Text the link';
 export const T_MORE = 'More';
 export const T_NEW_LINK = 'New link';

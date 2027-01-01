@@ -104,14 +104,21 @@ describe.each(SERVERS)('her own way, %s', (_name, contT) => {
     const before = acceptCalls().length;
     await openForm();
     fill();
-    expect(within(theJob()).getByText(`${CEDAR} is not in your customers yet`)).toBeTruthy();
-    expect(within(theJob()).getByText(MISSING)).toBeTruthy();
-    expect(theJob().textContent).not.toContain(OAK);
+    // The link to Oak that the older server keeps is asked about (AM-590 A 1); nobody is promised.
+    const question = `This estimate was made for ${OAK}, who is in your customers. The Excel file says ${CEDAR}. Who is the client?`;
+    expect(theJob().textContent).not.toContain('The job and its invoices go to');
+    if (contT) {
+      expect(within(theJob()).getByText(`${CEDAR} is not in your customers yet`)).toBeTruthy();
+      expect(within(theJob()).getByText(MISSING)).toBeTruthy();
+      expect(theJob().textContent).not.toContain(OAK);
+    } else {
+      expect(within(theJob()).getByText(question)).toBeTruthy();
+    }
     // Pressed all the same: nothing goes out, and the part "Client" has the focus.
     press('Open the job');
     await settle();
     expect(acceptCalls()).toHaveLength(before);
-    expect(document.activeElement?.textContent).toBe(MISSING);
+    expect(document.activeElement?.textContent).toBe(contT ? MISSING : question);
     press(`Add ${CEDAR} as a customer`);
     await screen.findByText(`${CEDAR} is added to your customers.`);
     expect(firstLine()).toBe(`The job and its invoices go to ${CEDAR}.`);

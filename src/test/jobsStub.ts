@@ -48,9 +48,9 @@ export const WORDS = {
   project_has_a_job: "This project belongs to a construction job. Change it on the job's page.",
   throttled: 'Request was throttled. Expected available in 3600 seconds.',
 } as const;
-// AM-585 A 3, word for word.
+// AM-585 A 3, word for word; a last dot of a name is never doubled (client_differs_words).
 export const clientDiffers = (estimateClient: string, customer: string) =>
-  `The estimate is for ${estimateClient}. You chose ${customer}. The job and its invoices go to the customer you choose.`;
+  `The estimate is for ${estimateClient.replace(/\.$/, '')}. You chose ${customer.replace(/\.$/, '')}. The job and its invoices go to the customer you choose.`;
 const oneName = (a: string, b: string) => clean(a).toLowerCase() === clean(b).toLowerCase();
 export const NOTE_PRICE_EXPIRED = { code: 'price_expired', detail: "The version's price had expired on the day of the acceptance." };
 export const NOT_SENT_WORDS = {
