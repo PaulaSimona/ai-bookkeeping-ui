@@ -95,6 +95,8 @@ const TABLE: [number, Record<string, unknown>, string, string[]][] = [
   [400, { code: 'machine_retired', detail: 'This equipment is retired. Choose another one.' }, 'This equipment is retired. Choose another one.', BOOKING],
   [400, { code: 'too_many_bookings', detail: 'At most 200 bookings on one job.' }, 'At most 200 bookings on one job.', BOOKING],
   [400, { code: 'bad_move', detail: 'Choose 1 to 50 jobs, a day, and 1 to 30 working days.' }, 'Choose 1 to 50 jobs, a day, and 1 to 30 working days.', ['later/']],
+  [400, { code: 'bad_move', detail: 'Too much at once. Choose fewer jobs.' }, 'Too much at once. Choose fewer jobs.', ['later/']],
+  [400, bad('crew_id', 'reported', 'Crew 1 has sent its reports for these days. Nothing was changed.'), 'Crew 1 has sent its reports for these days. Nothing was changed.', ['bookings/<id>/ PATCH']],
   [400, { code: 'outside_booking', detail: 'Choose days inside this booking, with a day it works in them.' }, 'Choose days inside this booking, with a day it works in them.', ['bookings/<id>/away/']],
   [400, { code: 'bad_undo', detail: 'This cannot be undone. Nothing was stored.' }, 'This cannot be undone. Nothing was stored.', ['restore/']],
   [400, { finish_date: ['The finish is before the start.'] }, 'The finish is before the start.', ['jobs/<id>/ PATCH']],

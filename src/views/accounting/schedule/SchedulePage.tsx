@@ -102,7 +102,7 @@ const Schedule: FC = () => {
   const chosen = isDay(asked) ? mondayOf(asked) : null;
   const guess = companyToday(settings);
   const reading = useScheduleWindow(chosen, askDays(view), guess, WEEKS);
-  const { data, state, opens, old, reread, refresh, current, place, lookUp, pause, resume } = reading;
+  const { data, state, opens, old, reread, refresh, current, place, lookUp, lookUpAll, pause, resume } = reading;
   const today = data?.today ?? guess;
   // Before the first answer nobody knows who works on a weekend.
   const home = opens ?? (weekday(today) < 5 ? mondayOf(today) : null);
@@ -258,15 +258,11 @@ const Schedule: FC = () => {
   const moveNext = async (next: Next) => {
     if (write.busy || opening.current) return;
     opening.current = true;
-    const there = [];
-    for (const job of next.jobs) {
-      // eslint-disable-next-line no-await-in-loop
-      there.push(await lookUp(job.id, job.onDay));
-    }
+    const there = await lookUpAll(next.jobs);
     opening.current = false;
     const now = current();
     if (!alive.current) return;
-    if (!now || there.some((x) => x === null)) {
+    if (!now || !there) {
       setLine((l) => l && { ...l, problem: T.S_NOT_READ });
       return;
     }
@@ -415,7 +411,7 @@ const Schedule: FC = () => {
         {line && <div aria-hidden="true" className="h-40" />}
         {line && <ChangeLine line={line} busy={write.busy} onUndo={() => line.undo && void runInLine(undo(line.undo))} onNext={(n) => void moveNext(n)} onClose={() => setLine(null)} />}
       </div>
-      {m && panel && <Panels key={JSON.stringify(panel)} m={m} at={panel} label={label} run={run} moved={moved.day === m.data.today ? moved.ids : []} onClose={() => setPanel(null)} />}
+      {m && panel && <Panels key={JSON.stringify(panel)} m={m} at={panel} label={label} run={run} moved={moved} onClose={() => setPanel(null)} />}
       {sheets.map((sheet, i) => (
         <section key={sheet.span.from} data-sheet={sheet.span.from} className={`hidden print:block ${i > 0 ? 'break-before-page' : ''}`}>
           <CrewsGrid m={sheet} paper />

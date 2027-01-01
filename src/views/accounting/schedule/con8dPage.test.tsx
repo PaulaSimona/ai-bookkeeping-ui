@@ -138,7 +138,8 @@ describe('"It rained": two presses', () => {
     await press('Undo');
     await says('Undone. Oak Ave is Jan 25 to Feb 5 again.');
     expect(line()).toHaveTextContent('Crew 2 is now on two jobs from Mon Jan 25 to Wed Jan 27.');
-    expect(buttons(line()!)).toEqual(['Close']);
+    // "Undo": of the step before, Maple St's own (AM-586 2).
+    expect(buttons(line()!)).toEqual(['Undo', 'Close']);
   });
 });
 
@@ -179,6 +180,8 @@ describe('"until"', () => {
 
   it('a job that has not begun: the days from its start; a Saturday when somebody on it works Saturdays', async () => {
     w.ss.of().bookings[1].saturday = true;
+    // Its finish is the tenth of them: one that ends later has other days (AM-586 3).
+    oak.finish_date = w.ss.of().bookings[1].last_day = '2027-02-04';
     await open();
     await bar(/^Crew 2 on 27-002 Oak Ave/);
     const days = within(within(panel()).getByRole('region', { name: 'The job goes until' })).getAllByRole('button');
@@ -356,7 +359,7 @@ describe('"Change days", the last and the smallest', () => {
     await says('Crew 2 is on Maple St, Jan 11 to 22, 7:00 am to 2:00 pm.');
     expect(line()).toHaveTextContent('Crew 2 is now on two jobs from Mon Jan 11 to Fri Jan 15.');
     expect((api as unknown as ApiMock).patch.mock.calls[0][1]).toEqual({ seen: 1, end_time: '14:00' });
-    expect(buttons(line()!)).toEqual(['Move Pier 7 10 days later too', 'Undo', 'Close']);
+    expect(buttons(line()!)).toEqual(['Move Pier 7 10 days later too', 'Move both next jobs of Crew 2 10 days later too', 'Undo', 'Close']);
     await waitFor(() => expect(document.querySelectorAll('[data-tone="red"]')).toHaveLength(2));
   });
   it('a job that has begun is never offered to move, also where this crew joins it only today', async () => {

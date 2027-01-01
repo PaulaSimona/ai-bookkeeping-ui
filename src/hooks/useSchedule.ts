@@ -4,7 +4,7 @@
 // Shapes copied from the backend, con/con8a-schedule-data 9080755:
 // construction/schedule_serializers.py (window_answer), schedule_views.py and
 // setup_serializers.py (day_off_answer); the changes from
-// con/con8b-schedule-changes 6081681: schedule_change_serializers.py
+// con/con8b-schedule-changes 4c5b093: schedule_change_serializers.py
 // (done_answer, refusal_answer). The answer carries no price and no
 // person's name. The api interceptor resolves non-401 errors, a cancelled
 // request to null and a dropped connection to undefined: every caller
@@ -110,19 +110,17 @@ export interface DayOff {
 
 // ── The changes (CON-8b) ─────────────────────────────────────────────────────
 export type Collision = Conflict & { other_job: { id: string; job_number: string; job_name: string } };
-// Sent back as it came; the page reads only the two parts named here.
-export interface Undo {
-  jobs: { id: string; seen: string; start_date: string; finish_date: string | null }[];
-  bookings: { id: string }[];
-  made: string[];
-  taken_out: unknown[];
-}
+// Signed by the server: sent back as it came, the same object. Nothing in it
+// is read, changed or put in another order (AM-586 2), so nothing is named.
+export type Undo = Readonly<Record<string, unknown>>;
 export interface Done {
   jobs: ScheduleJob[];
   // ALL the bookings of these jobs as they are now.
   bookings: Booking[];
   taken_out: string[];
   collides: Collision[];
+  // How many more clashes there are than `collides` names.
+  collides_more?: number;
   undo?: Undo;
   booking_id?: string;
   not_moved?: string[];
@@ -401,5 +399,26 @@ export const useScheduleWindow = (chosen: string | null, days: number, guess: st
     },
     [put],
   );
-  return { ...held, reread, refresh, current, isOld, take, put, place, lookUp, pause, resume };
+  // Several at once, each with a day it is there: one read, from the first of
+  // those days to the last. False: not all of them could be read.
+  const lookUpAll = useCallback(
+    async (jobs: { id: string; onDay: string }[]): Promise<boolean> => {
+      const missing = jobs.filter(({ id }) => !latest.current.data?.jobs.some((j) => j.id === id));
+      if (!missing.length) return true;
+      const days = missing.map((j) => dayNumber(j.onDay));
+      const first = Math.min(...days);
+      let res: { status?: number; data?: unknown } | null | undefined;
+      try {
+        res = await readDays(dayOfNumber(first), Math.min(Math.max(...days) - first + 1, MOST_DAYS));
+      } catch {
+        return false;
+      }
+      if (res?.status !== 200 || !isWindow(res.data)) return false;
+      learn(res.data, new Set(missing.map((j) => j.id)));
+      put(withExtra);
+      return missing.every(({ id }) => latest.current.data?.jobs.some((j) => j.id === id));
+    },
+    [put],
+  );
+  return { ...held, reread, refresh, current, isOld, take, put, place, lookUp, lookUpAll, pause, resume };
 };

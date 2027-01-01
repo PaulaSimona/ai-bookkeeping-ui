@@ -207,7 +207,7 @@ export const isRed = (kind: ConflictKind) => RED.includes(kind);
 // red on a day of it only when it works that day and, for two places at once,
 // another booking of the conflict does too. R-19: by the hour, one whose hours
 // meet its own (A meets B, B meets C, but A does not meet C).
-const hoursMeet = (a: Booking, b: Booking) => !a.start_time || !a.end_time || !b.start_time || !b.end_time || (a.start_time < b.end_time && b.start_time < a.end_time);
+export const hoursMeet = (a: Booking, b: Booking) => !a.start_time || !a.end_time || !b.start_time || !b.end_time || (a.start_time < b.end_time && b.start_time < a.end_time);
 export const redOf = (conflicts: Conflict[], booking: Booking, span: Span, bookings: Booking[], off: Map<string, string>, byHour = false): Conflict[] =>
   conflicts.filter((c) => {
     if (!isRed(c.kind) || !c.booking_ids.includes(booking.id) || !touches(c.first_day, c.last_day, span)) return false;
@@ -257,6 +257,37 @@ export const nextWorkDays = (data: ScheduleWindow, job: ScheduleJob, n: number):
   return out;
 };
 
+// The ten days of "The job goes until" (AM-586 3): the next ten; for a job
+// that ends after them, ten around its finish: four before, the finish, five
+// after. The finish of now always stands there, also when nobody works on it.
+const STRIP = 10;
+const STRIP_BEFORE = 4;
+export const stripDays = (data: ScheduleWindow, job: ScheduleJob): string[] => {
+  const next = nextWorkDays(data, job, STRIP);
+  const finish = job.finish_date;
+  if (finish === null || finish <= next[next.length - 1]) return next;
+  const from = (start_date: string, n: number) => nextWorkDays(data, { ...job, start_date }, n);
+  // Backwards: the last four working days before it.
+  let before: string[] = [];
+  for (let back = 7; before.length < STRIP_BEFORE; back += 7) before = from(plusDays(finish, -back), back).filter((d) => d < finish);
+  return [...before.slice(-STRIP_BEFORE), finish, ...from(plusDays(finish, 1), STRIP - 1 - STRIP_BEFORE)];
+};
+// The days that have to be read before the strip can be shown: the days off
+// (and who works a weekend) are known only inside the days that are held.
+export const stripGaps = (data: ScheduleWindow, job: ScheduleJob): { from: string; days: number }[] => {
+  const ten = nextWorkDays(data, job, STRIP);
+  const shown = stripDays(data, job);
+  const AROUND = 45;
+  const gaps = [ten, ...(shown[0] === ten[0] ? [] : [shown])].filter((l) => l[0] < data.from || l[l.length - 1] > data.to);
+  return gaps.map((l) => ({ from: plusDays(l[0], -AROUND), days: daysFrom(l[0], l[l.length - 1]) + 1 + 2 * AROUND }));
+};
+// What other answers know of the days off and of this job's bookings, added.
+export const withDaysOf = (data: ScheduleWindow, more: ScheduleWindow[]): ScheduleWindow => ({
+  ...data,
+  days_off: [...data.days_off, ...more.flatMap((m) => m.days_off)],
+  bookings: [...data.bookings, ...more.flatMap((m) => m.bookings)],
+});
+
 // The days a booking works from `first` on, `n` of them at most.
 export const workDaysOf = (b: Booking, first: string, n: number, off: Map<string, string>): string[] => {
   const out: string[] = [];
@@ -285,11 +316,70 @@ export const daysToClear = (data: ScheduleWindow, clash: Conflict, otherJobId: s
   return n > MOST_LATER_DAYS ? 0 : Math.max(n, 1);
 };
 
-// "Rain day" (AM-581 4): the open jobs somebody works on today, in the order
-// of their numbers. None when the days that are held do not hold today.
-export const jobsToday = (data: ScheduleWindow): ScheduleJob[] => {
-  if (data.from > data.today || data.to < data.today) return [];
+// ── Several jobs in a row (AM-586 1) ─────────────────────────────────────────
+// A booking n working days later, as the server moves it: both ends by its own
+// days; a first day it does not work counts as the day its work begins.
+export const movedLater = (b: Booking, n: number, off: Map<string, string>): Booking => {
+  const step = (from: string) => {
+    let day = from;
+    for (let left = n; left > 0; ) {
+      day = plusDays(day, 1);
+      if (worksOn({ ...b, first_day: day, last_day: day }, day, off)) left -= 1;
+    }
+    return day;
+  };
+  const begins = workDaysOf(b, b.first_day, 1, off)[0] ?? b.first_day;
+  const [first_day, last_day] = [step(begins), step(b.last_day)];
+  return { ...b, first_day, last_day: last_day < first_day ? first_day : last_day };
+};
+
+// The jobs that have to move together: `firsts` go n days later, what they
+// would then newly meet goes as far too, and so on. Never a job that has begun,
+// that is closed, that begins before the one it meets, or of `still` (moved
+// already). In the order of their days. `whole`: the days held say it all.
+export const jobsInARow = (data: ScheduleWindow, firsts: string[], n: number, still: string[]): { ids: string[]; whole: boolean } => {
   const off = daysOffOf(data);
-  const busy = new Set(data.bookings.filter((b) => worksOn(b, data.today, off)).map((b) => b.job_id));
+  const byHour = data.plan_by === 'hour';
+  const open = new Map(data.jobs.filter((j) => j.status === 'open' && !!j.seen && j.start_date >= data.today).map((j) => [j.id, j]));
+  const row = new Set(firsts);
+  let whole = firsts.every((id) => open.has(id));
+  const meets = (was: Booking, then: Booking, other: Booking) => {
+    if (byHour && !hoursMeet(was, other)) return false;
+    const last = then.last_day < other.last_day ? then.last_day : other.last_day;
+    for (let day = then.first_day > other.first_day ? then.first_day : other.first_day; day <= last; day = plusDays(day, 1))
+      if (worksOn(then, day, off) && worksOn(other, day, off) && !worksOn(was, day, off)) return true;
+    return false;
+  };
+  // A set that grows while it is walked: each new one is walked too.
+  for (const id of row)
+    for (const b of data.bookings.filter((x) => x.job_id === id)) {
+      const then = movedLater(b, n, off);
+      if (b.first_day < data.from || then.last_day > data.to) whole = false;
+      for (const o of data.bookings) {
+        if (o.crew_id !== b.crew_id || o.machine_id !== b.machine_id || row.has(o.job_id) || still.includes(o.job_id) || !open.has(o.job_id)) continue;
+        if (o.first_day >= data.today && o.first_day >= b.first_day && meets(b, then, o)) row.add(o.job_id);
+      }
+    }
+  const start = (id: string) => open.get(id)?.start_date ?? '';
+  return { ids: [...row].sort((a, b) => start(a).localeCompare(start(b))), whole };
+};
+
+// "Tomorrow" of "Rain day" (AM-586 4): the next day the company works. Monday
+// to Friday and no day off; a Saturday or Sunday when somebody works on it.
+// Null: it lies outside the days that are held.
+export const nextCompanyDay = (data: ScheduleWindow): string | null => {
+  const off = daysOffOf(data);
+  for (let day = plusDays(data.today, 1); day <= data.to; day = plusDays(day, 1))
+    if (!off.has(day) && (weekday(day) < 5 || jobsOn(data, day).length > 0)) return day;
+  return null;
+};
+
+// "Rain day" (AM-581 4): the open jobs somebody works on that day, in the order
+// of their numbers. None when the days that are held do not hold it.
+export const jobsToday = (data: ScheduleWindow): ScheduleJob[] => jobsOn(data, data.today);
+export const jobsOn = (data: ScheduleWindow, day: string): ScheduleJob[] => {
+  if (data.from > day || data.to < day) return [];
+  const off = daysOffOf(data);
+  const busy = new Set(data.bookings.filter((b) => worksOn(b, day, off)).map((b) => b.job_id));
   return data.jobs.filter((j) => j.status === 'open' && !!j.seen && busy.has(j.id)).sort((a, b) => a.job_number.localeCompare(b.job_number, 'en', { numeric: true }));
 };

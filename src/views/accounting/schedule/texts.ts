@@ -229,7 +229,8 @@ export const S_ADD = 'Add';
 export const S_PLACE = 'Place';
 export const S_PLACE_EQUIPMENT = 'Place equipment';
 export const S_RAIN_DAY = 'Rain day';
-export const S_TODAYS_JOBS = "Today's jobs";
+export const S_TOMORROW = 'Tomorrow';
+export const S_NO_JOBS_THEN = 'No jobs on this day.';
 export const S_MOVE_LATER = 'Move 1 day later';
 export const S_MOVED_ALREADY = 'Moved already';
 export const S_FIFTY = 'At most 50 at once. Press Rain day again for the rest.';
@@ -271,4 +272,13 @@ export const takenOutWords = (names: string[]) =>
 export const undoneWords = (jobs: ScheduleJob[], now: string) => (jobs.length === 1 ? `Undone. ${jobs[0].job_name} is ${nowDays(jobs[0], now)} again.` : 'Undone.');
 export const nowTwice = (who: string, c: Pick<Conflict, 'first_day' | 'last_day'>, now: string) => `${who} is now on two jobs ${onDays(c.first_day, c.last_day, now)}.`;
 export const andMore = (n: number) => `And ${n} more.`;
+// Several jobs in a row (AM-586 1). `who`: the crew or machine all of them
+// have; `all` false: more than one press can move.
+export const moveRowWords = (n: number, who: string | null, days: number, all: boolean) =>
+  `Move ${all ? (n === 2 ? 'both next jobs' : `all ${n} next jobs`) : `the next ${n} jobs`}${who === null ? '' : ` of ${who}`} ${daysWords(days)} later too`;
+// What "Undo" took back (AM-586 2), from the server's answer.
+export const earlierAgain = (n: number, days: number) => `Undone. ${n} jobs are ${daysWords(days)} earlier again.`;
+export const onAgain = (who: string, j: { job_name: string }) => `Undone. ${who} is on ${j.job_name} again.`;
+export const offAgain = (who: string, j: { job_name: string }) => `Undone. ${who} is off ${j.job_name} again.`;
+export const daysAgain = (words: string) => `Undone. ${words.replace(/\.$/, '')} again.`;
 export const moveTooWords = (names: string[], days: number) => (names.length === 1 ? `Move ${names[0]} ${daysWords(days)} later too` : `Move these ${names.length} jobs ${daysWords(days)} later too`);

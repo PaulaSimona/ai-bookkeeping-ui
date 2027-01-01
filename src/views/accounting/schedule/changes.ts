@@ -17,7 +17,7 @@ import {
   type ScheduleWindow,
   type Undo,
 } from '@/hooks/useSchedule';
-import { MOST_DAYS_READ, daysToClear, touches } from './days';
+import { MOST_DAYS_READ, daysToClear, jobsInARow, touches } from './days';
 import * as T from './texts';
 
 export type Res = { status?: number; data?: any } | null | undefined;
@@ -34,11 +34,32 @@ export interface Change {
   // After a lost answer: the days to read, and whether the change is in them.
   there: { from: string; days: number; is: (now: ScheduleWindow) => boolean };
   words: (done: Done, before: ScheduleWindow) => string;
+  // What the line says once it is taken back: `now` the answer of that,
+  // `then` the answer of the change itself.
+  back: (now: Done, then: Done, today: string) => string;
   // Bookings he took out or sent away himself: not named a second time.
   own?: string[];
-  later?: string[];
-  undoes?: Undo;
+  // The jobs of a day it rained on, for "Moved already".
+  later?: { day: string; ids: string[] };
+  undoes?: Step;
 }
+
+// One change that can be taken back (AM-586 2). `undo` goes to the server as it
+// came; what the page has to know stands beside it, from the answer.
+export interface Step {
+  undo: Undo;
+  change: Change;
+  done: Done;
+  before: ScheduleWindow;
+  // The jobs as this change left them: only while they still are, the server
+  // takes `undo` (Paula, January 1).
+  left: { id: string; seen: string }[];
+}
+// Null: the answer has no `undo`, or nothing was changed.
+export const stepOf = (change: Change, done: Done, before: ScheduleWindow): Step | null =>
+  done.undo && done.jobs.some((j) => j.seen !== jobIn(before, j.id)?.seen)
+    ? { undo: done.undo, change, done, before, left: done.jobs.map((j) => ({ id: j.id, seen: j.seen ?? '' })) }
+    : null;
 
 const jobIn = (data: { jobs: ScheduleJob[] }, id: string) => data.jobs.find((j) => j.id === id);
 export const seenOf = (data: ScheduleWindow, id: string) => jobIn(data, id)?.seen ?? '';
@@ -54,12 +75,16 @@ const datesToo = (done: Done, before: ScheduleWindow) =>
     .map((j) => ` ${T.datesWords(j, before.today)}`)
     .join('');
 
-// "It rained" and "1 day later": one to fifty jobs, from today on.
-export const later = (data: ScheduleWindow, ids: string[], days: number): Change => {
+const datesBack = (now: Done, _: Done, today: string) => T.undoneWords(now.jobs, today);
+
+// "It rained" and "1 day later": one to fifty jobs, from today on; `rainDay`:
+// from that day on, when it is still to come.
+export const later = (data: ScheduleWindow, ids: string[], days: number, rainDay = data.today): Change => {
+  const from = (today: string) => (rainDay > today ? rainDay : today);
   const was = new Map(ids.map((id) => [id, { job: jobIn(data, id), last: data.bookings.filter((b) => b.job_id === id).reduce((a, b) => (b.last_day > a ? b.last_day : a), '') }]));
   const start = ids.map((id) => jobIn(data, id)?.start_date ?? data.today).reduce((a, b) => (b < a ? b : a));
   return {
-    send: (now) => moveLater({ jobs: ids.map((id) => ({ id, seen: seenOf(now, id) })), day: now.today, days }) as Promise<Res>,
+    send: (now) => moveLater({ jobs: ids.map((id) => ({ id, seen: seenOf(now, id) })), day: from(now.today), days }) as Promise<Res>,
     saw: sawJobs(ids),
     there: {
       from: start > data.today ? start : data.today,
@@ -76,7 +101,11 @@ export const later = (data: ScheduleWindow, ids: string[], days: number): Change
       const moved = done.jobs.filter((j) => !still.includes(j));
       return [moved.length ? T.laterWords(moved, days, before.today) : '', still.length ? T.nothingMoved(still) : ''].filter(Boolean).join(' ');
     },
-    later: ids,
+    back: (now, then, today) => {
+      const moved = now.jobs.filter((j) => !then.not_moved?.includes(j.id));
+      return moved.length === 1 ? T.undoneWords(moved, today) : T.earlierAgain(moved.length, days);
+    },
+    later: { day: rainDay, ids },
   };
 };
 
@@ -97,6 +126,7 @@ export const jobDates = (jobId: string, dates: { start_date?: string; finish_dat
     const job = jobIn(done, jobId)!;
     return dates.start_date || !job.finish_date ? T.datesWords(job, before.today) : T.endsWords(job, before.today);
   },
+  back: datesBack,
 });
 
 const isThere = (jobId: string, who: Who, first: string, last: string) => (now: ScheduleWindow) =>
@@ -107,6 +137,8 @@ export const add = (label: Label, jobId: string, who: Who, first: string, last: 
   saw: sawJobs([jobId]),
   there: { from: first, days: 1, is: isThere(jobId, who, first, last) },
   words: (done, before) => T.isOnWords(label(who), jobIn(done, jobId)!, first, last, before.today) + datesToo(done, before),
+  // It may still be there: on other days, or by the first schedule, which stays.
+  back: (now, then, today) => (now.bookings.some((b) => b.job_id === jobId && isWho(who, b)) ? datesBack(now, then, today) : T.offAgain(label(who), jobIn(now, jobId)!)),
 });
 
 // `booking`: as it was when the form was opened; only what differs is sent.
@@ -125,6 +157,10 @@ export const booked = (label: Label, booking: Booking, fields: BookingFields): C
     const b = done.bookings.find((x) => x.id === booking.id) ?? booking;
     return T.isOnWords(label(whoOf(booking)), jobIn(done, booking.job_id)!, b.first_day, b.last_day, before.today, T.hoursOf(b, before.plan_by === 'hour')) + datesToo(done, before);
   },
+  back: (now, then, today) => {
+    const b = now.bookings.find((x) => x.id === booking.id);
+    return b ? T.daysAgain(T.isOnWords(label(whoOf(b)), jobIn(now, b.job_id)!, b.first_day, b.last_day, today)) : datesBack(now, then, today);
+  },
 });
 
 export const takeOut = (label: Label, booking: Booking): Change => ({
@@ -132,6 +168,7 @@ export const takeOut = (label: Label, booking: Booking): Change => ({
   saw: (data) => String(data.bookings.find((b) => b.id === booking.id)?.seen),
   there: { from: booking.first_day, days: 1, is: (now) => !now.bookings.some((b) => b.id === booking.id) },
   words: (done) => T.isOffWords(label(whoOf(booking)), jobIn(done, booking.job_id)!),
+  back: (now) => T.onAgain(label(whoOf(booking)), jobIn(now, booking.job_id)!),
   own: [booking.id],
 });
 
@@ -146,25 +183,43 @@ export const away = (label: Label, booking: Booking, seen: string, to: { id: str
     const moved = was && (was.start_date !== other.start_date || was.finish_date !== other.finish_date) ? ` ${T.datesWords(other, before.today)}` : '';
     return T.goesToWords(label(whoOf(booking)), other, first, last, before.today) + (waits ? ` ${T.waitsWords(jobIn(done, booking.job_id)!, before.today)}` : '') + moved;
   },
+  back: (now) => T.onAgain(label(whoOf(booking)), jobIn(now, booking.job_id)!),
   own: [booking.id],
 });
 
-export const undo = (last: Undo): Change => ({
-  send: () => restoreSchedule(last) as Promise<Res>,
-  saw: sawJobs(last.jobs.map((j) => j.id)),
-  there: {
-    from: last.jobs[0].start_date,
-    days: 1,
-    // All of it or nothing: the first job says it for the others.
-    is: (now) => {
-      const was = last.jobs[0];
-      const job = jobIn(now, was.id);
-      return !!job && job.seen !== was.seen && job.start_date === was.start_date && job.finish_date === was.finish_date && !now.bookings.some((b) => last.made.includes(b.id));
+// The bookings by what they say, not by their ids: one that was taken out
+// comes back with a new one.
+const said = (b: Booking) => [b.crew_id, b.machine_id, b.first_day, b.last_day, b.saturday, b.sunday, b.start_time, b.end_time].join();
+export const undo = (step: Step): Change => {
+  const { done, before } = step;
+  // All of it or nothing: one job that was changed says it for the others.
+  const one = done.jobs.find((j) => j.seen !== jobIn(before, j.id)?.seen)!;
+  const was = jobIn(before, one.id);
+  const of = (data: { bookings: Booking[] }) => data.bookings.filter((b) => b.job_id === one.id);
+  const stood = of(before);
+  const fresh = of(done).filter((b) => !stood.some((x) => said(x) === said(b)));
+  return {
+    send: () => restoreSchedule(step.undo) as Promise<Res>,
+    saw: sawJobs(step.left.map((j) => j.id)),
+    there: {
+      from: was && was.start_date < one.start_date ? was.start_date : one.start_date,
+      days: MOST_DAYS_READ,
+      // Changed since, with the dates and the bookings of before, and not all
+      // that the change had made is still there (a first schedule is).
+      is: (now) => {
+        const job = jobIn(now, one.id);
+        if (!job || !was || job.seen === one.seen || job.start_date !== was.start_date || job.finish_date !== was.finish_date) return false;
+        const there = new Set(of(now).map(said));
+        const inDays = (b: Booking) => touches(b.first_day, b.last_day, now);
+        const made = fresh.filter(inDays);
+        return stood.filter(inDays).every((b) => there.has(said(b))) && !(made.length > 0 && made.every((b) => there.has(said(b))));
+      },
     },
-  },
-  words: (done, before) => T.undoneWords(done.jobs, before.today),
-  undoes: last,
-});
+    words: (now) => step.change.back(now, done, before.today),
+    back: datesBack,
+    undoes: step,
+  };
+};
 
 // ── The line after a change ──────────────────────────────────────────────────
 export interface Next {
@@ -175,7 +230,8 @@ export interface Next {
 export interface LineState {
   words: string;
   bad: boolean;
-  undo: Undo | null;
+  // What the next press on "Undo" takes back.
+  undo: Step | null;
   clashes: string[];
   next: Next[];
   // Why the last press of this line was not stored; the line itself stays.
@@ -201,8 +257,9 @@ const goneNames = (change: Change, done: Done, before: ScheduleWindow, label: La
   return [...new Set(names)];
 };
 
-// AM-581 5. `now`: the page with the answer in it.
-export const lineOf = (change: Change, done: Done, before: ScheduleWindow, now: ScheduleWindow, label: Label): LineState => {
+// AM-581 5. `now`: the page with the answer in it. `undo`: the step that can be
+// taken back from here.
+export const lineOf = (change: Change, done: Done, before: ScheduleWindow, now: ScheduleWindow, label: Label, undoable: Step | null): LineState => {
   const gone = goneNames(change, done, before, label);
   // One machine on three jobs is two clashes and one sentence.
   const clashes = [...new Set(done.collides.map((c: Collision) => T.nowTwice(label(c.crew_id !== null ? { crew_id: c.crew_id } : { machine_id: c.machine_id! }), c, now.today)))];
@@ -219,12 +276,49 @@ export const lineOf = (change: Change, done: Done, before: ScheduleWindow, now: 
     const mine = [...others].filter(([, o]) => o.days === days).slice(0, MOST_JOBS);
     return { jobs: mine.map(([id, o]) => ({ id, onDay: o.onDay })), days, words: T.moveTooWords(mine.map(([, o]) => o.name), days) };
   });
+  const more = Math.max(clashes.length - FEW_CLASHES, 0) + (done.collides_more ?? 0);
   return {
     words: [change.words(done, before), gone.length ? T.takenOutWords(gone) : ''].filter(Boolean).join(' '),
     bad: false,
-    undo: change.undoes ? null : done.undo ?? null,
-    clashes: [...clashes.slice(0, FEW_CLASHES), ...(clashes.length > FEW_CLASHES ? [T.andMore(clashes.length - FEW_CLASHES)] : [])],
+    undo: undoable,
+    clashes: [...clashes.slice(0, FEW_CLASHES), ...(more > 0 ? [T.andMore(more)] : [])],
     next,
     problem: null,
   };
+};
+
+// AM-586 1: the crew meets its next job, and that one, moved as far, the one
+// after it, and so on: beside the press for the first, one for all of them.
+// `readFar`: half a year from today, asked for only when the row goes on
+// beyond the days that are held; null: it did not come, and no row is offered.
+export const withRow = async (line: LineState, done: Done, now: ScheduleWindow, label: Label, readFar: () => Promise<ScheduleWindow | null>): Promise<LineState> => {
+  const first = done.collides.find((c) => line.next.some((n) => n.jobs.some((j) => j.id === c.other_job.id)));
+  if (!first) return line;
+  const at = line.next.findIndex((n) => n.jobs.some((j) => j.id === first.other_job.id));
+  const { jobs, days } = line.next[at];
+  const still = done.jobs.map((j) => j.id);
+  const rowIn = (data: ScheduleWindow) => jobsInARow(data, jobs.map((j) => j.id), days, still);
+  let data: ScheduleWindow | null = now;
+  let row = rowIn(data);
+  if (!row.whole) {
+    data = await readFar();
+    if (!data) return line;
+    row = rowIn(data);
+  }
+  if (row.ids.length <= jobs.length) return line;
+  const held = data;
+  const ids = row.ids.slice(0, MOST_JOBS);
+  // Named when every one of them has that crew, or else that machine.
+  const on = (who: Who) => ids.every((id) => held.bookings.some((b) => b.job_id === id && isWho(who, b)));
+  const who = done.collides
+    .filter((c) => c.other_job.id === first.other_job.id)
+    .map((c): Who => (c.crew_id !== null ? { crew_id: c.crew_id } : { machine_id: c.machine_id! }))
+    .sort((a, b) => Number('machine_id' in a) - Number('machine_id' in b))
+    .find(on);
+  const all: Next = {
+    jobs: ids.map((id) => ({ id, onDay: jobIn(held, id)!.start_date })),
+    days,
+    words: T.moveRowWords(ids.length, who ? label(who) : null, days, ids.length === row.ids.length),
+  };
+  return { ...line, next: [...line.next.slice(0, at + 1), all, ...line.next.slice(at + 1)] };
 };

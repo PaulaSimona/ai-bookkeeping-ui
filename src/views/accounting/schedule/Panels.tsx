@@ -3,11 +3,11 @@
 // cell, "Place", another finish, and "Rain day". Few big buttons, one thing at
 // a time; nothing asks "are you sure?". Every panel draws from the page as it
 // is now; a form keeps what was typed and what it was opened on (`seen`).
-import { useId, useState, type FC, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FC, type ReactNode } from 'react';
 import { Field, buttonCls, fieldCls } from '@/views/accounting/construction/parts';
-import type { Booking, BookingFields, ScheduleJob } from '@/hooks/useSchedule';
+import { isWindow, readDays, type Booking, type BookingFields, type ScheduleJob, type ScheduleWindow } from '@/hooks/useSchedule';
 import { add, away, booked, isWho, jobDates, later, seenOf, takeOut, whoOf, type Change, type Label, type Who } from './changes';
-import { isDay, jobEnd, jobsToday, nextWorkDays, touches, workDaysOf, worksOn } from './days';
+import { isDay, jobEnd, jobsOn, nextCompanyDay, stripDays, stripGaps, touches, withDaysOf, workDaysOf, worksOn } from './days';
 import { jobOf, type Model } from './model';
 import { Sheet, bigButton, quietButton } from './Sheet';
 import * as T from './texts';
@@ -79,17 +79,51 @@ const Save: FC<{ on: boolean; busy: boolean; words?: string; onSave: () => void 
 );
 
 // ── "The job goes until": ten working days as buttons, or a date ──
+// The days of the strip. Around a finish beyond the days that are held, the
+// days off are read first: a day off never stands there as a working day.
+// 'reading'; null: they could not be read, and the date field is left.
+const useStrip = (data: ScheduleWindow, job: ScheduleJob): string[] | 'reading' | null => {
+  const gaps = stripGaps(data, job);
+  const key = gaps.map((g) => `${g.from} ${g.days}`).join();
+  const [read, setRead] = useState<{ key: string; more: ScheduleWindow[] | null }>({ key: '', more: [] });
+  useEffect(() => {
+    if (key === '') return undefined;
+    let alive = true;
+    void Promise.all(
+      gaps.map(async (g) => {
+        try {
+          const res = (await readDays(g.from, g.days)) as { status?: number; data?: unknown } | null | undefined;
+          return res?.status === 200 && isWindow(res.data) ? res.data : null;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((all) => alive && setRead({ key, more: all.every((x) => x !== null) ? (all as ScheduleWindow[]) : null }));
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  if (key === '') return stripDays(data, job);
+  if (read.key !== key) return 'reading';
+  return read.more && stripDays(withDaysOf(data, read.more), job);
+};
 const Until: FC<{ m: Model; job: ScheduleJob; press: (c: Change) => void }> = ({ m, job, press }) => {
   const id = useId();
   const [day, setDay] = useState('');
+  const strip = useStrip(m.data, job);
   const go = (finish_date: string) => !m.busy && finish_date !== job.finish_date && press(jobDates(job.id, { finish_date }));
   return (
     <section aria-labelledby={id}>
       <h3 id={id} className="text-base font-semibold text-gray-900">
         {T.S_GOES_UNTIL}
       </h3>
+      {strip === 'reading' && (
+        <p role="status" className="mt-2 flex min-h-26 items-center text-base text-gray-600">
+          {T.S_LOADING}
+        </p>
+      )}
       <div className="mt-2 grid grid-cols-5 gap-1.5">
-        {nextWorkDays(m.data, job, 10).map((d) => {
+        {(Array.isArray(strip) ? strip : []).map((d) => {
           const now = d === job.finish_date;
           const [name, date] = T.stripDay(d);
           return (
@@ -399,13 +433,14 @@ const PlacePanel: FC<Shared & { job: ScheduleJob }> = ({ m, label, press, error,
 
 // ── "Rain day" ──
 const MOST_AT_ONCE = 50;
-const RainPanel: FC<Shared & { moved: string[] }> = ({ m, press, error, onClose, moved }) => {
-  const jobs = jobsToday(m.data);
-  // Ticked when it opens: all that this page has not moved today, fifty at most.
+const RainJobs: FC<Pick<Shared, 'm' | 'press'> & { day: string; moved: string[] }> = ({ m, press, day, moved }) => {
+  const jobs = jobsOn(m.data, day);
+  // Ticked when it opens: all that this page has not moved for that day, fifty at most.
   const [ticked, setTicked] = useState(() => new Set(jobs.filter((j) => !moved.includes(j.id)).slice(0, MOST_AT_ONCE).map((j) => j.id)));
   const on = jobs.filter((j) => ticked.has(j.id));
   return (
-    <Sheet title={T.S_RAIN_DAY} sub={T.S_TODAYS_JOBS} step="rain" busy={m.busy} error={error} onClose={onClose}>
+    <>
+      {jobs.length === 0 && <p className="mt-3 text-base text-gray-700">{T.S_NO_JOBS_THEN}</p>}
       <ul className="divide-y divide-gray-200">
         {jobs.map((j) => (
           <li key={j.id}>
@@ -432,13 +467,43 @@ const RainPanel: FC<Shared & { moved: string[] }> = ({ m, press, error, onClose,
       </ul>
       {jobs.length > MOST_AT_ONCE && <p className="mt-2 text-sm text-gray-700">{T.S_FIFTY}</p>}
       <div className="sticky bottom-0 bg-white pb-1">
-        <Save on={on.length > 0} busy={m.busy} words={T.S_MOVE_LATER} onSave={() => press(later(m.data, on.map((j) => j.id), 1))} />
+        <Save on={on.length > 0} busy={m.busy} words={T.S_MOVE_LATER} onSave={() => press(later(m.data, on.map((j) => j.id), 1, day))} />
       </div>
+    </>
+  );
+};
+// AM-586 4: today's jobs, or those of the next day the company works. The day
+// he chose stays that day, also when midnight passes while this is open.
+const RainPanel: FC<Shared & { moved: Record<string, string[]> }> = ({ m, press, error, onClose, moved }) => {
+  const { today } = m.data;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const day = chosen !== null && chosen > today ? chosen : today;
+  const next = nextCompanyDay(m.data);
+  const choices = [[T.S_TODAY, today], ...(next === null ? [] : [[T.S_TOMORROW, next]])];
+  return (
+    <Sheet title={T.S_RAIN_DAY} step="rain" busy={m.busy} error={error} onClose={onClose}>
+      <div className="mb-2 grid grid-cols-2 gap-2">
+        {choices.map(([words, d]) => (
+          <button
+            key={words}
+            type="button"
+            aria-pressed={d === day}
+            aria-disabled={m.busy}
+            onClick={() => !m.busy && setChosen(d)}
+            className={`min-h-12 rounded-lg border px-2 py-1 text-center text-base leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${
+              d === day ? 'border-gray-900 bg-gray-900 text-white' : 'border-gray-300 bg-white text-gray-900 hover:bg-blue-50'
+            }`}
+          >
+            <span className="block font-semibold">{words}</span> <span className="block text-sm">{T.stripDay(d).join(' ')}</span>
+          </button>
+        ))}
+      </div>
+      <RainJobs key={day} m={m} press={press} day={day} moved={moved[day] ?? []} />
     </Sheet>
   );
 };
 
-export const Panels: FC<{ m: Model; at: PanelAt; label: Label; run: (change: Change) => Promise<Outcome>; moved: string[]; onClose: () => void }> = ({ m, at, label, run, moved, onClose }) => {
+export const Panels: FC<{ m: Model; at: PanelAt; label: Label; run: (change: Change) => Promise<Outcome>; moved: Record<string, string[]>; onClose: () => void }> = ({ m, at, label, run, moved, onClose }) => {
   const [error, setError] = useState<string | null>(null);
   const press = async (change: Change) => {
     setError(null);

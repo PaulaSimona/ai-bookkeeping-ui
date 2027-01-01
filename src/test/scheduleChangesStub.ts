@@ -1,10 +1,10 @@
 // A stand-in for the changes of the schedule (CON-8b, con/con8b-schedule-
-// changes 6081681), for tests only: the six routes of its report's "FOR THE
+// changes 4c5b093), for tests only: the six routes of its report's "FOR THE
 // SCREENS", with its codes and its words, and the job's own PATCH with `seen`.
 // The days are moved as the server's rules say them (trace 3.2, AM-580 A); the
 // reports of a day are left out. scheduleStub.ts hands them over when
 // `changing` is on; off = the server of 8a, which knows none of this.
-import type { Booking, Collision, Done, Undo } from '@/hooks/useSchedule';
+import type { Booking, Collision, Done } from '@/hooks/useSchedule';
 import { plusDays, weekday, worksOn } from '@/views/accounting/schedule/days';
 import type { Answer } from './constructionStub';
 import type { ScheduleOrg, ScheduleStub, StubJob } from './scheduleStub';
@@ -17,10 +17,27 @@ const bad = (field: string, detail: string): Answer => no(400, 'bad_booking', BA
 const gone: Answer = { status: 404, data: { detail: 'Not found.' } };
 const copy = <V>(v: V): V => JSON.parse(JSON.stringify(v)) as V;
 type Body = Record<string, any>;
+// What the server's own `undo` holds; the page knows nothing of it.
+export interface StubUndo {
+  jobs: { id: string; seen: string; start_date: string; finish_date: string | null }[];
+  bookings: { id: string }[];
+  made: string[];
+  taken_out: unknown[];
+  sign?: string;
+}
+// The sign stands for every byte of the other four parts, in their order.
+const signOf = ({ sign: _, ...parts }: StubUndo) => {
+  let [a, b] = [7, 11];
+  for (const c of JSON.stringify(parts)) [a, b] = [(a * 31 + c.charCodeAt(0)) % 2147483647, (b * 37 + c.charCodeAt(0)) % 2147483629];
+  return `${a.toString(36)}-${b.toString(36)}`.padEnd(43, '_');
+};
+const MOST_COLLIDES = 50;
 
 export class ScheduleChanges {
   // How often a job changed: its `seen` is made of it.
   private versions = new Map<string, number>();
+  // false: 8b before its repair (6081681): no `sign`, no `collides_more`.
+  signs = true;
   constructor(private ss: ScheduleStub) {}
 
   word(jobId: string): string {
@@ -100,16 +117,19 @@ export class ScheduleChanges {
     const done: Done = {
       ...this.asNow(ids),
       taken_out: was.filter((b) => !now.some((x) => x.id === b.id)).map((b) => b.id),
-      collides: collides.sort((a, b) => a.first_day.localeCompare(b.first_day)),
+      collides: collides.sort((a, b) => a.first_day.localeCompare(b.first_day)).slice(0, this.signs ? MOST_COLLIDES : undefined),
+      ...(this.signs ? { collides_more: Math.max(0, collides.length - MOST_COLLIDES) } : {}),
       ...more,
     };
-    if (undo)
-      done.undo = copy({
+    if (undo) {
+      const parts: StubUndo = copy({
         jobs: jobs.map((j) => ({ id: j.id, seen: this.word(j.id), reports: 0, start_date: j.start_date, finish_date: j.finish_date, crew_id: null, foreman_id: null, machines_not_needed: false })),
         bookings: was.filter((b) => now.some((x) => x.id === b.id && !same(x, b))).map((b) => ({ id: b.id, ...row(b) })),
         made: now.filter((b) => !was.some((x) => x.id === b.id)).map((b) => b.id),
         taken_out: was.filter((b) => !now.some((x) => x.id === b.id)).map((b) => ({ job_id: b.job_id, ...row(b) })),
-      }) as unknown as Undo;
+      });
+      done.undo = { ...parts, ...(this.signs ? { sign: signOf(parts) } : {}) };
+    }
     return { status: 200, data: copy(done) };
   }
 
@@ -232,8 +252,8 @@ export class ScheduleChanges {
 
   private restore(body: Body): Answer {
     const o = this.ss.of();
-    if (Object.keys(body).sort().join() !== 'bookings,jobs,made,taken_out') return no(400, 'bad_undo', 'This cannot be undone. Nothing was stored.');
-    const undo = body as unknown as Undo;
+    const undo = body as unknown as StubUndo;
+    if (Object.keys(body).sort().join() !== `bookings,jobs,made,${this.signs ? 'sign,' : ''}taken_out` || (this.signs && undo.sign !== signOf(undo))) return no(400, 'bad_undo', 'This cannot be undone. Nothing was stored.');
     const ids = undo.jobs.map((j) => j.id);
     const old = undo.jobs.filter((j) => j.seen !== this.word(j.id)).map((j) => j.id);
     if (old.length) return this.movedOn(old);

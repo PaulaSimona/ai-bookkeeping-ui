@@ -2,7 +2,7 @@
 // 6, 10), each held against a slow count of its own, over many made-up jobs.
 import { describe, expect, it } from 'vitest';
 import type { Booking, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
-import { daysToClear, jobsToday, lateBookings, nextWorkDays, redOf, workDaysOf } from './days';
+import { daysToClear, jobsInARow, jobsToday, lateBookings, movedLater, nextCompanyDay, nextWorkDays, redOf, stripDays, stripGaps, workDaysOf } from './days';
 import { TINTS, tintOf, tintsFor } from './tints';
 
 const DAY = 86_400_000;
@@ -131,4 +131,117 @@ describe('the twelve colours', () => {
     const two = tintsFor(jobs, [...on('c', ['j1']), ...on('d', ['j13'])]);
     expect([two.get('j1'), two.get('j13')]).toEqual([tintOf('27-001'), tintOf('27-001')]);
   });
+});
+
+// ── AM-586 ──
+const calendar = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => at(from + n));
+
+it('the strip of a long job: four working days before its finish, the finish, five after; else the next ten', () => {
+  const r = dice(3);
+  const seen = { around: 0, next: 0 };
+  for (let i = 0; i < 400; i++) {
+    const off = [...new Set(Array.from({ length: pick(r, 14) }, () => at(pick(r, 300))))];
+    const today = pick(r, 10);
+    const start = pick(r, 20);
+    const finish = Math.max(start, today) + pick(r, r() < 0.5 ? 16 : 280);
+    const j = job({ start_date: at(start), finish_date: at(finish) });
+    const b = booking({ first_day: at(start), last_day: at(finish), saturday: r() < 0.3, sunday: r() < 0.3 });
+    const d = data({ today: at(today), to: at(600), days_off: off.map((day) => ({ day, name: 'x' })), jobs: [j], bookings: [b] });
+    const can = calendar(Math.max(start, today), 420).filter((x) => works({ ...b, first_day: at(0), last_day: at(999) }, x, off));
+    if (can[9] >= at(finish)) {
+      seen.next += 1;
+      expect(stripDays(d, j)).toEqual(can.slice(0, 10));
+    } else {
+      seen.around += 1;
+      expect(stripDays(d, j)).toEqual([...can.filter((x) => x < at(finish)).slice(-4), at(finish), ...can.filter((x) => x > at(finish)).slice(0, 5)]);
+    }
+    expect(stripGaps(d, j)).toEqual([]);
+  }
+  expect(Math.min(seen.around, seen.next)).toBeGreaterThan(100);
+});
+it('the strip asks for the days it does not hold, and only then', () => {
+  const held = (finish: number, start = 0) => stripGaps(data({ today: at(7), to: at(34), jobs: [] }), job({ start_date: at(start), finish_date: at(finish) }));
+  expect(held(18)).toEqual([]);
+  expect(held(24)).toEqual([]);
+  // Five days after the finish lie beyond the days held.
+  for (const gaps of [held(31), held(300)]) {
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0].days).toBeLessThanOrEqual(182);
+  }
+  expect(held(300)[0].from < at(300 - 20)).toBe(true);
+  expect(held(300, 40)).toHaveLength(2);
+});
+
+it('a row of jobs: exactly those that one after the other would newly meet, by a slow count on the calendar', () => {
+  const r = dice(4);
+  const sizes = new Map<number, number>();
+  for (let i = 0; i < 500; i++) {
+    const hour = r() < 0.3;
+    const off = [...new Set(Array.from({ length: pick(r, 5) }, () => at(pick(r, 60))))];
+    const count = 3 + pick(r, 7);
+    const jobs: ScheduleJob[] = [];
+    const bookings: Booking[] = [];
+    let day = 7;
+    for (let n = 0; n < count; n++) {
+      const first = Math.max(0, day + pick(r, 5) - 2);
+      const last = first + 1 + pick(r, 6);
+      day = last + 1;
+      jobs.push(job({ id: `j${n}`, job_number: `27-00${n}`, start_date: at(first), finish_date: at(last), status: r() < 0.07 ? 'closed' : 'open', closed_on: at(last) }));
+      const hours = hour && r() < 0.7 ? (r() < 0.5 ? { start_time: '07:00', end_time: '12:00' } : { start_time: '12:00', end_time: '17:00' }) : {};
+      if (r() < 0.9) bookings.push(booking({ id: `c${n}`, job_id: `j${n}`, crew_id: r() < 0.85 ? 'crew' : 'other', first_day: at(first), last_day: at(last), saturday: r() < 0.25, ...hours }));
+      if (r() < 0.4) bookings.push(booking({ id: `m${n}`, job_id: `j${n}`, crew_id: null, machine_id: 'digger', first_day: at(first), last_day: at(last) }));
+    }
+    const d = data({ today: at(7), plan_by: hour ? 'hour' : 'day', to: at(200), days_off: off.map((x) => ({ day: x, name: 'x' })), jobs, bookings });
+    const n = 1 + pick(r, 4);
+    const firsts = jobs.filter((j) => j.status === 'open' && j.start_date >= d.today).slice(0, 1).map((j) => j.id);
+    if (!firsts.length) continue;
+    const still = ['j0'].filter((id) => !firsts.includes(id));
+    // The days of a booking moved n of its own days: each day counted off.
+    const shifted = (b: Booking) => {
+      const own = calendar(0, 199).filter((x) => works({ ...b, first_day: at(0), last_day: at(999) }, x, off));
+      const lastAt = own.filter((x) => x <= b.last_day).length - 1;
+      // The server's _both_ends: one without a day of work is counted from where it stands.
+      const first = Math.min(own.findIndex((x) => x >= b.first_day), lastAt < 0 || own[lastAt] < b.first_day ? lastAt : Infinity);
+      return new Set(own.slice(first + n, Math.max(lastAt, first) + n + 1));
+    };
+    const meet = (a: Booking, b: Booking) => d.plan_by !== 'hour' || !a.start_time || !b.start_time || a.start_time === b.start_time;
+    const want = new Set(firsts);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const b of bookings.filter((x) => want.has(x.job_id)))
+        for (const o of bookings) {
+          const j = jobs.find((x) => x.id === o.job_id)!;
+          if (want.has(o.job_id) || still.includes(o.job_id) || (o.crew_id ?? o.machine_id) !== (b.crew_id ?? b.machine_id) || j.status !== 'open' || j.start_date < d.today || o.first_day < b.first_day || !meet(b, o)) continue;
+          if ([...shifted(b)].some((x) => works(o, x, off) && !works(b, x, off))) grew = !!want.add(o.job_id);
+        }
+    }
+    const got = jobsInARow(d, firsts, n, still);
+    expect(new Set(got.ids)).toEqual(want);
+    expect(got.ids.map((id) => jobs.find((j) => j.id === id)!.start_date)).toEqual([...got.ids.map((id) => jobs.find((j) => j.id === id)!.start_date)].sort());
+    expect(got.whole).toBe(true);
+    sizes.set(want.size, (sizes.get(want.size) ?? 0) + 1);
+    for (const b of bookings) if (calendar(0, 199).some((x) => works(b, x, off))) expect([...shifted(b)].every((x) => works(movedLater(b, n, new Map(off.map((o) => [o, 'x']))), x, off))).toBe(true);
+  }
+  for (const size of [1, 2, 3, 4, 5]) expect(sizes.get(size) ?? 0, `rows of ${size}`).toBeGreaterThan(5);
+});
+it('a row that goes on beyond the days held says so', () => {
+  const jobs = [0, 1, 2].map((n) => job({ id: `j${n}`, start_date: at(7 + 7 * n), finish_date: at(11 + 7 * n) }));
+  const bookings = jobs.map((j, n) => booking({ id: `b${n}`, job_id: j.id, first_day: j.start_date, last_day: j.finish_date! }));
+  expect(jobsInARow(data({ to: at(40), jobs, bookings }), ['j1'], 3, ['j0'])).toEqual({ ids: ['j1', 'j2'], whole: true });
+  expect(jobsInARow(data({ to: at(25), jobs, bookings }), ['j1'], 3, ['j0']).whole).toBe(false);
+  expect(jobsInARow(data({ to: at(40), jobs: jobs.slice(0, 1), bookings }), ['j1'], 3, ['j0']).whole).toBe(false);
+});
+
+it('"Tomorrow": the next day the company works', () => {
+  // Monday the 11th is at(7).
+  const on = (today: number, over: Partial<ScheduleWindow> = {}) => nextCompanyDay(data({ today: at(today), ...over }));
+  expect(on(7)).toBe(at(8));
+  expect(on(11)).toBe(at(14));
+  expect(on(12)).toBe(at(14));
+  expect(on(11, { days_off: [{ day: at(14), name: 'x' }, { day: at(15), name: 'y' }] })).toBe(at(16));
+  // A crew works this Saturday: that is the next day; not when its job is closed.
+  const saturday = { jobs: [job({ finish_date: at(13) })], bookings: [booking({ last_day: at(13), saturday: true })] };
+  expect(on(11, saturday)).toBe(at(12));
+  expect(on(11, { ...saturday, jobs: [job({ finish_date: at(13), status: 'closed', closed_on: at(13) })] })).toBe(at(14));
+  expect(on(11, { to: at(13) })).toBeNull();
 });

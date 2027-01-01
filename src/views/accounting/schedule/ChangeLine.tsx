@@ -5,7 +5,7 @@ import type { FC } from 'react';
 import type { LineState, Next } from './changes';
 import * as T from './texts';
 
-const press = 'min-h-11 rounded-lg px-4 text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-60';
+const press = 'min-h-11 rounded-lg px-4 py-2 text-base font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-60';
 export const ChangeLine: FC<{ line: LineState; busy: boolean; onUndo: () => void; onNext: (next: Next) => void; onClose: () => void }> = ({ line, busy, onUndo, onNext, onClose }) => (
   <div
     role={line.bad ? 'alert' : 'status'}
