@@ -1,13 +1,13 @@
-// CON-8c — what stands above the cards: how the company plans (asked once),
+// CON-8c, CON-8d — what stands above the cards: how the company plans (asked once),
 // and one line of buttons for what needs the owner (AM-575 2): two places at
 // once, what is missing, the jobs that need a date or have no schedule.
 import { useId, useState, type FC, type ReactNode } from 'react';
 import { button2Cls, buttonCls } from '@/views/accounting/construction/parts';
-import type { Conflict, ConflictKind } from '@/hooks/useSchedule';
+import type { AskedJob, Conflict, ConflictKind } from '@/hooks/useSchedule';
 import type { PlanBy } from '@/hooks/useConstructionSetup';
 import { AskedList } from './Cards';
-import { conflictsAhead, isRed } from './days';
-import { askedOf, type Model } from './model';
+import { conflictsAhead, isRed, pastFinish } from './days';
+import { JobButton, askedOf, type Model } from './model';
 import * as T from './texts';
 
 export type Pointed = Pick<Conflict, 'kind' | 'first_day' | 'last_day'> & Partial<Conflict>;
@@ -68,6 +68,24 @@ const Chips: FC<{ red: boolean; items: Chip[]; onGo: (to: Pointed) => void }> = 
   );
 };
 
+// AM-577 C 1, AM-581 6: an open job past its finish is never silent.
+const PastList: FC<{ m: Model; jobs: AskedJob[] }> = ({ m, jobs }) => (
+  <ul className="mt-1 divide-y divide-amber-200">
+    {jobs.map((a) => (
+      <li key={a.job_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span className="min-w-0 text-sm text-gray-900">
+          <span className="block break-words font-semibold">{T.jobTitle(a)}</span>
+          {a.finish_date && <span className="block text-gray-700">{T.finishWas(a.finish_date, m.now)}</span>}
+        </span>
+        <span className="flex flex-wrap gap-2">
+          {m.open && <JobButton words={T.S_NEW_FINISH} title={T.jobTitle(a)} onPress={() => m.open!.until(a.job_id, a.finish_date)} />}
+          <JobButton words={T.S_OPEN_JOB} title={T.jobTitle(a)} onPress={() => m.openJob(a.job_id)} />
+        </span>
+      </li>
+    ))}
+  </ul>
+);
+
 type Colour = 'red' | 'amber' | 'blue';
 const COLOUR: Record<Colour, { button: string; box: string }> = {
   red: { button: 'border-red-600 bg-red-50 text-red-800 hover:bg-red-100', box: 'border-red-600 bg-red-50' },
@@ -93,6 +111,8 @@ export const NeedsLine: FC<{ m: Model; onGo: (to: Pointed) => void; onFirst: () 
   const { named, all } = conflictsAhead(data);
   const items: Chip[] = named ? named.map((c) => ({ words: T.conflictWords(c, data, crewLabel), to: c })) : all.map((c) => ({ words: T.anyConflictWords(c, data.today), to: c }));
   const needs: Need[] = [];
+  const past = pastFinish(data);
+  if (past.length) needs.push({ key: 'past', words: T.pastTitle(past.length), colour: 'amber', list: <PastList m={m} jobs={past} /> });
   const red = items.filter((i) => isRed(i.to.kind));
   if (red.length) needs.push({ key: 'red', words: T.redTitle(red.length), colour: 'red', days: true, list: <Chips key="red" red items={red} onGo={onGo} /> });
   for (const kind of MISSING) {

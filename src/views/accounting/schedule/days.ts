@@ -1,7 +1,7 @@
-// CON-8c — the days, the columns and the bars of the page "Schedule". Pure:
+// CON-8c, CON-8d — the days, the columns and the bars of the page "Schedule". Pure:
 // no request, no React. Days are the server's YYYY-MM-DD strings and compare
 // as strings; "today" is always the answer's, never the browser's.
-import type { Booking, Conflict, ConflictKind, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
+import type { AskedJob, Booking, Conflict, ConflictKind, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
 
 const DAY_MS = 86_400_000;
 const utc = (iso: string) => {
@@ -26,6 +26,8 @@ export interface Span {
   to: string;
 }
 export const ALL_DAYS = 182;
+// The longest window the server answers.
+export const MOST_DAYS_READ = ALL_DAYS;
 // Five weeks are asked for even when one is shown: from this week's Monday
 // they hold the four weeks from today, so each conflict can be said by name.
 const ASK_DAYS = 35;
@@ -203,11 +205,13 @@ const RED: ConflictKind[] = ['crew_twice', 'machine_twice', 'machine_in_repair']
 export const isRed = (kind: ConflictKind) => RED.includes(kind);
 // AM-577 A 1: the server gives one stretch, over a weekend too; a booking is
 // red on a day of it only when it works that day and, for two places at once,
-// another booking of the conflict does too.
-export const redOf = (conflicts: Conflict[], booking: Booking, span: Span, bookings: Booking[], off: Map<string, string>): Conflict[] =>
+// another booking of the conflict does too. R-19: by the hour, one whose hours
+// meet its own (A meets B, B meets C, but A does not meet C).
+const hoursMeet = (a: Booking, b: Booking) => !a.start_time || !a.end_time || !b.start_time || !b.end_time || (a.start_time < b.end_time && b.start_time < a.end_time);
+export const redOf = (conflicts: Conflict[], booking: Booking, span: Span, bookings: Booking[], off: Map<string, string>, byHour = false): Conflict[] =>
   conflicts.filter((c) => {
     if (!isRed(c.kind) || !c.booking_ids.includes(booking.id) || !touches(c.first_day, c.last_day, span)) return false;
-    const others = c.kind === 'machine_in_repair' ? null : bookings.filter((b) => b.id !== booking.id && c.booking_ids.includes(b.id));
+    const others = c.kind === 'machine_in_repair' ? null : bookings.filter((b) => b.id !== booking.id && c.booking_ids.includes(b.id) && (!byHour || hoursMeet(booking, b)));
     const last = c.last_day < span.to ? c.last_day : span.to;
     for (let day = c.first_day > span.from ? c.first_day : span.from; day <= last; day = plusDays(day, 1))
       if (worksOn(booking, day, off) && (!others || others.some((b) => worksOn(b, day, off)))) return true;
@@ -222,4 +226,70 @@ export const conflictsAhead = (data: ScheduleWindow): { named: Conflict[] | null
   if (data.from > soon.from || data.to < soon.to) return { named: null, all: data.ahead };
   const named = data.conflicts.filter((c) => touches(c.first_day, c.last_day, soon));
   return { named, all: named };
+};
+
+// ── What can be changed (CON-8d) ─────────────────────────────────────────────
+// An older server says no `seen`: the page reads, and nothing on it changes a
+// booking (AM-581 12).
+export const canChange = (data: ScheduleWindow) => data.jobs.some((j) => typeof j.seen === 'string') || data.asked.some((a) => a.ask === 'past_finish');
+
+// AM-577 C 1, AM-581 6: a job past its finish and still open. Its crew goes on
+// to today: the same booking, from the day after the finish. Drawn only: it
+// stands in no answer and makes no conflict.
+export const pastFinish = (data: ScheduleWindow): AskedJob[] => data.asked.filter((a) => a.ask === 'past_finish');
+export const lateBookings = (data: ScheduleWindow): Booking[] =>
+  pastFinish(data).flatMap((a) =>
+    data.bookings
+      .filter((b) => b.crew_id !== null && a.booking_ids?.includes(b.id) && b.last_day < data.today)
+      .map((b) => ({ ...b, first_day: plusDays(b.last_day, 1), last_day: data.today })),
+  );
+
+// The next working days as buttons (AM-581 2): from today, or from the start
+// of a job that has not begun. Monday to Friday, a Saturday or Sunday only
+// when somebody on the job works it, never a day off.
+export const nextWorkDays = (data: ScheduleWindow, job: ScheduleJob, n: number): string[] => {
+  const off = daysOffOf(data);
+  const mine = data.bookings.filter((b) => b.job_id === job.id);
+  const weekend = [5, 6].map((w) => mine.some((b) => (w === 5 ? b.saturday : b.sunday)));
+  const out: string[] = [];
+  for (let day = job.start_date > data.today ? job.start_date : data.today; out.length < n; day = plusDays(day, 1))
+    if (!off.has(day) && (weekday(day) < 5 || weekend[weekday(day) - 5])) out.push(day);
+  return out;
+};
+
+// The days a booking works from `first` on, `n` of them at most.
+export const workDaysOf = (b: Booking, first: string, n: number, off: Map<string, string>): string[] => {
+  const out: string[] = [];
+  for (let day = first > b.first_day ? first : b.first_day; day <= b.last_day && out.length < n; day = plusDays(day, 1)) if (worksOn(b, day, off)) out.push(day);
+  return out;
+};
+
+// How many working days later the other job has to go so that it no longer
+// meets what was changed: counted on its own booking, from its first day to
+// the last day that what was changed works. 0: moving it later does not help,
+// because it has begun, or because it is the earlier of the two.
+export const MOST_LATER_DAYS = 30;
+export const daysToClear = (data: ScheduleWindow, clash: Conflict, otherJobId: string, changed: string[]): number => {
+  const off = daysOffOf(data);
+  const plain = { first_day: clash.first_day, last_day: clash.last_day, saturday: false, sunday: false };
+  const among = data.bookings.filter((b) => clash.booking_ids.includes(b.id));
+  const other = among.find((b) => b.job_id === otherJobId) ?? plain;
+  const mine = among.filter((b) => changed.includes(b.job_id));
+  // A job that has begun is not "the next one", also where this crew joins it later.
+  const begun = (data.jobs.find((j) => j.id === otherJobId)?.start_date ?? other.first_day) < data.today || other.first_day < data.today;
+  if (begun || mine.some((b) => b.first_day > other.first_day)) return 0;
+  let last = clash.last_day;
+  for (const b of mine) for (let day = b.last_day; day > last; day = plusDays(day, -1)) if (worksOn(b, day, off)) last = day;
+  let n = 0;
+  for (let day = other.first_day; day <= last; day = plusDays(day, 1)) if (worksOn({ ...other, last_day: last }, day, off)) n += 1;
+  return n > MOST_LATER_DAYS ? 0 : Math.max(n, 1);
+};
+
+// "Rain day" (AM-581 4): the open jobs somebody works on today, in the order
+// of their numbers. None when the days that are held do not hold today.
+export const jobsToday = (data: ScheduleWindow): ScheduleJob[] => {
+  if (data.from > data.today || data.to < data.today) return [];
+  const off = daysOffOf(data);
+  const busy = new Set(data.bookings.filter((b) => worksOn(b, data.today, off)).map((b) => b.job_id));
+  return data.jobs.filter((j) => j.status === 'open' && !!j.seen && busy.has(j.id)).sort((a, b) => a.job_number.localeCompare(b.job_number, 'en', { numeric: true }));
 };

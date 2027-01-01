@@ -134,6 +134,9 @@ export const barWord = (c: Conflict, data: ScheduleWindow): string => {
 };
 // The same where one narrow column has room for the number only: how many at once.
 export const barNumber = (c: Conflict, data: ScheduleWindow): string => String(Math.max(jobsIn(c, data.bookings), 2));
+// R-15: of the conflicts of a bar, the one with the most jobs at once.
+export const most = (cs: Conflict[], data: ScheduleWindow): Conflict | undefined =>
+  cs.reduce<Conflict | undefined>((best, c) => (!best || jobsIn(c, data.bookings) > jobsIn(best, data.bookings) ? c : best), undefined);
 
 // "Crew 2 on two jobs, Mon Jan 25"
 export const conflictWords = (c: Conflict, data: ScheduleWindow, crewLabel: (id: string) => string): string => {
@@ -196,3 +199,76 @@ export const jobDays = (j: ScheduleJob, end: string | null, now: string) =>
 export const showAll = (n: number) => `Show all ${n}`;
 export const S_SHOW_BOOKED = 'Show only the booked ones';
 export const sheetTitle = (view: View, span: Span, now: string) => `${S_CREWS}: ${view === 'all' ? spanOf(span.from, plusDays(span.to, -2), now) : weekOf(span.from, now)}`;
+
+// ── Changing (CON-8d; AM-581) ────────────────────────────────────────────────
+export const S_LATER = '1 day later';
+export const S_GOES_UNTIL = 'The job goes until';
+export const S_ANOTHER_DAY = 'Another day';
+export const S_SAVE = 'Save';
+export const S_TO_ANOTHER = 'To another job';
+export const S_TAKE_OUT = 'Take out';
+export const S_OPEN_JOB = 'Open the job';
+export const S_ADD_CREW = 'Add crew';
+export const S_ADD_EQUIPMENT = 'Add equipment';
+export const S_CHANGE_DAYS = 'Change days';
+export const S_BACK = 'Back';
+export const S_WHICH_JOB = 'Which job?';
+export const S_FROM = 'From';
+export const S_TO = 'To';
+export const S_OR_UNTIL = 'Or until';
+export const S_WAITS = 'The first job waits';
+export const S_FIND = 'Find';
+export const S_NOT_FOUND = 'Nothing found.';
+export const S_FREE_THEN = 'Free';
+export const S_FIRST_DAY = 'First day';
+export const S_LAST_DAY = 'Last day';
+export const S_SATURDAY = 'Saturday';
+export const S_SUNDAY = 'Sunday';
+export const S_OTHER_DAYS = 'Other days';
+export const S_ADD = 'Add';
+export const S_PLACE = 'Place';
+export const S_PLACE_EQUIPMENT = 'Place equipment';
+export const S_RAIN_DAY = 'Rain day';
+export const S_TODAYS_JOBS = "Today's jobs";
+export const S_MOVE_LATER = 'Move 1 day later';
+export const S_MOVED_ALREADY = 'Moved already';
+export const S_FIFTY = 'At most 50 at once. Press Rain day again for the rest.';
+export const S_UNDO = 'Undo';
+export const S_PAST_FINISH = 'past its finish';
+export const S_NEW_FINISH = 'New finish date';
+
+export const S_MOVED_ON = 'Someone changed this in the meantime. Nothing was stored.';
+export const S_WAS_SAVED = 'No answer came. It was saved.';
+export const S_NOT_SAVED = 'No answer came. It was not saved.';
+export const S_NOT_READ = 'Could not read this page again. Nothing was sent.';
+export const S_CHANGE_FAILED = 'Could not save this.';
+
+export const daysWords = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+// "Fri", "Jan 15": a day of the strip.
+export const stripDay = (iso: string) => [WEEKDAYS[weekday(iso)], monthDay(iso)] as const;
+export const pastTitle = (n: number) => `${n} ${n === 1 ? 'job is past its finish' : 'jobs are past their finish'} and still open`;
+export const finishWas = (iso: string, now: string) => `Finish was ${longDayOf(iso, now)}.`;
+export const addWords = (who: string, day: string, now: string) => `${S_ADD}: ${who}, ${longDayOf(day, now)}`;
+export const goesTitle = (who: string, j: { job_name: string }) => `${who} to ${j.job_name}`;
+export const S_GONE = 'This is not on the schedule any more.';
+export const onJob = (name: string) => `On ${name}`;
+export const foremanWords = (names: string[]) => `Foreman: ${names.join(', ')}`;
+
+// "on Mon Jan 25", "from Mon Jan 25 to Wed Jan 27"
+const onDays = (first: string, last: string, now: string) => (first === last ? `on ${longDayOf(first, now)}` : `from ${longSpanOf(first, last, now)}`);
+const nowDays = (j: ScheduleJob, now: string) => (j.finish_date ? spanOf(j.start_date, j.finish_date, now) : `from ${dayOf(j.start_date, now)}`);
+export const laterWords = (jobs: ScheduleJob[], days: number, now: string) =>
+  jobs.length === 1 ? `${jobs[0].job_name} moved ${daysWords(days)} later, now ${nowDays(jobs[0], now)}.` : `${jobs.length} jobs moved ${daysWords(days)} later.`;
+export const nothingMoved = (jobs: ScheduleJob[]) => `Nothing moved: ${jobs.map((j) => j.job_name).join(', ')} ${jobs.length === 1 ? 'has' : 'have'} no day left.`;
+export const endsWords = (j: ScheduleJob, now: string) => `${j.job_name} now ends ${longDayOf(j.finish_date!, now)}.`;
+export const datesWords = (j: ScheduleJob, now: string) => `${j.job_name} is now ${nowDays(j, now)}.`;
+export const isOnWords = (who: string, j: ScheduleJob, first: string, last: string, now: string, hours: string | null = null) => `${who} is on ${j.job_name}, ${spanOf(first, last, now)}${hours ? `, ${hours}` : ''}.`;
+export const goesToWords = (who: string, j: ScheduleJob, first: string, last: string, now: string) => `${who} goes to ${j.job_name}, ${spanOf(first, last, now)}.`;
+export const waitsWords = (j: ScheduleJob, now: string) => `${j.job_name} waits, now ${nowDays(j, now)}.`;
+export const isOffWords = (who: string, j: ScheduleJob) => `${who} is off ${j.job_name}.`;
+export const takenOutWords = (names: string[]) =>
+  names.length === 1 ? `${names[0]} was taken out.` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} were taken out.`;
+export const undoneWords = (jobs: ScheduleJob[], now: string) => (jobs.length === 1 ? `Undone. ${jobs[0].job_name} is ${nowDays(jobs[0], now)} again.` : 'Undone.');
+export const nowTwice = (who: string, c: Pick<Conflict, 'first_day' | 'last_day'>, now: string) => `${who} is now on two jobs ${onDays(c.first_day, c.last_day, now)}.`;
+export const andMore = (n: number) => `And ${n} more.`;
+export const moveTooWords = (names: string[], days: number) => (names.length === 1 ? `Move ${names[0]} ${daysWords(days)} later too` : `Move these ${names.length} jobs ${daysWords(days)} later too`);

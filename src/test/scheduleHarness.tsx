@@ -38,7 +38,7 @@ export const wireSchedule = (api: ApiMock, activeOrg: () => string | null): Sche
     const one = url.match(/\/construction\/jobs\/([^/]+)\/$/);
     if (one) {
       const job = ss.of().jobs.find((j) => j.id === one[1]);
-      return job ? { status: 200, data: { id: job.id, job_number: job.job_number, project_id: job.project_id } } : { status: 404, data: { detail: 'Not found.' } };
+      return job ? { status: 200, data: { id: job.id, job_number: job.job_number, project_id: job.project_id, start_date: job.start_date, finish_date: job.finish_date } } : { status: 404, data: { detail: 'Not found.' } };
     }
     if (url === '/api/accounting/projects/settings/') return { status: 200, data: { projects_enabled: true, projects_tracking_from: '2026-01-01', projects_on: true } };
     if (url.startsWith('/api/accounting/construction/')) return cs.handle(method, url, body, params);

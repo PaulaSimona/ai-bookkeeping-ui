@@ -1,21 +1,29 @@
-// useSchedule (CON-8c) — the data layer of the page "Schedule" and of its part
-// in the set-up. Owner lane only; nothing here is used by Tier 1.
+// useSchedule (CON-8c, CON-8d) — the data layer of the page "Schedule" and of
+// its part in the set-up. Owner lane only; nothing here is used by Tier 1.
 //
 // Shapes copied from the backend, con/con8a-schedule-data 9080755:
 // construction/schedule_serializers.py (window_answer), schedule_views.py and
-// setup_serializers.py (day_off_answer). The answer carries no price and no
+// setup_serializers.py (day_off_answer); the changes from
+// con/con8b-schedule-changes 6081681: schedule_change_serializers.py
+// (done_answer, refusal_answer). The answer carries no price and no
 // person's name. The api interceptor resolves non-401 errors, a cancelled
 // request to null and a dropped connection to undefined: every caller
 // status-checks.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '@/utils/api';
 import type { MachineStatus, PlanBy } from '@/hooks/useConstructionSetup';
+import { jobUrl } from '@/hooks/useJobs';
 
 const BASE = '/api/accounting/construction';
 export const SCHEDULE_URL = `${BASE}/schedule/`;
 export const FIRST_SCHEDULE_URL = `${SCHEDULE_URL}first/`;
 export const notNeededUrl = (jobId: string) => `${SCHEDULE_URL}jobs/${encodeURIComponent(jobId)}/machines-not-needed/`;
 export const DAYS_OFF_URL = `${BASE}/days-off/`;
+export const BOOKINGS_URL = `${SCHEDULE_URL}bookings/`;
+export const bookingUrl = (bookingId: string) => `${BOOKINGS_URL}${encodeURIComponent(bookingId)}/`;
+export const awayUrl = (bookingId: string) => `${bookingUrl(bookingId)}away/`;
+export const LATER_URL = `${SCHEDULE_URL}later/`;
+export const RESTORE_URL = `${SCHEDULE_URL}restore/`;
 export const dayOffUrl = (dayOffId: string) => `${DAYS_OFF_URL}${encodeURIComponent(dayOffId)}/`;
 
 export interface ScheduleCrew {
@@ -42,6 +50,9 @@ export interface ScheduleJob {
   status: 'open' | 'closed';
   closed_on: string | null;
   machines_to_place: { id: string; name: string }[];
+  // CON-8b; an older server sends neither, and then nothing can be changed.
+  site_address?: string;
+  seen?: string;
 }
 export interface Booking {
   id: string;
@@ -70,7 +81,11 @@ export interface AskedJob {
   job_id: string;
   job_number: string;
   job_name: string;
-  ask: 'finish' | 'too_long';
+  // past_finish (CON-8b): open, on the schedule, its finish is over; the
+  // bookings that ended on it.
+  ask: 'finish' | 'too_long' | 'past_finish';
+  finish_date?: string;
+  booking_ids?: string[];
 }
 export interface ScheduleWindow {
   today: string;
@@ -93,12 +108,49 @@ export interface DayOff {
   name: string;
 }
 
+// ── The changes (CON-8b) ─────────────────────────────────────────────────────
+export type Collision = Conflict & { other_job: { id: string; job_number: string; job_name: string } };
+// Sent back as it came; the page reads only the two parts named here.
+export interface Undo {
+  jobs: { id: string; seen: string; start_date: string; finish_date: string | null }[];
+  bookings: { id: string }[];
+  made: string[];
+  taken_out: unknown[];
+}
+export interface Done {
+  jobs: ScheduleJob[];
+  // ALL the bookings of these jobs as they are now.
+  bookings: Booking[];
+  taken_out: string[];
+  collides: Collision[];
+  undo?: Undo;
+  booking_id?: string;
+  not_moved?: string[];
+}
+export interface SeenJob {
+  id: string;
+  seen: string;
+}
+export type BookingFields = Partial<Pick<Booking, 'first_day' | 'last_day' | 'saturday' | 'sunday' | 'start_time' | 'end_time'>>;
+
+export const addBooking = (body: { job_id: string; crew_id?: string; machine_id?: string; first_day: string; last_day: string }) => api.post(BOOKINGS_URL, body);
+export const changeBooking = (bookingId: string, body: BookingFields & { seen: number }) => api.patch(bookingUrl(bookingId), body);
+export const takeOutBooking = (bookingId: string, seen: number) => api.delete(`${bookingUrl(bookingId)}?seen=${seen}`);
+export const moveLater = (body: { jobs: SeenJob[]; day: string; days: number }) => api.post(LATER_URL, body);
+export const sendAway = (bookingId: string, body: { seen: string; first_day: string; last_day: string; to_job: SeenJob; then_later: boolean }) => api.post(awayUrl(bookingId), body);
+export const restoreSchedule = (undo: Undo) => api.post(RESTORE_URL, undo);
+// The job page's own route; `seen` makes the answer carry `schedule`.
+export const setJobDates = (jobId: string, body: { seen: string; start_date?: string; finish_date?: string }) => api.patch(jobUrl(jobId), body);
+export const readDays = (from: string, days: number) => api.get(SCHEDULE_URL, { params: { from, days } });
+export const isDone = (data: unknown): data is Done =>
+  !!data && typeof data === 'object' && Array.isArray((data as Done).jobs) && Array.isArray((data as Done).bookings) && Array.isArray((data as Done).collides);
+
 export const makeFirstSchedule = () => api.post(FIRST_SCHEDULE_URL, {});
 export const machinesNotNeeded = (jobId: string) => api.post(notNeededUrl(jobId), {});
 export const addDayOff = (body: { day: string; name: string }) => api.post(DAYS_OFF_URL, body);
 export const takeOutDayOff = (dayOffId: string) => api.delete(dayOffUrl(dayOffId));
 
-const isWindow = (data: unknown): data is ScheduleWindow =>
+export const isWindow = (data: unknown): data is ScheduleWindow =>
   !!data && typeof data === 'object' && typeof (data as ScheduleWindow).today === 'string' && Array.isArray((data as ScheduleWindow).bookings);
 
 // One window, read again at every change of its days. The answer of an older
@@ -129,29 +181,94 @@ const AFTER_MIDNIGHT_MS = 60_000;
 // known from the browser's own midnight.
 const midnightAfter = (time: number) => new Date(time).setHours(24, 0, 0, 0);
 
+// The day before or after, and the days between: days.ts has them too, but it
+// reads its types from here.
+const DAY_MS = 86_400_000;
+const dayNumber = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / DAY_MS;
+const dayOfNumber = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+const MOST_DAYS = 182;
+
+// What one answer of a change does to a window: its jobs and ALL their
+// bookings take the place of the old ones (con8b_report, "What every change
+// answers"). The clashes it made are red at once; a job that has a finish
+// again is asked for none. The rest of what is wrong comes with the next read.
+const withDone = (data: ScheduleWindow, done: Pick<Done, 'jobs' | 'bookings'> & Partial<Done>): ScheduleWindow => {
+  const ids = new Set(done.jobs.map((j) => j.id));
+  const answered = new Set(done.jobs.filter((j) => j.finish_date !== null && j.finish_date >= data.today).map((j) => j.id));
+  return {
+    ...data,
+    jobs: [...data.jobs.map((j) => done.jobs.find((n) => n.id === j.id) ?? j), ...done.jobs.filter((n) => !data.jobs.some((j) => j.id === n.id))],
+    bookings: [...data.bookings.filter((b) => !ids.has(b.job_id)), ...done.bookings],
+    conflicts: [...data.conflicts, ...(done.collides ?? []).map(({ other_job: _, ...c }) => c)],
+    asked: data.asked.filter((a) => !answered.has(a.job_id)),
+  };
+};
+// One booking as it is now (409 on a booking).
+export const withBooking = (data: ScheduleWindow, booking: Booking): ScheduleWindow => ({ ...data, bookings: data.bookings.map((b) => (b.id === booking.id ? booking : b)) });
+
 // `chosen`: the Monday the owner chose, or null for the week the page opens
 // on. `guess`: the company's day before the first answer.
 export const useScheduleWindow = (chosen: string | null, days: number, guess: string, weeks: Weeks) => {
   const [held, setHeld] = useState<WindowState>({ data: null, state: 'reading', opens: null, old: false });
+  // What is held now, for a press whose closure is a render behind.
+  const latest = useRef<WindowState>(held);
+  const keep = useCallback((next: (prev: WindowState) => WindowState) => {
+    latest.current = next(latest.current);
+    setHeld(latest.current);
+  }, []);
   const newest = useRef(0);
   const day = useRef(guess);
   // The last good read: when it was sent.
   const good = useRef<number | null>(null);
   const flying = useRef<'no' | 'quiet' | 'asked'>('no');
+  // The days he asked for himself have not been answered yet.
+  const waiting = useRef(false);
   // How many of his own presses wait for their answer.
   const paused = useRef(0);
-  // A quiet read that has to wait for the owner's own answer.
+  // A read that has to wait for the owner's own answer.
   const owed = useRef(false);
-  // A quiet read that began before his press: its answer is older than it.
+  // A read that began before his press: its answer is older than it.
   const outdated = useRef(false);
+  // Jobs outside the days that are read, looked up one by one (a job past its
+  // finish, a job he changes from a list): each with all its bookings.
+  const extra = useRef(new Map<string, { job: ScheduleJob; bookings: Booking[] }>());
 
-  const read = async (quiet: boolean) => {
+  const withExtra = (data: ScheduleWindow): ScheduleWindow => {
+    const more = [...extra.current.values()].filter(({ job }) => !data.jobs.some((j) => j.id === job.id));
+    return more.length ? { ...data, jobs: [...data.jobs, ...more.map((x) => x.job)], bookings: [...data.bookings, ...more.flatMap((x) => x.bookings)] } : data;
+  };
+  const learn = (from: ScheduleWindow, ids: Set<string>) =>
+    from.jobs.filter((j) => ids.has(j.id)).forEach((job) => extra.current.set(job.id, { job, bookings: from.bookings.filter((b) => b.job_id === job.id) }));
+
+  // AM-577 C 1: the crew of a job past its finish is drawn up to today, also
+  // when that finish lies before the days that are read: those days are read
+  // once more, back to the oldest of them, half a year at most.
+  const readLate = async (data: ScheduleWindow, mine: number) => {
+    const late = data.asked.filter((a) => a.ask === 'past_finish' && a.finish_date && a.finish_date < data.from && a.booking_ids?.length);
+    if (!late.length || data.today < data.from || data.today > data.to) return;
+    const end = dayNumber(data.from);
+    const first = Math.max(Math.min(...late.map((a) => dayNumber(a.finish_date!))), end - MOST_DAYS);
+    let res: { status?: number; data?: unknown } | null | undefined;
+    try {
+      res = await readDays(dayOfNumber(first), end - first);
+    } catch {
+      return;
+    }
+    if (newest.current !== mine || res?.status !== 200 || !isWindow(res.data)) return;
+    learn(res.data, new Set(late.map((a) => a.job_id)));
+    keep((prev) => (prev.data ? { ...prev, data: withExtra(prev.data) } : prev));
+  };
+
+  // The window it read, or null when there is none to draw.
+  const read = async (quietly: boolean): Promise<ScheduleWindow | null> => {
     newest.current += 1;
     const mine = newest.current;
+    if (!quietly) waiting.current = true;
+    const quiet = !waiting.current;
     flying.current = quiet ? 'quiet' : 'asked';
     outdated.current = false;
     owed.current = false;
-    if (!quiet) setHeld((prev) => ({ ...prev, state: 'reading' }));
+    if (!quiet) keep((prev) => ({ ...prev, state: 'reading' }));
     const sent = Date.now();
     let res: { status?: number; data?: unknown } | null | undefined;
     try {
@@ -160,36 +277,47 @@ export const useScheduleWindow = (chosen: string | null, days: number, guess: st
       for (let once = true; ; once = false) {
         // eslint-disable-next-line no-await-in-loop
         res = await api.get(SCHEDULE_URL, { params: { from, days } });
-        if (newest.current !== mine) return;
+        if (newest.current !== mine) return null;
         const now: string = res?.status === 200 && isWindow(res.data) ? res.data.today : day.current;
         day.current = now;
         if (!once || chosen !== null || weeks.mondayOf(now) === from) break;
         from = weeks.mondayOf(now);
       }
     } catch {
-      if (newest.current !== mine) return;
+      if (newest.current !== mine) return null;
       res = undefined;
     }
     flying.current = 'no';
     if (outdated.current) {
       owed.current = true;
       look.current();
-      return;
+      return null;
     }
-    if (res === null) return;
-    const data = res?.status === 200 && isWindow(res.data) ? res.data : null;
-    if (data) {
+    if (res === null) return null;
+    waiting.current = false;
+    const raw = res?.status === 200 && isWindow(res.data) ? res.data : null;
+    if (raw) {
       good.current = sent;
-      setHeld((prev) => ({ data, state: 'ready', opens: weeks.openingWeek(data) ?? (prev.data?.today === data.today ? prev.opens : null), old: false }));
-    } else if (quiet) setHeld((prev) => ({ ...prev, old: true }));
+      raw.jobs.forEach((j) => extra.current.delete(j.id));
+      const data = withExtra(raw);
+      keep((prev) => ({ data, state: 'ready', opens: weeks.openingWeek(data) ?? (prev.data?.today === data.today ? prev.opens : null), old: false }));
+      void readLate(raw, mine);
+      return data;
+    }
+    if (quiet) keep((prev) => ({ ...prev, old: true }));
     else {
       good.current = null;
-      setHeld((prev) => (res?.status === 404 ? { ...prev, data: null, state: 'gone' } : { ...prev, state: 'failed' }));
+      keep((prev) => (res?.status === 404 ? { ...prev, data: null, state: 'gone' } : { ...prev, state: 'failed' }));
     }
+    return null;
   };
   // The newest of both, for the listeners and for answers that come late.
   const now = useRef(read);
   now.current = read;
+  const isOld = useCallback(() => {
+    const time = Date.now();
+    return good.current === null || latest.current.old || time - good.current > FRESH_MS || time >= midnightAfter(good.current);
+  }, []);
   const look = useRef(() => {});
   look.current = () => {
     if (good.current === null || flying.current !== 'no') return;
@@ -223,22 +351,55 @@ export const useScheduleWindow = (chosen: string | null, days: number, guess: st
   }, [data]);
 
   const reread = useCallback(() => void now.current(false), []);
-  // Around a press of the owner's that is answered by the server.
+  // Read again, quietly: what is shown stays until the answer is there.
+  const refresh = useCallback(() => now.current(true), []);
+  const current = useCallback(() => latest.current.data, []);
+  // Around a press of the owner's that is answered by the server. R-17: any
+  // read under way is older than his press, also one he asked for himself.
   const pause = useCallback(() => {
     paused.current += 1;
-    if (flying.current === 'quiet') outdated.current = true;
+    if (flying.current !== 'no') outdated.current = true;
   }, []);
-  const resume = useCallback(() => {
+  // `again`: read the page again now, whatever was owed.
+  const resume = useCallback((again = false) => {
     paused.current -= 1;
-    if (paused.current === 0 && owed.current) look.current();
+    if (again && paused.current === 0) void now.current(true);
+    else if (paused.current === 0 && owed.current) look.current();
   }, []);
-  // The server's own answer to "Not needed", put into the window that is held.
-  const place = useCallback(
-    (jobId: string, machines: ScheduleJob['machines_to_place']) =>
-      setHeld((prev) =>
-        prev.data ? { ...prev, data: { ...prev.data, jobs: prev.data.jobs.map((j) => (j.id === jobId ? { ...j, machines_to_place: machines } : j)) } } : prev,
-      ),
-    [],
+  // The server's own answer, put into the window that is held.
+  const put = useCallback(
+    (change: (data: ScheduleWindow) => ScheduleWindow) => keep((prev) => (prev.data ? { ...prev, data: change(prev.data) } : prev)),
+    [keep],
   );
-  return { ...held, reread, place, pause, resume };
+  const take = useCallback(
+    (done: Pick<Done, 'jobs' | 'bookings'> & Partial<Done>) => {
+      done.jobs.filter((j) => extra.current.has(j.id)).forEach((job) => extra.current.set(job.id, { job, bookings: done.bookings.filter((b) => b.job_id === job.id) }));
+      put((prev) => withDone(prev, done));
+    },
+    [put],
+  );
+  const place = useCallback(
+    (jobId: string, machines: ScheduleJob['machines_to_place']) => put((prev) => ({ ...prev, jobs: prev.jobs.map((j) => (j.id === jobId ? { ...j, machines_to_place: machines } : j)) })),
+    [put],
+  );
+  // A job of a list that the days read do not hold: looked up on a day of it.
+  // Null: it could not be read.
+  const lookUp = useCallback(
+    async (jobId: string, onDay: string): Promise<ScheduleWindow | null> => {
+      const there = latest.current.data;
+      if (there?.jobs.some((j) => j.id === jobId)) return there;
+      let res: { status?: number; data?: unknown } | null | undefined;
+      try {
+        res = await readDays(onDay, 1);
+      } catch {
+        return null;
+      }
+      if (res?.status !== 200 || !isWindow(res.data) || !res.data.jobs.some((j) => j.id === jobId)) return null;
+      learn(res.data, new Set([jobId]));
+      put(withExtra);
+      return latest.current.data;
+    },
+    [put],
+  );
+  return { ...held, reread, refresh, current, isOld, take, put, place, lookUp, pause, resume };
 };

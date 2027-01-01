@@ -4,10 +4,11 @@
 // text. The sentence also shows beside a bar under the pointer or the focus,
 // because a narrow bar has room for a few letters only. No aria-label and no
 // title here: they would carry a crew's or a job's name into Sentry (R-4).
-import type { FC, ReactNode } from 'react';
+import { useEffect, useState, type FC, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Column } from './days';
 import { INK, type Tint } from './tints';
-import { S_OFF, S_TODAY, dayHead, dayHeadParts, dayOf, monthHead, numberHead, weekOf } from './texts';
+import { S_OFF, S_TODAY, addWords, dayHead, dayHeadParts, dayOf, monthHead, numberHead, weekOf } from './texts';
 
 export interface Cell {
   at: number;
@@ -20,14 +21,34 @@ export interface GridRow {
   lanes: Cell[][];
   // What is said under the bars, over the whole width.
   notes?: ReactNode;
+  // CON-8d: an empty cell of a day that can still be planned is a "+".
+  add?: { who: string; onAdd: (day: string) => void };
 }
 
-export type Tone = 'plain' | 'red';
+export type Tone = 'plain' | 'red' | 'amber';
 const TONE: Record<Tone, string> = {
   // The colours of its job (tints.ts).
   plain: 'border',
   red: 'border-2 border-red-600 bg-red-50 text-red-900',
+  // Past its finish (AM-577 C 1).
+  amber: 'border-2 border-dashed border-amber-500 bg-amber-100 text-amber-950',
 };
+
+// The sentence beside a bar. R-16: drawn on the page itself, not in the box
+// that scrolls, and pushed back where the screen ends.
+const TIP_WIDE = 288;
+const Tip: FC<{ at: { left: number; top: number }; children: string }> = ({ at, children }) =>
+  createPortal(
+    <div
+      data-tip
+      aria-hidden="true"
+      style={{ left: Math.max(8, Math.min(at.left, window.innerWidth - TIP_WIDE - 8)), top: at.top + 4, maxWidth: TIP_WIDE }}
+      className="no-print pointer-events-none fixed z-40 w-max rounded-lg bg-gray-900 px-3 py-2 text-sm text-white shadow-lg"
+    >
+      {children}
+    </div>,
+    document.body,
+  );
 
 export const BarBox: FC<{
   id: string;
@@ -39,9 +60,19 @@ export const BarBox: FC<{
   pointed?: boolean;
   // One narrow column: no room for a margin beside the words.
   tight?: boolean;
-  onOpen?: () => void;
+  // `part`: where in the bar it was pressed, 0 to 1; null with the keyboard.
+  onOpen?: (part: number | null) => void;
   children: ReactNode;
 }> = ({ id, tone, tint, sentence, before, after, pointed = false, tight = false, onOpen, children }) => {
+  const [tip, setTip] = useState<{ left: number; top: number } | null>(null);
+  const shown = tip !== null;
+  // The bar moves under it when the page or the grid is scrolled.
+  useEffect(() => {
+    if (!shown) return undefined;
+    const away = () => setTip(null);
+    window.addEventListener('scroll', away, true);
+    return () => window.removeEventListener('scroll', away, true);
+  }, [shown]);
   const cls = `flex min-h-10 w-full min-w-0 items-center gap-1 rounded-md ${tight ? 'px-0.5' : 'px-1.5'} py-1 text-left leading-tight [print-color-adjust:exact] ${TONE[tone]}`;
   const inside = (
     <span aria-hidden={onOpen ? true : undefined} className="flex w-full min-w-0 items-center gap-1">
@@ -50,26 +81,37 @@ export const BarBox: FC<{
       {after && <span className="shrink-0">›</span>}
     </span>
   );
-  const style = tone === 'red' ? undefined : { backgroundColor: tint.ground, borderColor: tint.edge, color: INK };
+  const style = tone !== 'plain' ? undefined : { backgroundColor: tint.ground, borderColor: tint.edge, color: INK };
   if (!onOpen)
     return (
       <div className={cls} style={style} data-tone={tone}>
         {inside}
       </div>
     );
+  const show = (bar: HTMLElement) => {
+    const box = bar.getBoundingClientRect();
+    setTip({ left: box.left, top: box.bottom });
+  };
   return (
     <button
       type="button"
       data-bar={id}
       data-tone={tone}
-      onClick={onOpen}
+      onClick={(e: MouseEvent<HTMLButtonElement>) => {
+        const box = e.currentTarget.getBoundingClientRect();
+        setTip(null);
+        onOpen(e.detail > 0 && box.width > 0 ? Math.min(Math.max((e.clientX - box.left) / box.width, 0), 0.999) : null);
+      }}
+      onPointerEnter={(e) => e.pointerType !== 'touch' && show(e.currentTarget)}
+      onPointerLeave={() => setTip(null)}
+      onFocus={(e) => e.currentTarget.matches(':focus-visible') && show(e.currentTarget)}
+      onBlur={() => setTip(null)}
       style={style}
-      className={`group relative cursor-pointer hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${cls} ${pointed ? 'ring-4 ring-red-300' : ''}`}
+      className={`cursor-pointer hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${cls} ${pointed ? 'ring-4 ring-red-300' : ''}`}
     >
       {inside}
-      <span className="sr-only group-hover:not-sr-only group-hover:pointer-events-none group-hover:absolute group-hover:left-0 group-hover:top-full group-hover:z-30 group-hover:mt-1 group-hover:w-max group-hover:max-w-72 group-hover:rounded-lg group-hover:bg-gray-900 group-hover:px-3 group-hover:py-2 group-hover:text-sm group-hover:text-white group-focus-visible:not-sr-only group-focus-visible:pointer-events-none group-focus-visible:absolute group-focus-visible:left-0 group-focus-visible:top-full group-focus-visible:z-30 group-focus-visible:mt-1 group-focus-visible:w-max group-focus-visible:max-w-72 group-focus-visible:rounded-lg group-focus-visible:bg-gray-900 group-focus-visible:px-3 group-focus-visible:py-2 group-focus-visible:text-sm group-focus-visible:text-white">
-        {sentence}
-      </span>
+      <span className="sr-only">{sentence}</span>
+      {tip && <Tip at={tip}>{sentence}</Tip>}
     </button>
   );
 };
@@ -78,6 +120,23 @@ const HEAD = 'border-b border-gray-200 bg-white px-1 py-1.5 text-center align-to
 const line = (c: Column) => (c.starts ? 'border-l-2 border-l-gray-300' : 'border-l border-l-gray-100');
 const ground = (c: Column) => (c.off !== null ? 'bg-gray-200' : c.today ? 'bg-blue-50' : '');
 
+// An empty cell: "+", with that row and that day (AM-581 3). Only the first of
+// a row takes the Tab key; the days can be changed in the panel.
+const AddCell: FC<{ words: string; first: boolean; onAdd: () => void }> = ({ words, first, onAdd }) => (
+  <button
+    type="button"
+    data-add
+    tabIndex={first ? 0 : -1}
+    onClick={onAdd}
+    className="flex min-h-10 w-full items-center justify-center rounded-md text-base text-gray-400 hover:bg-blue-50 hover:text-[var(--color-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+  >
+    <span aria-hidden="true">+</span>
+    <span className="sr-only">{words}</span>
+  </button>
+);
+
+// With more days than this, side by side, the heads take smaller letters (R-21).
+const MANY_DAYS = 24;
 // With more weeks than this a column has no room for "Jan 11" (R-2).
 const DATED_WEEKS = 18;
 
@@ -102,13 +161,14 @@ export const GridTable: FC<{ caption: string; corner: string; columns: Column[];
   // side by side.
   const grouped = byMonth || (!columns[0]?.week && groups.length > 1);
   const wide = columns.length > 8;
+  const small = columns.length > MANY_DAYS && !byMonth;
   const cornerCell = (
     <th scope="col" rowSpan={grouped ? 2 : 1} className={`${HEAD} left-0 top-0 text-left xl:z-20 ${wide ? 'sticky z-20' : ''}`}>
       <span className="sr-only">{corner}</span>
     </th>
   );
   const dayCells = columns.map((c) => (
-    <th key={c.first} scope="col" aria-current={c.today ? 'date' : undefined} className={`${HEAD} ${grouped ? 'xl:top-8' : 'xl:top-0'} ${line(c)} ${c.off !== null ? 'bg-gray-200!' : c.today ? 'bg-blue-100!' : ''} [print-color-adjust:exact]`}>
+    <th key={c.first} scope="col" aria-current={c.today ? 'date' : undefined} className={`${HEAD} ${small ? 'px-0! text-[10px]! tracking-tight' : ''} ${grouped ? 'xl:top-8' : 'xl:top-0'} ${line(c)} ${c.off !== null ? 'bg-gray-200!' : c.today ? 'bg-blue-100!' : ''} [print-color-adjust:exact]`}>
       {grouped ? (
         (byMonth ? [numberHead(c.first)] : dayHeadParts(c.first)).map((part) => (
           <span key={part} className="block">
@@ -172,6 +232,8 @@ export const GridTable: FC<{ caption: string; corner: string; columns: Column[];
         </thead>
         {rows.map((row) => {
           const lanes = row.lanes.length ? row.lanes : [[]];
+          const free = row.add && !paper ? columns.map((c, i) => !c.week && c.off === null && c.first >= now && !row.lanes.some((l) => l.some((x) => i >= x.at && i < x.at + x.wide))) : [];
+          const firstFree = free.indexOf(true);
           return (
             <tbody key={row.id} className="break-inside-avoid">
               {lanes.map((cells, laneNo) => (
@@ -194,7 +256,9 @@ export const GridTable: FC<{ caption: string; corner: string; columns: Column[];
                         {cell.node}
                       </td>
                     ) : (
-                      <td key={c.first} className={`${top} ${line(c)} ${ground(c)} h-12 [print-color-adjust:exact]`} />
+                      <td key={c.first} className={`${top} ${line(c)} ${ground(c)} h-12 [print-color-adjust:exact] ${laneNo === 0 && free[i] ? 'px-0.5 py-1 align-top' : ''}`}>
+                        {laneNo === 0 && free[i] && <AddCell words={addWords(row.add!.who, c.first, now)} first={i === firstFree} onAdd={() => row.add!.onAdd(c.first)} />}
+                      </td>
                     );
                   })}
                 </tr>

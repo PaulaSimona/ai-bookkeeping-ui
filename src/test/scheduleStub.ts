@@ -4,8 +4,10 @@
 // bad_window), setup_views.py (days-off/) and settings/ with plan_by. It
 // wraps the construction stand-in: every other address is answered there.
 // `on = false` is an older server: 404, and no plan_by in the settings.
-import type { Booking, Conflict, ConflictKind, ScheduleCrew, ScheduleJob, ScheduleMachine } from '@/hooks/useSchedule';
+// `changing = true` is the server of CON-8b (scheduleChangesStub.ts).
+import type { AskedJob, Booking, Conflict, ConflictKind, ScheduleCrew, ScheduleJob, ScheduleMachine } from '@/hooks/useSchedule';
 import type { ConstructionStub, Answer } from './constructionStub';
+import { ScheduleChanges } from './scheduleChangesStub';
 import { plusDays, touches, weekday, worksOn, type Span } from '@/views/accounting/schedule/days';
 
 export type StubBooking = Booking;
@@ -28,6 +30,8 @@ const refusal = (status: number, code: string, detail: string): Answer => ({ sta
 
 export class ScheduleStub {
   on = true;
+  changing = false;
+  changes = new ScheduleChanges(this);
   today = '2027-01-06';
   // Every request of the schedule's own: "GET /schedule/?from=…&days=…".
   sent: string[] = [];
@@ -52,6 +56,13 @@ export class ScheduleStub {
     const machine = { id: uuid('3ac0'), name, status };
     this.of().machines.push(machine);
     return machine;
+  }
+  newId() {
+    return uuid('b00c');
+  }
+  // A job in the window's shape.
+  jobAnswer({ project_id: _, ...job }: StubJob): ScheduleJob {
+    return this.changing ? { ...job, site_address: job.site_address ?? '', seen: this.changes.word(job.id) } : job;
   }
   // `crew`: booked from the start to the finish, as the first schedule does.
   job(name: string, start: string, finish: string | null, crew?: ScheduleCrew | null, over: Partial<StubJob> = {}) {
@@ -168,7 +179,14 @@ export class ScheduleStub {
     const without = o.jobs.filter((j) => j.status === 'open' && !j.planned_start);
     const why = (j: StubJob) =>
       j.finish_date === null || j.finish_date < this.today ? ('finish' as const) : (Date.parse(j.finish_date) - Date.parse(j.start_date)) / 86_400_000 >= 731 ? ('too_long' as const) : null;
-    const asked = without.filter((j) => why(j)).map((j) => ({ job_id: j.id, job_number: j.job_number, job_name: j.job_name, ask: why(j) }));
+    const asked = without.filter((j) => why(j)).map((j) => ({ job_id: j.id, job_number: j.job_number, job_name: j.job_name, ask: why(j) as AskedJob['ask'], ...({} as Partial<AskedJob>) }));
+    // CON-8b: an open job past its finish is never silent.
+    if (this.changing)
+      for (const j of o.jobs.filter((x) => x.status === 'open' && x.planned_start && x.finish_date !== null && x.finish_date < this.today))
+        asked.push({
+          job_id: j.id, job_number: j.job_number, job_name: j.job_name, ask: 'past_finish', finish_date: j.finish_date!,
+          booking_ids: o.bookings.filter((b) => b.job_id === j.id && b.last_day >= j.finish_date!).map((b) => b.id),
+        });
     const soon = { from: this.today, to: plusDays(this.today, 27) };
     return {
       status: 200,
@@ -180,12 +198,12 @@ export class ScheduleStub {
           machines: o.machines.filter((m) => m.status !== 'retired' || bookings.some((b) => b.machine_id === m.id)),
           jobs: o.jobs
             .filter((j) => touches(j.start_date, j.status === 'closed' ? j.closed_on : j.finish_date, span) || bookings.some((b) => b.job_id === j.id))
-            .map(({ project_id: _, ...j }) => j),
+            .map((j) => this.jobAnswer(j)),
           bookings,
           conflicts: this.conflicts(o, span),
           ahead: this.conflicts(o, soon).map(({ kind, first_day, last_day }) => ({ kind, first_day, last_day })),
           asked,
-          first: { without: without.length, ready: without.length - asked.length },
+          first: { without: without.length, ready: without.length - asked.filter((a) => a.ask !== 'past_finish').length },
         }),
       ),
     };
@@ -202,13 +220,16 @@ export class ScheduleStub {
       if (method === 'PATCH' && typeof plan === 'string') this.of().plan_by = plan;
       return { status: 200, data: { ...(a.data as object), plan_by: this.of().plan_by, today: this.today } };
     }
-    if (!/^\/(schedule|days-off)\//.test(path)) return null;
+    const jobsOwn = this.changing && method === 'PATCH' && /^\/jobs\/[^/]+\/$/.test(path);
+    if (!/^\/(schedule|days-off)\//.test(path) && !jobsOwn) return null;
     const q = new URLSearchParams(params as Record<string, string>).toString();
     this.sent.push(`${method} ${path}${q ? `?${q}` : ''}`);
     if (!this.on) return { status: 404, data: { detail: 'Not found.' } };
     const org = this.cs.orgs[this.activeOrg() ?? 'org-1'];
     if (org?.role !== 'owner' || !org.settings?.enabled) return { status: 403, data: { detail: 'Only the organization owner can use construction setup.' } };
     const o = this.of();
+    const change = this.changing ? this.changes.handle(method, path, body) : null;
+    if (change) return change;
     let m: RegExpMatchArray | null;
     if (path === '/schedule/' && method === 'GET') return this.window(params);
     if (path === '/schedule/first/' && method === 'POST') {

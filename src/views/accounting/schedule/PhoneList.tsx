@@ -1,14 +1,14 @@
-// CON-8c — the page under 768 px (trace 8.3): no grid, a list from the same
+// CON-8c, CON-8d — the page under 768 px (trace 8.3): no grid, a list from the same
 // answer, one card at a time. Each line is a button of 44 px or more.
 import type { FC, ReactNode } from 'react';
 import type { Booking, ScheduleJob } from '@/hooks/useSchedule';
 import { useState } from 'react';
 import { button2Cls } from '@/views/accounting/construction/parts';
-import { jobEnd } from './days';
-import { MachineState, NeedsDate, NoCrews, Panel, SetupLink, jobSentence } from './Cards';
-import { AmberWords, Grey, bookingSentence, crewAmber, crewsOf, crewsOn, jobNotes, jobOf, jobsOf, machinesOf, redHere, type Model } from './model';
+import { jobEnd, plusDays } from './days';
+import { MachineState, NeedsDate, NoCrews, Panel, SetupLink, jobSentence, openBooking, openJobBar } from './Cards';
+import { AmberWords, Grey, bookingSentence, crewAmber, crewsOf, crewsOn, isLate, jobNotes, jobOf, jobsOf, machinesOf, redHere, smallButton, tintFor, type Model } from './model';
 import * as T from './texts';
-import { tintOf, type Tint } from './tints';
+import type { Tint } from './tints';
 
 export type Tab = 'crews' | 'equipment' | 'jobs';
 export const TABS: { tab: Tab; words: string }[] = [
@@ -17,15 +17,15 @@ export const TABS: { tab: Tab; words: string }[] = [
   { tab: 'jobs', words: T.S_JOBS },
 ];
 
-const Line: FC<{ id: string; red: boolean; tint: Tint; pointed: boolean; sentence: string; onOpen: () => void; children: ReactNode }> = ({ id, red, tint, pointed, sentence, onOpen, children }) => (
+const Line: FC<{ id: string; red: boolean; amber?: boolean; tint: Tint; pointed: boolean; sentence: string; onOpen: () => void; children: ReactNode }> = ({ id, red, amber = false, tint, pointed, sentence, onOpen, children }) => (
   <button
     type="button"
     data-bar={id}
-    data-tone={red ? 'red' : 'plain'}
+    data-tone={red ? 'red' : amber ? 'amber' : 'plain'}
     onClick={onOpen}
-    style={red ? undefined : { backgroundColor: tint.ground, borderColor: tint.edge }}
+    style={red || amber ? undefined : { backgroundColor: tint.ground, borderColor: tint.edge }}
     className={`mt-2 flex min-h-12 w-full items-center gap-2 rounded-lg px-3 py-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] ${
-      red ? 'border-2 border-red-600 bg-red-50' : 'border'
+      red ? 'border-2 border-red-600 bg-red-50' : amber ? 'border-2 border-dashed border-amber-500 bg-amber-100' : 'border'
     } ${pointed ? 'ring-4 ring-red-300' : ''}`}
   >
     <span className="sr-only">{sentence}</span>
@@ -40,20 +40,24 @@ const Line: FC<{ id: string; red: boolean; tint: Tint; pointed: boolean; sentenc
 
 const BookingLines: FC<{ m: Model; bookings: Booking[]; who: string }> = ({ m, bookings, who }) => {
   if (!bookings.length) return <p className="mt-1 text-base text-gray-500">{T.S_FREE}</p>;
-  const order = [...bookings].sort((a, b) => a.first_day.localeCompare(b.first_day) || (a.start_time ?? '').localeCompare(b.start_time ?? ''));
+  // A booking that goes on past its job's finish is one line, in amber.
+  const gone = new Set(bookings.filter((b) => isLate(m, b)).map((b) => b.id));
+  const order = bookings.filter((b) => isLate(m, b) || !gone.has(b.id)).sort((a, b) => a.first_day.localeCompare(b.first_day) || (a.start_time ?? '').localeCompare(b.start_time ?? ''));
   return (
     <>
       {order.map((b) => {
         const job = jobOf(m, b.job_id);
         const red = redHere(m, b);
         const hours = T.hoursOf(b, m.byHour);
+        const late = isLate(m, b);
         return (
-          <Line key={b.id} id={b.id} red={red.length > 0} tint={tintOf(job?.job_number ?? '')} pointed={m.pointed.includes(b.id)} sentence={bookingSentence(m, b, who)} onOpen={() => m.openJob(b.job_id)}>
+          <Line key={b.id} id={b.id} red={red.length > 0} amber={late} tint={tintFor(m, job)} pointed={m.pointed.includes(b.id)} sentence={bookingSentence(m, b, who)} onOpen={() => openBooking(m, b)}>
             <span className="block break-words text-base font-semibold text-gray-900">{job ? T.jobTitle(job) : ''}</span>
             <span className="block text-sm text-gray-700">
-              {T.longSpanOf(b.first_day, b.last_day, m.now)}
+              {late ? T.finishWas(plusDays(b.first_day, -1), m.now) : T.longSpanOf(b.first_day, b.last_day, m.now)}
               {hours && `, ${hours}`}
             </span>
+            {late && <span className="block text-sm font-bold text-amber-900">{T.S_PAST_FINISH}</span>}
             {red.map((c, i) => (
               <span key={i} className="block text-sm font-bold text-red-700">
                 {T.barWord(c, m.data)}, {T.longSpanOf(c.first_day, c.last_day, m.now)}
@@ -72,6 +76,18 @@ const Block: FC<{ head: ReactNode; children: ReactNode }> = ({ head, children })
     {children}
   </li>
 );
+// "+" beside the name (AM-581 3): from today on, or from the first day shown.
+const AddButton: FC<{ m: Model; who: string; onAdd: (day: string) => void }> = ({ m, who, onAdd }) => {
+  const day = m.columns.find((c) => c.off === null && c.last >= m.now)?.first;
+  if (!day) return null;
+  const from = day > m.now ? day : m.now;
+  return (
+    <button type="button" data-add className={`${smallButton} ml-auto px-4 text-xl leading-none`} onClick={() => onAdd(from)}>
+      <span aria-hidden="true">+</span>
+      <span className="sr-only">{T.addWords(who, from, m.now)}</span>
+    </button>
+  );
+};
 const Name: FC<{ children: ReactNode }> = ({ children }) => <h3 className="min-w-0 break-words text-lg font-semibold text-gray-900">{children}</h3>;
 
 const JobBlock: FC<{ m: Model; job: ScheduleJob }> = ({ m, job }) => {
@@ -79,7 +95,7 @@ const JobBlock: FC<{ m: Model; job: ScheduleJob }> = ({ m, job }) => {
   const notes = jobNotes(m, job);
   return (
     <li className="py-3 first:pt-1 last:pb-1">
-      <Line id={job.id} red={false} tint={tintOf(job.job_number)} pointed={m.pointed.includes(job.id)} sentence={jobSentence(m, job)} onOpen={() => m.openJob(job.id)}>
+      <Line id={job.id} red={false} tint={tintFor(m, job)} pointed={m.pointed.includes(job.id)} sentence={jobSentence(m, job)} onOpen={() => openJobBar(m, job)}>
         <span className="block break-words text-base font-semibold text-gray-900">{T.jobTitle(job)}</span>
         <span className="block text-sm text-gray-700">{T.jobDays(job, jobEnd(job), m.now)}</span>
         {crews.length > 0 && <span className="block text-sm text-gray-700">{crews.join(', ')}</span>}
@@ -125,6 +141,7 @@ export const PhoneList: FC<{ m: Model; tab: Tab; onTab: (tab: Tab) => void }> = 
                       <div className="flex flex-wrap items-center gap-2">
                         <Name>{label}</Name>
                         {amber ? <AmberWords>{amber}</AmberWords> : crew.active ? <span className="text-sm text-gray-500">{T.people(crew.people)}</span> : <Grey>{T.S_ARCHIVED}</Grey>}
+                        {m.open && m.canAdd && crew.active && <AddButton m={m} who={label} onAdd={(day) => m.open!.add({ crew_id: crew.id }, day)} />}
                       </div>
                     }
                   >
@@ -155,6 +172,7 @@ export const PhoneList: FC<{ m: Model; tab: Tab; onTab: (tab: Tab) => void }> = 
                         <div className="flex flex-wrap items-center gap-2">
                           <Name>{machine.name}</Name>
                           <MachineState m={m} id={machine.id} status={machine.status} />
+                          {m.open && m.canAdd && machine.status !== 'retired' && <AddButton m={m} who={machine.name} onAdd={(day) => m.open!.add({ machine_id: machine.id }, day)} />}
                         </div>
                       }
                     >

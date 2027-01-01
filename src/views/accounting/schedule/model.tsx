@@ -6,6 +6,8 @@ import { Hidden, button2Cls, linkCls } from '@/views/accounting/construction/par
 import type { AskedJob, Booking, Conflict, ScheduleCrew, ScheduleJob, ScheduleWindow } from '@/hooks/useSchedule';
 import { jobEnd, lanesOf, plusDays, redOf, touches, worksWithin, type Bar, type Column, type Span, type View } from './days';
 import * as T from './texts';
+import { tintOf, type Tint } from './tints';
+import type { Label } from './changes';
 
 export interface Model {
   data: ScheduleWindow;
@@ -16,12 +18,33 @@ export interface Model {
   now: string;
   byHour: boolean;
   crewLabel: (id: string) => string;
+  // A crew or a machine by its name.
+  label: Label;
   // The conflicts that touch the days shown.
   conflicts: Conflict[];
   pointed: string[];
   openJob: (jobId: string, dates?: boolean) => void;
   putAway: (job: ScheduleJob) => void;
   busy: boolean;
+  tints: Map<string, Tint>;
+  // The crews of the jobs past their finish, from there to today (drawn only).
+  late: Booking[];
+  // The foremen of each crew, for the paper.
+  foremen: Map<string, string[]>;
+  // There is an open job to choose in the days that are held: else no "+".
+  canAdd: boolean;
+  // What opens the panel; null on an older server, where a bar opens its job.
+  open: Opens | null;
+}
+export interface Opens {
+  // `day`: the day of the bar that was pressed, when the grid knows it.
+  booking: (b: Booking, day?: string) => void;
+  job: (jobId: string) => void;
+  // Another finish for a job of a list; `hint`: a day on which it is there.
+  until: (jobId: string, hint?: string) => void;
+  place: (jobId: string) => void;
+  // An empty cell, or the "+" beside a name.
+  add: (who: { crew_id: string } | { machine_id: string }, day: string) => void;
 }
 
 const byName = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
@@ -30,10 +53,12 @@ export const jobOf = (m: Model, jobId: string) => m.data.jobs.find((j) => j.id =
 export const lanesFor = (m: Model, bookings: Booking[]): Bar[][] => lanesOf(bookings, m.columns, m.off);
 // Who works in the days shown, not whose booking only touches them (R-12).
 const worksHere = (m: Model) => (b: Booking) => worksWithin(b, m.span.from, m.span.to, m.off);
-export const redHere = (m: Model, b: Booking, span: Span = m.span) => redOf(m.conflicts, b, span, m.data.bookings, m.off);
+export const redHere = (m: Model, b: Booking, span: Span = m.span) => redOf(m.conflicts, b, span, m.data.bookings, m.off, m.byHour);
+export const isLate = (m: Model, b: Booking) => m.late.includes(b);
+export const tintFor = (m: Model, job: ScheduleJob | undefined): Tint => (job && m.tints.get(job.id)) || tintOf(job?.job_number ?? '');
 export const crewsOf = (m: Model): { crew: ScheduleCrew; label: string; bookings: Booking[] }[] =>
   m.data.crews
-    .map((crew) => ({ crew, label: m.crewLabel(crew.id), bookings: m.data.bookings.filter((b) => b.crew_id === crew.id).filter(worksHere(m)) }))
+    .map((crew) => ({ crew, label: m.crewLabel(crew.id), bookings: [...m.data.bookings, ...m.late].filter((b) => b.crew_id === crew.id).filter(worksHere(m)) }))
     .filter((r) => r.crew.active || r.bookings.length > 0)
     .sort((a, b) => byName(a.label, b.label));
 export const machinesOf = (m: Model) =>
@@ -46,7 +71,7 @@ export const machinesOf = (m: Model) =>
 // The jobs of the days shown; a job that is asked for a date stands in its
 // own group and is named once.
 export const jobsOf = (m: Model): ScheduleJob[] => {
-  const asked = new Set(m.data.asked.map((a) => a.job_id));
+  const asked = new Set(needDate(m.data).map((a) => a.job_id));
   return m.data.jobs.filter((j) => !asked.has(j.id) && (touches(j.start_date, jobEnd(j), m.span) || m.data.bookings.some((b) => b.job_id === j.id && touches(b.first_day, b.last_day, m.span))));
 };
 export const crewsOn = (m: Model, job: ScheduleJob): string[] => {
@@ -54,18 +79,27 @@ export const crewsOn = (m: Model, job: ScheduleJob): string[] => {
   return [...ids].map(m.crewLabel).sort(byName);
 };
 
+// The machines booked on the job of this booking in the days of the sheet.
+export const machinesWith = (m: Model, booking: Booking): string[] => {
+  const ids = new Set(m.data.bookings.filter((b) => b.machine_id !== null && b.job_id === booking.job_id).filter(worksHere(m)).map((b) => b.machine_id));
+  return m.data.machines.filter((x) => ids.has(x.id)).map((x) => x.name).sort(byName);
+};
+
 // The jobs that need a date: those the server asks about, and a job on the
-// schedule whose finish was taken away (R-7).
+// schedule whose finish was taken away (R-7). A job past its finish has one:
+// it stands in a list of its own (AM-577 C 1).
+export const needDate = (data: ScheduleWindow): AskedJob[] => data.asked.filter((a) => a.ask !== 'past_finish');
 export const askedOf = (m: Model): AskedJob[] => {
-  const known = new Set(m.data.asked.map((a) => a.job_id));
+  const known = new Set(needDate(m.data).map((a) => a.job_id));
   const lost = m.data.jobs.filter((j) => j.status === 'open' && j.finish_date === null && !known.has(j.id));
-  return [...m.data.asked, ...lost.map((j) => ({ job_id: j.id, job_number: j.job_number, job_name: j.job_name, ask: 'finish' as const }))];
+  return [...needDate(m.data), ...lost.map((j) => ({ job_id: j.id, job_number: j.job_number, job_name: j.job_name, ask: 'finish' as const }))];
 };
 
 // "Crew 2 on 27-001 Maple St, Mon Jan 4 to Fri Jan 15. Crew 2 on two jobs, Tue Jan 12."
 export const bookingSentence = (m: Model, b: Booking, who: string): string => {
   const job = jobOf(m, b.job_id);
   const hours = T.hoursOf(b, m.byHour);
+  if (job && isLate(m, b)) return `${who} on ${T.jobTitle(job)}, ${T.S_PAST_FINISH}. ${T.finishWas(plusDays(b.first_day, -1), m.now)}`;
   const wrong = redHere(m, b).map((c) => T.conflictWords(c, m.data, m.crewLabel));
   return [`${who} on ${job ? T.jobTitle(job) : 'a job'}, ${T.longSpanOf(b.first_day, b.last_day, m.now)}${hours ? `, ${hours}` : ''}${job?.status === 'closed' ? ', closed' : ''}`, ...wrong].join('. ') + '.';
 };
@@ -100,7 +134,7 @@ export const Grey: FC<{ children: ReactNode }> = ({ children }) => (
   <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-sm font-medium text-gray-600">{children}</span>
 );
 
-const smallButton = `${button2Cls} bg-white`;
+export const smallButton = `${button2Cls} bg-white`;
 // 44 px to press on a phone, a small link to look at.
 const smallLink = `${linkCls} inline-flex min-h-6 items-center text-sm max-md:min-h-11`;
 // A button named by its own words and the job's (never an aria-label: R-4).
@@ -131,13 +165,14 @@ export const jobNotes = (m: Model, job: ScheduleJob): ReactNode => {
       {place.length > 0 && (
         <span className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-gray-600">{T.toPlaceWords(place)}</span>
+          {m.open && <JobButton link words={T.S_PLACE} title={T.jobTitle(job)} off={m.busy} onPress={() => m.open!.place(job.id)} />}
           <JobButton link words={T.S_NOT_NEEDED} title={T.jobTitle(job)} off={m.busy} onPress={() => m.putAway(job)} />
         </span>
       )}
       {until && (
         <span className="flex flex-wrap items-center gap-2">
           <Amber>{T.S_NEEDS_DATE}</Amber>
-          <JobButton words={T.S_UNTIL_WHEN} title={T.jobTitle(job)} onPress={() => m.openJob(job.id, true)} />
+          <JobButton words={T.S_UNTIL_WHEN} title={T.jobTitle(job)} onPress={() => (m.open ? m.open.until(job.id) : m.openJob(job.id, true))} />
         </span>
       )}
       {planned && <span className="text-sm text-gray-500">{planned}</span>}

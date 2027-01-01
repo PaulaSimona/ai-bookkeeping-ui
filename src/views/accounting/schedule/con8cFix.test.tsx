@@ -379,13 +379,32 @@ describe('A 4 and A 5: the small ones', () => {
     expect(cell.colSpan).toBe(6);
   });
 
+  // R-16 moved the sentence out of the box that scrolls: no longer a set of
+  // classes, so the two ways to it are held against each other as they show.
   it('R-10: the whole sentence shows under the focus of the keyboard too', async () => {
     w.ss.job('Maple St', '2027-01-04', '2027-01-08', w.ss.crew('Crew 1'));
     renderSchedule();
-    const sentence = within(bars(await card('Crews'))[0]).getByText(/^Crew 1 on 27-001/);
-    const under = (state: string) => sentence.className.split(' ').filter((c) => c.startsWith(`${state}:`)).map((c) => c.slice(state.length + 1));
-    expect(under('group-hover').length).toBeGreaterThan(5);
-    expect(under('group-focus-visible')).toEqual(under('group-hover'));
+    const bar = bars(await card('Crews'))[0];
+    const beside = () => document.querySelector<HTMLElement>('[data-tip]');
+    expect(beside()).toBeNull();
+    fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+    const [words, cls] = [beside()!.textContent, beside()!.className];
+    expect(words).toMatch(/^Crew 1 on 27-001 Maple St, Mon Jan 4 to Fri Jan 8/);
+    fireEvent.pointerLeave(bar);
+    expect(beside()).toBeNull();
+    // The keyboard: the browser says :focus-visible.
+    const real = bar.matches.bind(bar);
+    bar.matches = (q: string) => q === ':focus-visible' || real(q);
+    fireEvent.focus(bar);
+    expect([beside()!.textContent, beside()!.className]).toEqual([words, cls]);
+    // R-16: on the page itself, in no box that could cut it.
+    expect(beside()!.parentElement).toBe(document.body);
+    expect(cls.split(' ')).toEqual(expect.arrayContaining(['fixed', 'bg-gray-900', 'pointer-events-none', 'no-print']));
+    fireEvent.scroll(window);
+    expect(beside()).toBeNull();
+    fireEvent.focus(bar);
+    fireEvent.blur(bar);
+    expect(beside()).toBeNull();
   });
 
   it('R-12: a booking whose first days nobody works has no "‹", and the phone does not list it in the week before', async () => {

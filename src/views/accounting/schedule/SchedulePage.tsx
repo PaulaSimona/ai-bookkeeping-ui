@@ -1,6 +1,8 @@
-// CON-8c — /accounting/schedule: who is where this week, and what is wrong
-// (AM-571, AM-573 6; trace PART 8). For reading: until CON-8d nothing here
-// changes a booking, a press on a bar opens the job.
+// CON-8c, CON-8d — /accounting/schedule: who is where this week, what is wrong,
+// and every change of it (AM-571, AM-573 6, AM-581; trace PART 8). A press on a
+// bar opens one panel (Panels.tsx); a change is done and can be undone
+// (useChanges.ts, ChangeLine.tsx). On an older server the page reads, and a
+// press on a bar opens the job.
 //
 // Who: the owner of a company with construction on (EstimatesGate, the same
 // rule and the same shared settings read), on a server that has the schedule
@@ -16,16 +18,21 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { WIDE_QUERY } from '@/components/Layout/PhoneMenu';
 import { companyToday, CREWS_URL, useConstructionList, useConstructionSettings, type Crew, type PlanBy } from '@/hooks/useConstructionSetup';
 import { isJob, projectPath, readJob } from '@/hooks/useJobs';
-import { machinesNotNeeded, makeFirstSchedule, useScheduleWindow, type Conflict, type ScheduleJob, type ScheduleWindow } from '@/hooks/useSchedule';
+import { machinesNotNeeded, makeFirstSchedule, useScheduleWindow, type Booking, type Conflict, type ScheduleJob, type ScheduleWindow } from '@/hooks/useSchedule';
 import { DENIED_PATH } from '@/views/accounting/construction/ConstructionSetupPage';
 import { button2Cls, linkCls, readSetupRefusal, useOneWrite } from '@/views/accounting/construction/parts';
 import { EstimatesGate } from '@/views/accounting/estimates/EstimatesGate';
 import { CrewsGrid, WideCards } from './Cards';
-import { askDays, columnsOf, daysOffOf, isDay, mondayOf, noJobAtAll, openingWeek, plusDays, shownSpan, stepDays, touches, weekday, type Span, type View } from './days';
-import type { Model } from './model';
+import { ChangeLine } from './ChangeLine';
+import { later, plainLine, undo, type Label, type Next, type Who } from './changes';
+import { askDays, canChange, columnsOf, daysOffOf, isDay, jobsToday, lateBookings, mondayOf, noJobAtAll, openingWeek, plusDays, shownSpan, stepDays, touches, weekday, type Span, type View } from './days';
+import type { Model, Opens } from './model';
+import { Panels, type PanelAt } from './Panels';
 import { PhoneList, TABS, type Tab } from './PhoneList';
 import * as T from './texts';
+import { tintsFor } from './tints';
 import { NeedsLine, PlanQuestion, type Pointed } from './TopLines';
+import { useChanges } from './useChanges';
 
 export const SCHEDULE_PATH = '/accounting/schedule';
 
@@ -60,7 +67,6 @@ const usePrinting = (): boolean => {
 
 const WEEKS = { mondayOf, openingWeek };
 
-type Said = { words: string; bad: boolean } | null;
 type Res = { status?: number; data?: any } | null | undefined;
 
 // What is wrong → where it is shown.
@@ -76,7 +82,7 @@ const Schedule: FC = () => {
   const wide = useWide();
   const printing = usePrinting();
   const write = useOneWrite();
-  const [said, setSaid] = useState<Said>(null);
+  const [panel, setPanel] = useState<PanelAt | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [goal, setGoal] = useState<Pointed | null>(null);
   const [pointed, setPointed] = useState<string[]>([]);
@@ -95,7 +101,8 @@ const Schedule: FC = () => {
   const asked = params.get('from');
   const chosen = isDay(asked) ? mondayOf(asked) : null;
   const guess = companyToday(settings);
-  const { data, state, opens, old, reread, place, pause, resume } = useScheduleWindow(chosen, askDays(view), guess, WEEKS);
+  const reading = useScheduleWindow(chosen, askDays(view), guess, WEEKS);
+  const { data, state, opens, old, reread, refresh, current, place, lookUp, pause, resume } = reading;
   const today = data?.today ?? guess;
   // Before the first answer nobody knows who works on a weekend.
   const home = opens ?? (weekday(today) < 5 ? mondayOf(today) : null);
@@ -122,11 +129,27 @@ const Schedule: FC = () => {
 
   // ── What is drawn ──
   const nameless = !!data?.crews.some((c) => c.name === '');
-  const crews = useConstructionList<Crew>(CREWS_URL, nameless);
+  // A week without a job says no `seen`: what the server once said of itself stays.
+  const newer = useRef(false);
+  if (data && canChange(data)) newer.current = true;
+  const changes = !!data && newer.current;
+  // The names of crews without one; and the foremen, for the paper.
+  // Once asked for they stay: while the paper is laid out the browser says
+  // "not wide", and the foremen would be gone from it.
+  const wantsForemen = useRef(false);
+  if (changes && wide) wantsForemen.current = true;
+  const crews = useConstructionList<Crew>(CREWS_URL, nameless || (changes && wantsForemen.current));
+  const foremen = useMemo(() => new Map(crews.items.map((c) => [c.id, c.members.filter((p) => p.role === 'foreman' && !p.active_to).map((p) => p.full_name)])), [crews.items]);
   const crewLabel = useCallback(
     (id: string) => data?.crews.find((c) => c.id === id)?.name || crews.items.find((c) => c.id === id)?.display_name || T.S_NAMELESS,
     [data, crews.items],
   );
+  const label = useCallback<Label>(
+    (who) => ('crew_id' in who ? crewLabel(who.crew_id) : data?.machines.find((x) => x.id === who.machine_id)?.name ?? 'A machine'),
+    [crewLabel, data],
+  );
+  const { run, runInLine, line, setLine, moved } = useChanges(reading, write, label);
+  const say = (words: string | null, bad = false) => setLine(words === null ? null : plainLine(words, bad));
   const span: Span = shownSpan(view, from, data);
   const held: ScheduleWindow | null = data && state !== 'failed' && data.from <= span.from && data.to >= span.to ? data : null;
 
@@ -135,7 +158,8 @@ const Schedule: FC = () => {
     if (opening.current) return;
     opening.current = true;
     pause();
-    setSaid({ words: T.S_OPENING, bad: false });
+    setPanel(null);
+    say(T.S_OPENING);
     let res: Res;
     try {
       res = (await readJob(jobId)) as Res;
@@ -146,7 +170,7 @@ const Schedule: FC = () => {
     if (!alive.current) return;
     if (res?.status === 200 && isJob(res.data)) navigate(`${projectPath(res.data.project_id)}${dates ? '?row=crew' : ''}`);
     else {
-      setSaid(res === null ? null : { words: T.S_OPEN_FAILED, bad: true });
+      say(res === null ? null : T.S_OPEN_FAILED, true);
       resume();
     }
   };
@@ -158,26 +182,26 @@ const Schedule: FC = () => {
       return call();
     });
   const refused = (res: Res, fallback: string) => {
-    setSaid({ words: res ? readSetupRefusal(res, fallback).banner ?? fallback : T.S_NO_ANSWER, bad: true });
+    say(res ? readSetupRefusal(res, fallback).banner ?? fallback : T.S_NO_ANSWER, true);
     reread();
   };
   const makeFirst = async () => {
-    setSaid(null);
+    say(null);
     const res = await send(() => makeFirstSchedule() as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) {
-      setSaid({ words: T.madeWords(res.data.made, res.data.more === true), bad: false });
+      say(T.madeWords(res.data.made, res.data.more === true));
       reread();
     } else refused(res, T.S_FIRST_FAILED);
     resume();
   };
   const putAway = async (job: ScheduleJob) => {
-    setSaid(null);
+    say(null);
     const res = await send(() => machinesNotNeeded(job.id) as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) {
       place(job.id, res.data.machines_to_place ?? []);
-      setSaid({ words: T.putAwayWords(job), bad: false });
+      say(T.putAwayWords(job));
     } else refused(res, T.S_NOT_NEEDED_FAILED);
     resume();
   };
@@ -186,11 +210,67 @@ const Schedule: FC = () => {
     const res = await send(() => save({ plan_by }) as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) reread();
-    else {
+    else if (!res) {
+      // R-20: no answer came, and it may be saved: the page says what the
+      // server has; the question goes when it has his answer.
+      setPlanError(T.S_NO_ANSWER);
+      await refresh();
+    } else {
       const refusal = readSetupRefusal(res, T.S_PLAN_FAILED, ['plan_by']);
       setPlanError(refusal.fields.plan_by ?? refusal.banner ?? T.S_PLAN_FAILED);
     }
     resume();
+  };
+
+  // ── The panel (CON-8d) ──
+  // A job of a list may lie outside the days that are held: it is looked up
+  // on a day of it; without one, the job itself says its days.
+  const openListed = async (jobId: string, hint?: string) => {
+    if (opening.current) return;
+    if (!current()?.jobs.some((j) => j.id === jobId)) {
+      opening.current = true;
+      say(T.S_OPENING);
+      let day = hint;
+      try {
+        if (!day) {
+          const res = (await readJob(jobId)) as Res;
+          day = res?.status === 200 ? res.data.finish_date ?? res.data.start_date : undefined;
+        }
+      } catch {
+        day = undefined;
+      }
+      const there = day ? await lookUp(jobId, day) : null;
+      opening.current = false;
+      if (!alive.current) return;
+      say(there ? null : T.S_OPEN_FAILED, true);
+      if (!there) return;
+    }
+    setPanel({ what: 'until', jobId });
+  };
+  const opens8d: Opens = {
+    booking: (b: Booking, day?: string) => setPanel({ what: 'booking', bookingId: b.id, day }),
+    job: (jobId) => setPanel({ what: 'job', jobId }),
+    until: (jobId, hint) => void openListed(jobId, hint),
+    place: (jobId) => setPanel({ what: 'place', jobId }),
+    add: (who: Who, day: string) => setPanel({ what: 'add', who, day }),
+  };
+  // "Move Oak Ave 1 day later too": that job may lie outside the days held.
+  const moveNext = async (next: Next) => {
+    if (write.busy || opening.current) return;
+    opening.current = true;
+    const there = [];
+    for (const job of next.jobs) {
+      // eslint-disable-next-line no-await-in-loop
+      there.push(await lookUp(job.id, job.onDay));
+    }
+    opening.current = false;
+    const now = current();
+    if (!alive.current) return;
+    if (!now || there.some((x) => x === null)) {
+      setLine((l) => l && { ...l, problem: T.S_NOT_READ });
+      return;
+    }
+    await runInLine(later(now, next.jobs.map((j) => j.id), next.days));
   };
 
   // A chip: the window goes to its week, then the bars it names are outlined
@@ -215,7 +295,8 @@ const Schedule: FC = () => {
     bar?.scrollIntoView?.({ block: 'center' });
   }, [goal, held, span, tab]);
 
-  const model = useMemo<Omit<Model, 'openJob' | 'putAway' | 'busy'> | null>(() => {
+  const tints = useMemo(() => tintsFor(held?.jobs ?? [], held?.bookings ?? []), [held]);
+  const model = useMemo<Omit<Model, 'openJob' | 'putAway' | 'busy' | 'open'> | null>(() => {
     if (!held) return null;
     const shown = { from: span.from, to: span.to };
     return {
@@ -227,13 +308,19 @@ const Schedule: FC = () => {
       now: held.today,
       byHour: held.plan_by === 'hour',
       crewLabel,
+      label,
+      tints,
+      foremen,
+      late: lateBookings(held),
+      canAdd: held.jobs.some((j) => j.status === 'open' && !!j.seen),
       conflicts: held.conflicts.filter((c) => touches(c.first_day, c.last_day, shown)),
       pointed,
     };
-  }, [held, view, span.from, span.to, crewLabel, pointed]);
+  }, [held, view, span.from, span.to, crewLabel, label, tints, foremen, pointed]);
 
   if (state === 'gone') return <Navigate to={DENIED_PATH} replace />;
-  const m: Model | null = model && { ...model, openJob: (id, dates) => void openJob(id, dates), putAway: (job) => void putAway(job), busy: write.busy };
+  const m: Model | null = model && { ...model, openJob: (id, dates) => void openJob(id, dates), putAway: (job) => void putAway(job), busy: write.busy, open: changes ? opens8d : null };
+  const rain = !!m && changes && jobsToday(m.data).length > 0;
   const now = today;
   // One sheet a week; "All" is one sheet of weeks.
   const sheets: Model[] = !m || !printing ? [] : view === 'all' ? [m] : Array.from({ length: stepDays(view) / 7 }, (_, i) => {
@@ -243,7 +330,7 @@ const Schedule: FC = () => {
 
   const step = `${button2Cls} px-3 text-xl leading-none`;
   return (
-    <div className="reports-print mx-auto max-w-[90rem] px-4 py-6 sm:px-6">
+    <div className="reports-print mx-auto max-w-[90rem] px-4 py-6 sm:px-6 print:py-0">
       <style>{PAPER}</style>
       <div className="no-print">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
@@ -279,6 +366,11 @@ const Schedule: FC = () => {
                 </button>
               ))}
             </div>
+            {rain && (
+              <button type="button" className={button2Cls} onClick={() => setPanel({ what: 'rain' })}>
+                {T.S_RAIN_DAY}
+              </button>
+            )}
             {wide && (
               <button type="button" className={button2Cls} aria-disabled={!m} onClick={() => m && window.print()}>
                 {T.S_PRINT}
@@ -319,18 +411,11 @@ const Schedule: FC = () => {
             {wide ? <WideCards m={m} /> : <PhoneList m={m} tab={tab} onTab={(t) => change({ card: t })} />}
           </>
         )}
-        {said && (
-          <div
-            role={said.bad ? 'alert' : 'status'}
-            className={`fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-xl px-4 py-3 text-base font-medium shadow-lg ${said.bad ? 'bg-red-700 text-white' : 'bg-gray-900 text-white'}`}
-          >
-            <span className="min-w-0 break-words">{said.words}</span>
-            <button type="button" className="min-h-11 shrink-0 px-2 font-semibold underline" onClick={() => setSaid(null)}>
-              {T.S_CLOSE}
-            </button>
-          </div>
-        )}
+        {/* The line hides nothing for good: the page ends below it. */}
+        {line && <div aria-hidden="true" className="h-40" />}
+        {line && <ChangeLine line={line} busy={write.busy} onUndo={() => line.undo && void runInLine(undo(line.undo))} onNext={(n) => void moveNext(n)} onClose={() => setLine(null)} />}
       </div>
+      {m && panel && <Panels key={JSON.stringify(panel)} m={m} at={panel} label={label} run={run} moved={moved.day === m.data.today ? moved.ids : []} onClose={() => setPanel(null)} />}
       {sheets.map((sheet, i) => (
         <section key={sheet.span.from} data-sheet={sheet.span.from} className={`hidden print:block ${i > 0 ? 'break-before-page' : ''}`}>
           <CrewsGrid m={sheet} paper />
