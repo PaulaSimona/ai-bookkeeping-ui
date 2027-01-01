@@ -47,6 +47,10 @@ export const WORDS = {
   project_has_a_job: "This project belongs to a construction job. Change it on the job's page.",
   throttled: 'Request was throttled. Expected available in 3600 seconds.',
 } as const;
+// AM-585 A 3, word for word.
+export const clientDiffers = (estimateClient: string, customer: string) =>
+  `The estimate is for ${estimateClient}. You chose ${customer}. The job and its invoices go to the customer you choose.`;
+const oneName = (a: string, b: string) => clean(a).toLowerCase() === clean(b).toLowerCase();
 export const NOTE_PRICE_EXPIRED = { code: 'price_expired', detail: "The version's price had expired on the day of the acceptance." };
 export const NOT_SENT_WORDS = {
   no_foreman: 'The job has no foreman, so no e-mail was sent.',
@@ -169,6 +173,10 @@ export class JobsStub {
   ownerEmail = 'owner@maple.example';
   // The time the server reads as now (opened_at, closed_at, created_at).
   now = '2026-12-28T00:41:15.324904+00:00';
+  // CON-T (AM-585 A): false is the server of 2027-01-01 (backend 84b4b5a), true
+  // the one of con/cont-right-client. Written from the ruling before that
+  // branch was on origin.
+  contT = false;
 
   constructor(
     public cs: ConstructionStub,
@@ -404,7 +412,7 @@ export class JobsStub {
     if ('status' in g) return g;
     const { org: o, id: orgId } = g;
     // AcceptInput
-    const problems = unknownKeys(b, ACCEPT_KEYS);
+    const problems = unknownKeys(b, this.contT ? [...ACCEPT_KEYS, 'confirm_client'] : ACCEPT_KEYS);
     if (!('version_no' in b)) problems.push(bodyProblem('version_no', 'required', 'This field is required.'));
     else if (!Number.isInteger(b.version_no) || (b.version_no as number) < 1) problems.push(bodyProblem('version_no', 'invalid', 'A valid integer is required.'));
     if (!('acceptance_kind' in b)) problems.push(bodyProblem('acceptance_kind', 'required', 'This field is required.'));
@@ -434,7 +442,10 @@ export class JobsStub {
     if (v.status !== 'current') return refusal(409, 'version_not_current', WORDS.version_not_current);
     if (Number(v.answer.contract_amount) <= 0 || !(v.answer.items as unknown[]).length) return refusal(409, 'version_not_acceptable', WORDS.version_not_acceptable);
     const out: Problem[] = [];
-    const clientId = (b.client_id as string | null | undefined) || e.client_id;
+    // AM-585 A 2: the estimate's own link counts only when no name was typed, or the customer has that name.
+    const own = this.es.of(orgId).clients.find((c) => c.id === e.client_id);
+    const ownCounts = !this.contT || !e.client_name || (!!own && oneName(own.name, e.client_name));
+    const clientId = (b.client_id as string | null | undefined) || (ownCounts ? e.client_id : null);
     if (!clientId) return refusal(400, 'client_required', WORDS.client_required);
     const client = this.es.of(orgId).clients.find((c) => c.id === clientId);
     if (!client) out.push(jobProblem('client_id', 'not_found', 'Not found.'));
@@ -462,6 +473,10 @@ export class JobsStub {
     else if (finish && finish < start) out.push(jobProblem('finish_date', 'before_start', 'The finish date may not be before the start date.'));
     if ((b.acceptance_date as string) > this.cs.today) out.push(jobProblem('acceptance_date', 'in_the_future', 'The day of the acceptance may not be later than today.'));
     if (out.length) return invalidJob(out);
+    // AM-585 A 3: after the problems of the fields, before the amount.
+    if (this.contT && e.client_name && !oneName(client!.name, e.client_name) && !b.confirm_client) {
+      return refusal(409, 'client_differs', clientDiffers(e.client_name, client!.name), { estimate_client: e.client_name, customer: client!.name });
+    }
     const versionAmount = money(v.answer.contract_amount as string);
     const amount = 'contract_amount' in b ? money(String(b.contract_amount)) : versionAmount;
     if (amount !== versionAmount && !b.confirm_amount) return refusal(409, 'amount_differs', WORDS.amount_differs, { version_amount: versionAmount, accepted_amount: amount });
@@ -670,6 +685,8 @@ export class JobsStub {
       job.estimate.result = 'pending';
       job.estimate.no_bid = false;
       job.estimate.result_at = null;
+      // AM-585 A 1: a typed name gives back the link the acceptance wrote.
+      if (this.contT && job.estimate.client_name) job.estimate.client_id = null;
       job.project.status = 'archived';
       return answer();
     }

@@ -1,5 +1,5 @@
-// CON-3U — "New estimate": one box as in CON-1c (Job name, Client, Contact,
-// Site address, Estimator) and one button, "Create and download the
+// CON-3U — "New estimate": one box as in CON-1c (Project name, Client, Contact,
+// Project address, Estimator) and one button, "Create and download the
 // template". The estimate is made first, then its file comes; if only the
 // file fails, the estimate stands and its row says "Download the template".
 //
@@ -53,8 +53,9 @@ export const problemsOf = (res: Res, fallback: string): { banner: string | null;
 type HeaderValues = ReturnType<typeof useHeaderValues>;
 const useHeaderValues = (from: Estimate | null) => {
   const [job, setJob] = useState(from?.job_name ?? '');
-  const [client, setClient] = useState(from ? (from.client_id ?? (from.client_name ? TYPED : '')) : '');
-  const [clientName, setClientName] = useState(from && !from.client_id ? from.client_name : '');
+  // AM-585: a typed name is the client the page shows, also when a link is there.
+  const [client, setClient] = useState(from ? (from.client_name ? TYPED : (from.client_id ?? '')) : '');
+  const [clientName, setClientName] = useState(from?.client_name ?? '');
   const [contact, setContact] = useState(from?.client_contact ?? '');
   const [site, setSite] = useState(from?.site_address ?? '');
   const [estimator, setEstimator] = useState(from?.estimator_id ?? '');
@@ -302,12 +303,14 @@ export const DetailsBox: FC<{
   const changes = (): Partial<EstimateHeader> => {
     const out: Partial<EstimateHeader> = {};
     if (v.job.trim() !== estimate.job_name) out.job_name = v.job.trim();
-    const wasTyped = !estimate.client_id;
     if (v.client === TYPED) {
-      if (!wasTyped) out.client_id = null;
-      if (!wasTyped || v.clientName.trim() !== estimate.client_name) out.client_name = v.clientName.trim();
+      // The name changed: an old link goes with it. The name as it was: nothing is sent.
+      if (v.clientName.trim() !== estimate.client_name) {
+        if (estimate.client_id) out.client_id = null;
+        out.client_name = v.clientName.trim();
+      }
     } else if (v.client) {
-      if (v.client !== estimate.client_id) {
+      if (v.client !== estimate.client_id || estimate.client_name) {
         out.client_id = v.client;
         if (estimate.client_name) out.client_name = '';
       }

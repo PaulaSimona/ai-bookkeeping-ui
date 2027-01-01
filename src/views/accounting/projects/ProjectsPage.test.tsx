@@ -18,7 +18,7 @@ vi.mock('@/utils/api', () => ({
 }));
 
 const org = vi.hoisted(() => ({ activeOrgId: 'org-1', activeRole: 'owner' as string | null }));
-vi.mock('@/context/OrgContext', () => ({ useOrgContext: () => org }));
+vi.mock('@/context/OrgContext', () => ({ useOrgContext: () => org, useOptionalOrgContext: () => org }));
 
 type Config = { params?: Record<string, unknown> };
 const get = api.get as unknown as Mock<(url: string, config?: Config) => Promise<unknown>>;

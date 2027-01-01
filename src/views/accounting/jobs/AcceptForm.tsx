@@ -9,8 +9,10 @@
 //      holdback and the days to pay shown. Another amount: the server's
 //      amount_differs, both figures large, and "Yes, the client accepted $X"
 //      (confirm_amount) — never confirmed by itself.
-//   3. The job: the client (a customer of the books as it is; a typed name
-//      is added as a customer or one is chosen), the area when the company
+//   3. The job: who it will be for ("The job and its invoices go to …"), the
+//      client (a customer of the books as it is; a typed name, also beside a
+//      link, is looked for among the customers, added as one, or another is
+//      chosen: client_differs asks, confirm_client answers; AM-585 B), the area when the company
 //      has areas, the dates, the crew and the people; role and province
 //      under "More"; a note.
 //
@@ -168,14 +170,24 @@ export const AcceptForm: FC<{
   const [amount, setAmount] = useState(() => asMoney(version.contract_amount));
   const [differs, setDiffers] = useState<{ version: string; accepted: string; words: string } | null>(null);
   // 3. The job
-  const knownClient = estimate.client_id;
-  const typedClient = !knownClient && !!estimate.client_name;
+  // AM-585 B 1: a typed name is the client the page shows, also when a link is there.
+  const typedClient = !!estimate.client_name;
+  const knownClient = typedClient ? null : estimate.client_id;
   const [clientId, setClientId] = useState('');
-  const [choosing, setChoosing] = useState(!knownClient && !estimate.client_name);
+  const [choosing, setChoosing] = useState(!knownClient && !typedClient);
   const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
   const [addWords, setAddWords] = useState<string | null>(null);
   const addedRef = useRef<HTMLParagraphElement>(null);
   const adder = useOneWrite();
+  // client_differs: the customer it was asked for, and the server's sentence.
+  const [other, setOther] = useState<{ id: string; name: string; words: string } | null>(null);
+  const otherRef = useRef<HTMLParagraphElement>(null);
+  const pickerRef = useRef<HTMLSelectElement>(null);
+  // Pressed without a client: the sentence that stands there turns red and takes the focus.
+  const [clientAsked, setClientAsked] = useState(false);
+  const missingRef = useRef<HTMLParagraphElement>(null);
+  // What was answered with "Yes" since the last plain press: that customer, that amount.
+  const answered = useRef<{ client: string | null; amount: string | null }>({ client: null, amount: null });
   // A typed client: the customers are read at once, to find the same name (F-7).
   const customers = useConstructionList<Counterparty>(CLIENTS_URL, choosing || typedClient);
   const listed = typedClient && !customers.isLoading && !customers.error ? customers.items.filter((c) => sameName(c.name, estimate.client_name)) : null;
@@ -228,6 +240,18 @@ export const AcceptForm: FC<{
   );
   const hasAreas = lists.areas.length > 0;
   const chosenClient = added?.id ?? clientId;
+  // AM-585 B 3: the customer the job gets, by name (null: nobody yet, or not known).
+  const customerName = added?.name ?? customers.items.find((c) => c.id === clientId)?.name ?? (!clientId && knownClient && client.state === 'name' ? client.name : null);
+  const missing =
+    chosenClient || knownClient
+      ? null
+      : !typedClient
+        ? T.T_CLIENT_NOBODY
+        : customers.isLoading
+          ? T.T_CLIENT_WAIT
+          : listed && listed.length > 1
+            ? T.sameNames(listed.length, estimate.client_name)
+            : T.T_CLIENT_ADD_OR_CHOOSE;
 
   const change = <V,>(set: (v: V) => void) => (value: V) => {
     if (busy) return;
@@ -257,14 +281,33 @@ export const AcceptForm: FC<{
     setAddWords(detailOf(res) ?? firstFieldWords(res) ?? T.T_ADD_FAILED);
   };
 
-  const bodyOf = (confirm: boolean, shown: string): AcceptBody => {
+  // "Choose again" after client_differs: the choice is emptied, the list opens.
+  const chooseAgain = () => {
+    if (busy) return;
+    setOther(null);
+    setAdded(null);
+    setClientId('');
+    setChoosing(true);
+    window.setTimeout(() => pickerRef.current?.focus(), 0);
+  };
+  // The server refused the customer: the list opens, also after "Add … as a customer".
+  const refusedClient = () => {
+    setChoosing(true);
+    if (added) {
+      setAdded(null);
+      customers.refetch();
+    }
+  };
+
+  const bodyOf = (shown: string): AcceptBody => {
     const body: AcceptBody = { version_no: version.version_no, acceptance_kind: kind || undefined, acceptance_date: day || undefined };
     if (kind === 'po' && po.trim()) body.client_po = po.trim();
     const kept = keptOf(paper);
     if (kept) body.acceptance_file_id = kept.id;
     body.contract_amount = amountOf(shown);
-    if (confirm) body.confirm_amount = true;
+    if (answered.current.amount !== null && sameAmount(shown, answered.current.amount)) body.confirm_amount = true;
     if (chosenClient) body.client_id = chosenClient;
+    if (chosenClient && answered.current.client === chosenClient) body.confirm_client = true;
     if (hasAreas && areaId) body.area_id = areaId;
     if (people.start) body.start_date = people.start;
     if (people.finish) body.finish_date = people.finish;
@@ -316,7 +359,7 @@ export const AcceptForm: FC<{
     onReread();
   };
 
-  const submit = async (event: FormEvent, confirm = false) => {
+  const submit = async (event: FormEvent, yes: 'client' | 'amount' | null = null) => {
     event.preventDefault();
     if (busy || sent.kind === 'checking' || pendingElsewhere) return;
     if (paper.state === 'sending') {
@@ -338,6 +381,14 @@ export const AcceptForm: FC<{
       setBanner(null);
       return;
     }
+    // AM-585 B 1: without a client nothing is sent; the part "Client" says why.
+    if (missing) {
+      setFields({});
+      setBanner(null);
+      setClientAsked(true);
+      window.setTimeout(() => missingRef.current?.focus(), 0);
+      return;
+    }
     // AM-527 E 3: an emptied Start is said at the field before anything is
     // sent, with the words of the job's "Change".
     if (!people.start) {
@@ -350,8 +401,12 @@ export const AcceptForm: FC<{
     setFields({});
     setBanner(null);
     setSent({ kind: 'none' });
-    if (!confirm) setDiffers(null);
-    const body = bodyOf(confirm, shown);
+    if (yes !== 'amount') setDiffers(null);
+    if (yes !== 'client') setOther(null);
+    if (yes === null) answered.current = { client: null, amount: null };
+    if (yes === 'client') answered.current.client = chosenClient;
+    if (yes === 'amount') answered.current.amount = amountOf(shown);
+    const body = bodyOf(shown);
     const res = (await run(() => acceptTracked(org, estimate.id, () => orgRef.current === org, () => acceptEstimate(estimate.id, body)))) as Res | 'busy';
     if (res === 'busy' || res === null || orgRef.current !== org) return;
     if (res?.status === 201 && isJob(res.data)) {
@@ -364,7 +419,16 @@ export const AcceptForm: FC<{
       return;
     }
     const code = codeOf(res);
+    if (code === 'client_differs') {
+      const customer = typeof res?.data?.customer === 'string' ? res.data.customer : customerName ?? '';
+      setDiffers(null);
+      setOther({ id: chosenClient, name: customer, words: detailOf(res) ?? '' });
+      // The button pressed stands below it: the question takes the focus, so it is seen.
+      window.setTimeout(() => otherRef.current?.focus(), 0);
+      return;
+    }
     if (code === 'amount_differs') {
+      setOther(null);
       const accepted = String(res?.data?.accepted_amount ?? '');
       setDiffers({ version: String(res?.data?.version_amount ?? ''), accepted, words: detailOf(res) ?? '' });
       // CON-14e (AM-539 B 3): never silent. When the panel cannot be shown
@@ -382,7 +446,7 @@ export const AcceptForm: FC<{
       return;
     }
     if (code === 'client_required') {
-      setChoosing(true);
+      refusedClient();
       refuse({ client_id: detailOf(res) ?? T.T_ACCEPT_FAILED });
       return;
     }
@@ -397,7 +461,7 @@ export const AcceptForm: FC<{
         else rest.push(p.detail);
       }
       if (MORE_FIELDS.some((f) => at[f])) setMoreOpen(true);
-      if (at.client_id) setChoosing(true);
+      if (at.client_id) refusedClient();
       refuse(at);
       setBanner(rest.length || !Object.keys(at).length ? [detailOf(res), ...rest].filter(Boolean).join(' ') : detailOf(res));
       return;
@@ -407,10 +471,12 @@ export const AcceptForm: FC<{
 
   const differsNow = differs && sameAmount(amount, differs.accepted) ? differs : null;
 
+  const otherNow = other && other.id === chosenClient ? other : null;
+
   const picker = (
     <Field label={T.T_CUSTOMER} error={fields.client_id ?? (customers.error ? T.T_CUSTOMERS_FAILED : undefined)}>
       {(p) => (
-        <select {...p} className={fieldCls} value={clientId} aria-disabled={busy} onChange={(e) => change(setClientId)(e.target.value)}>
+        <select {...p} ref={pickerRef} className={fieldCls} value={clientId} aria-disabled={busy} onChange={(e) => change(setClientId)(e.target.value)}>
           <option value="">{T.T_CHOOSE}</option>
           {customers.items.map((c) => (
             <option key={c.id} value={c.id}>
@@ -421,10 +487,18 @@ export const AcceptForm: FC<{
       )}
     </Field>
   );
-  const chooseButton = !choosing && (
-    <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && setChoosing(true)}>
-      {T.T_CHOOSE_CUSTOMER}
-    </button>
+  const chooseWith = (words: string) =>
+    !choosing && (
+      <button type="button" className={button2Cls} aria-disabled={busy} onClick={() => !busy && setChoosing(true)}>
+        {words}
+      </button>
+    );
+  const chooseButton = chooseWith(T.T_CHOOSE_CUSTOMER);
+  // AM-585 B 1: that a client is missing stands in its place before the press.
+  const missingLine = missing && (clientAsked || missing !== T.T_CLIENT_WAIT) && (
+    <p ref={missingRef} tabIndex={-1} role={clientAsked ? 'alert' : undefined} className={`text-sm focus:outline-none ${clientAsked ? 'font-medium text-red-700' : 'text-gray-900'}`}>
+      {missing}
+    </p>
   );
 
   // A customer of the books (F-1): its name from the customers' list; not
@@ -450,7 +524,7 @@ export const AcceptForm: FC<{
           {chooseButton}
         </>
       )}
-      {client.state === 'missing' && choosing && picker}
+      {choosing && picker}
       {!choosing && fields.client_id && <p className="text-xs text-red-600">{fields.client_id}</p>}
     </div>
   );
@@ -465,8 +539,8 @@ export const AcceptForm: FC<{
         </p>
       );
     }
-    if (!estimate.client_name) return null;
-    if (customers.isLoading) return <p className="text-sm text-gray-500">{T.T_LOADING}</p>;
+    if (!estimate.client_name) return missingLine;
+    if (customers.isLoading) return missingLine || <p className="text-sm text-gray-500">{T.T_LOADING}</p>;
     if (matched && !choosing) {
       return (
         <>
@@ -475,16 +549,24 @@ export const AcceptForm: FC<{
         </>
       );
     }
-    if (listed && listed.length > 1) return chooseButton ? <div className="flex flex-wrap gap-2">{chooseButton}</div> : null;
+    if (listed && listed.length > 1) {
+      return (
+        <>
+          {missingLine}
+          {chooseButton && <div className="flex flex-wrap gap-2">{chooseButton}</div>}
+        </>
+      );
+    }
     if (matched) return null;
     return (
       <>
         {!customers.error && <p className="text-sm text-gray-900">{T.notCustomer(estimate.client_name)}</p>}
+        {missingLine}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={button2Cls} aria-disabled={busy || adder.busy} onClick={() => !busy && void addCustomer()}>
-            {T.T_ADD_CUSTOMER}
+          <button type="button" className={buttonCls} aria-disabled={busy || adder.busy} onClick={() => !busy && void addCustomer()}>
+            {T.addAsCustomer(estimate.client_name)}
           </button>
-          {chooseButton}
+          {chooseWith(T.T_CHOOSE_ANOTHER)}
         </div>
       </>
     );
@@ -637,7 +719,7 @@ export const AcceptForm: FC<{
                     <dd className="text-2xl font-semibold tabular-nums text-gray-900">{money(differsNow.accepted)}</dd>
                   </div>
                 </dl>
-                <button type="button" className={`${buttonCls} mt-3`} aria-disabled={busy} onClick={(e) => void submit(e as unknown as FormEvent, true)}>
+                <button type="button" className={`${buttonCls} mt-3`} aria-disabled={busy} onClick={(e) => void submit(e as unknown as FormEvent, 'amount')}>
                   {T.yesAccepted(differsNow.accepted)}
                 </button>
               </div>
@@ -646,7 +728,23 @@ export const AcceptForm: FC<{
 
           <fieldset className="space-y-4">
             <legend className="text-base font-semibold text-gray-900">{T.T_PART_JOB}</legend>
+            {customerName && <p className="text-sm font-medium text-gray-900">{T.goesTo(customerName)}</p>}
             {clientPart}
+            {otherNow && (
+              <div className="rounded-lg bg-amber-50 p-3">
+                <p ref={otherRef} tabIndex={-1} role="alert" className="text-sm text-amber-900 focus:outline-none">
+                  {otherNow.words}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={buttonCls} aria-disabled={busy} onClick={(e) => void submit(e as unknown as FormEvent, 'client')}>
+                    {T.yesClient(otherNow.name)}
+                  </button>
+                  <button type="button" className={button2Cls} aria-disabled={busy} onClick={chooseAgain}>
+                    {T.T_CHOOSE_AGAIN}
+                  </button>
+                </div>
+              </div>
+            )}
             {hasAreas && (
               <Field label={T.T_AREA} error={fields.area_id}>
                 {(p) => (
@@ -670,6 +768,7 @@ export const AcceptForm: FC<{
               busy={busy}
               crewBrings="foreman"
               startRequired
+              estimateDate={version.estimate_date}
             />
             <div>
               <button type="button" className={`${linkCls} min-h-11`} aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>

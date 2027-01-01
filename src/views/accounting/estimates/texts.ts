@@ -46,13 +46,14 @@ export const versionWord = (no: number) => `V${no}`;
 
 // ── A new estimate (commit 1) ────────────────────────────────────────────────
 export const T_BOX_TITLE = 'New estimate';
-export const T_JOB = 'Job name';
+// AM-585 B 4 (Paula's words): the two forms and the estimate's page.
+export const T_JOB = 'Project name';
 export const T_CLIENT = 'Client';
 export const T_CLIENT_NONE = 'No client yet';
-export const T_CLIENT_TYPED = 'Another client: type the name';
+export const T_CLIENT_TYPED = 'New client: type the name in the next field';
 export const T_CLIENT_NAME = "Client's name";
 export const T_CONTACT = 'Contact';
-export const T_SITE = 'Site address';
+export const T_SITE = 'Project address';
 export const T_ESTIMATOR = 'Estimator';
 export const T_ESTIMATOR_NONE = 'No estimator';
 export const T_ESTIMATOR_HINT = 'People with the office role Estimator.';
@@ -83,9 +84,12 @@ export const T_NOTHING_CHANGED = 'Nothing is changed yet.';
 export const T_ESTIMATE_FAILED = 'Could not load this estimate.';
 export const T_VERSION_FAILED = 'Could not load this version.';
 export const T_LABEL_CLIENT = 'Client';
-export const T_LABEL_SITE = 'Site address';
+export const T_LABEL_SITE = 'Project address';
 export const T_LABEL_CONTACT = 'Contact';
 export const T_LABEL_ESTIMATOR = 'Estimator';
+// AM-585 B 5: the version's planned start, the month in words.
+export const plannedStart = (day: string) => `Planned start: ${day}`;
+export const T_CHECK_DATE = 'Check this date.';
 export const priceWasValid = (day: string) => `The price was valid until ${day}`;
 export const T_VERSIONS = 'Versions';
 export const versionName = (no: number, status: 'current' | 'replaced' | 'accepted') =>

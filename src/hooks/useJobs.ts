@@ -178,8 +178,10 @@ export type SummaryWithJobs = Summary & { cancelled_jobs?: number };
 export type VersionTerms = Version & { planned_start?: string | null; payment_days?: number; holdback_percent?: string | null };
 
 // ── Bodies: each built from its own fixed list of keys ───────────────────────
+// confirm_client (AM-585 B 2): only after the server's client_differs; an older
+// server never asks, and refuses a key it does not know.
 export const ACCEPT_KEYS = [
-  'version_no', 'client_id', 'acceptance_kind', 'acceptance_date', 'contract_amount', 'confirm_amount',
+  'version_no', 'client_id', 'acceptance_kind', 'acceptance_date', 'contract_amount', 'confirm_amount', 'confirm_client',
   'start_date', 'finish_date', 'area_id', 'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id',
   'pm_sees_prices', 'contract_role', 'province', 'client_po', 'note', 'acceptance_file_id',
 ] as const;

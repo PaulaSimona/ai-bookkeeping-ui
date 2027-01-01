@@ -40,5 +40,19 @@ export const longDay = (iso: string | null | undefined): string => {
   return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : '';
 };
 
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// "2027-01-01" → "January 1, 2027" (AM-585 B 5).
+export const fullDay = (iso: string | null | undefined): string => {
+  const m = iso ? DAY.exec(iso) : null;
+  return m ? `${FULL_MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : '';
+};
+
+// AM-585 B 5: a day before the estimate's date, or more than a year after it.
+export const oddDay = (day: string | null | undefined, estimateDate: string | null | undefined): boolean => {
+  const m = estimateDate ? DAY.exec(estimateDate) : null;
+  if (!day || !m) return false;
+  return before(day, estimateDate!) || before(`${String(Number(m[1]) + 1).padStart(4, '0')}-${m[2]}-${m[3]}`, day);
+};
+
 // YYYY-MM-DD strings compare as days.
 export const before = (a: string, b: string): boolean => a.slice(0, 10) < b.slice(0, 10);

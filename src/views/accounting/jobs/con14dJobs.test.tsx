@@ -58,7 +58,7 @@ const optionsOf = (label: string, scope: HTMLElement = document.body) =>
   within(within(scope).getByRole('combobox', { name: label })).getAllByRole('option').map((o) => o.textContent);
 const fillMaple = async () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Signed estimate' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Add as a customer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add Harbourview Property Group as a customer' }));
   await screen.findByText('Harbourview Property Group is added to your customers.');
   setDate('Start', '2027-01-04');
   choose('Crew', /^Crew 1/);
