@@ -7,7 +7,7 @@
 // list has been read again. While Projects is off the page says so and links
 // to Settings → Projects, and reads no project (R-J1C-4). Client lane only;
 // presentational pieces from components/t2.
-import { useId, useState, type FC, type FormEvent } from 'react';
+import { useId, useState, type FC, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Card } from '@/components/t2/Card';
 import { FilterChip } from '@/components/t2/FilterChip';
@@ -28,6 +28,8 @@ import {
   type ProjectStatus,
 } from '@/hooks/useProjects';
 import { useProjectSettings } from '@/hooks/useProjectSettings';
+import { useScheduleMenu } from '@/hooks/useConstructionStatus';
+import { formatIsoDate } from '@/utils/dates';
 import { readRefusal, type Refusal } from '@/utils/projectRefusal';
 import {
   attempt,
@@ -121,6 +123,10 @@ const PickList: FC<PickListProps> = ({
   );
 };
 
+// Asked only for a project that a job holds: everywhere else the form needs
+// nothing of construction.
+const AskSchedule: FC<{ children: (on: boolean) => ReactNode }> = ({ children }) => <>{children(useScheduleMenu())}</>;
+
 // J1c-3a: also the "Edit" of a project's own page.
 export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefused, onSaved, onClose, heldBy = null }) => {
   // The pick lists are read when the form opens.
@@ -200,6 +206,56 @@ export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefuse
     setFieldErrors(refusal.fields);
     onRefused(refusal);
   };
+
+  // CON-8d (AM-581 11): with the schedule, the dates of a job's project are
+  // the job's. An older server takes them here as before.
+  const datesOf = (jobsDates: boolean) => (
+    <>
+      <div>
+        <label htmlFor={fieldId('start_date')} className={labelCls}>
+          Start date
+        </label>
+        {jobsDates ? (
+          <p id={fieldId('start_date')} className="mt-1 text-sm text-gray-900">
+            {project?.start_date ? formatIsoDate(project.start_date) : NONE}
+          </p>
+        ) : (
+          <input
+            id={fieldId('start_date')}
+            type="date"
+            className={`mt-1 w-full ${inputCls}`}
+            value={startDate}
+            disabled={busy}
+            aria-describedby={describedBy('start_date')}
+            onChange={(e) => setStartDate(e.target.value)}
+          />
+        )}
+        {errorOf('start_date')}
+      </div>
+      <div>
+        <label htmlFor={fieldId('end_date')} className={labelCls}>
+          End date
+        </label>
+        {jobsDates ? (
+          <p id={fieldId('end_date')} className="mt-1 text-sm text-gray-900">
+            {project?.end_date ? formatIsoDate(project.end_date) : NONE}
+          </p>
+        ) : (
+          <input
+            id={fieldId('end_date')}
+            type="date"
+            className={`mt-1 w-full ${inputCls}`}
+            value={endDate}
+            disabled={busy}
+            aria-describedby={describedBy('end_date')}
+            onChange={(e) => setEndDate(e.target.value)}
+          />
+        )}
+        {errorOf('end_date')}
+      </div>
+      {jobsDates && <p className="text-sm text-gray-600 sm:col-span-2">These are the job&apos;s dates. Change them on the job.</p>}
+    </>
+  );
 
   return (
     <Card padding className="mt-4">
@@ -291,36 +347,7 @@ export const ProjectForm: FC<ProjectFormProps> = ({ project, onAttempt, onRefuse
             />
             {errorOf('project_type_id')}
           </div>
-          <div>
-            <label htmlFor={fieldId('start_date')} className={labelCls}>
-              Start date
-            </label>
-            <input
-              id={fieldId('start_date')}
-              type="date"
-              className={`mt-1 w-full ${inputCls}`}
-              value={startDate}
-              disabled={busy}
-              aria-describedby={describedBy('start_date')}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-            {errorOf('start_date')}
-          </div>
-          <div>
-            <label htmlFor={fieldId('end_date')} className={labelCls}>
-              End date
-            </label>
-            <input
-              id={fieldId('end_date')}
-              type="date"
-              className={`mt-1 w-full ${inputCls}`}
-              value={endDate}
-              disabled={busy}
-              aria-describedby={describedBy('end_date')}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-            {errorOf('end_date')}
-          </div>
+          {heldBy ? <AskSchedule>{datesOf}</AskSchedule> : datesOf(false)}
         </div>
 
         <div className="mt-4 flex gap-2">

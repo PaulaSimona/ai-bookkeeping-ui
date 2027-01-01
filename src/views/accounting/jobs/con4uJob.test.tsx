@@ -627,6 +627,37 @@ describe('the project\'s Edit and the Projects list', () => {
     expect(within(form).getByRole('textbox', { name: 'Name' })).toBeTruthy();
   });
 
+  // CON-8d (AM-581 11). `plan_by` in the settings is a server with the schedule.
+  it('with the schedule the dates are the job\'s: shown, not editable, with the sentence, and never sent; an older server keeps its two fields', async () => {
+    const job = accept();
+    Object.assign(job.project, { start_date: '2026-12-01', end_date: '2026-12-18' });
+    const edit = async () => {
+      const view = await openProject(job);
+      openRow('Work, prices and papers');
+      fireEvent.click(screen.getByRole('button', { name: 'Edit the project' }));
+      return { view, form: await screen.findByRole('form', { name: 'Edit project' }) };
+    };
+    const old = await edit();
+    expect([...old.form.querySelectorAll('input[type=date]')]).toHaveLength(2);
+    expect(old.form).not.toHaveTextContent("These are the job's dates.");
+    old.view.unmount();
+    const mock = api as unknown as ApiMock;
+    const real = mock.get.getMockImplementation()!;
+    mock.get.mockImplementation(async (url: string, config?: unknown) => {
+      const res = await real(url, config);
+      return url.endsWith('/construction/settings/') ? { ...res, data: { ...res.data, plan_by: 'day' } } : res;
+    });
+    const { form } = await edit();
+    await waitFor(() => expect(form).toHaveTextContent("These are the job's dates. Change them on the job."));
+    expect(form.querySelectorAll('input[type=date]')).toHaveLength(0);
+    expect(within(form).getByRole('textbox', { name: 'Name' })).toBeTruthy();
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Name' }), { target: { value: 'Maple St, east side' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(w.configs().some((c) => c.method === 'PATCH')).toBe(true));
+    const sent = w.configs().filter((c) => c.method === 'PATCH').map((c) => JSON.stringify(c));
+    expect(sent.join()).not.toMatch(/start_date|end_date/);
+  });
+
   it('a held project keeps its actions; project_has_a_job: its sentence and "Open the project"', async () => {
     const user = userEvent.setup();
     const job = accept();
