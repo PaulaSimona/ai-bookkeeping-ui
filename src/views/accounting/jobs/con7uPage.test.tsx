@@ -80,7 +80,7 @@ describe('the head', () => {
     expect(head('Invoices').querySelector('span > span + span')?.textContent).toBe('None yet');
     for (const name of rowNames()) expect(expanded(name!)).toBe(false);
     expect(head("Crew and foreman's link")).toHaveTextContent('Dave Miller');
-    expect(head('Work, prices and papers')).toHaveTextContent(`${job.items.length} items, PO PO-77`);
+    expect(head('Work, prices and papers')).toHaveTextContent(`${job.items.length} items, PO-77`);
     expect(head('Daily reports').querySelector('span > span + span')?.textContent).toBe('None yet');
     expect(head('Costs in the books').querySelector('span > span + span')?.textContent).toBe('None yet');
     expect(where()).toBe(`/accounting/projects/${job.project.id}`);

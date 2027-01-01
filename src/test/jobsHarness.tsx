@@ -65,7 +65,7 @@ export const wireJobs = (api: ApiMock, activeOrg: () => string | null): JobWired
     if (mine) return mine;
     const one = url.match(/^\/api\/accounting\/counterparties\/([0-9a-f-]{36})\/$/);
     if (one) return es.counterparty(one[1]);
-    if (url.startsWith('/api/accounting/counterparties/')) return es.counterparties(params);
+    if (url.startsWith('/api/accounting/counterparties/')) return es.counterparties(params, url);
     if (url === '/api/accounting/projects/settings/') {
       const o = cs.orgs[activeOrg() ?? Object.keys(cs.orgs)[0]];
       if (!o || !o.tier2) return { status: 403, data: { detail: 'Not available on your plan.' } };

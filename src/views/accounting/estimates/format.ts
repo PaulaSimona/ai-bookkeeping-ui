@@ -40,5 +40,34 @@ export const longDay = (iso: string | null | undefined): string => {
   return m ? `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : '';
 };
 
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// "2027-01-01" → "January 1, 2027" (AM-585 B 5).
+export const fullDay = (iso: string | null | undefined): string => {
+  const m = iso ? DAY.exec(iso) : null;
+  return m ? `${FULL_MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : '';
+};
+
+// AM-585 B 5: a day before the estimate's date, or more than a year after it.
+export const oddDay = (day: string | null | undefined, estimateDate: string | null | undefined): boolean => {
+  const m = estimateDate ? DAY.exec(estimateDate) : null;
+  if (!day || !m) return false;
+  return before(day, estimateDate!) || before(`${String(Number(m[1]) + 1).padStart(4, '0')}-${m[2]}-${m[3]}`, day);
+};
+
+// AM-588 B 6: a day that may have its day and month changed over (April 1 for
+// January 4): changed back it is a day from the estimate's date to 60 days
+// after it, and the day shown is later than those 60 days. That day, or null.
+const MEANT_DAYS = 60;
+const dayNumber = (m: RegExpExecArray) => Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86_400_000;
+export const meantDay = (day: string | null | undefined, estimateDate: string | null | undefined): string | null => {
+  const shown = day ? DAY.exec(day) : null;
+  const from = estimateDate ? DAY.exec(estimateDate) : null;
+  if (!shown || !from || Number(shown[3]) > 12) return null;
+  const back = `${shown[1]}-${shown[3]}-${shown[2]}`;
+  const first = dayNumber(from);
+  const meant = dayNumber(DAY.exec(back)!);
+  return meant >= first && meant <= first + MEANT_DAYS && dayNumber(shown) > first + MEANT_DAYS ? back : null;
+};
+
 // YYYY-MM-DD strings compare as days.
 export const before = (a: string, b: string): boolean => a.slice(0, 10) < b.slice(0, 10);
