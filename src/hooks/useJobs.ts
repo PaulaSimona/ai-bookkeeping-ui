@@ -130,6 +130,9 @@ export interface Job {
   // link as its row says ("off": not switched on on the server; "none": no live
   // link; "new": nobody opened it yet; "used"); null without a foreman.
   foreman_link?: 'off' | 'none' | 'new' | 'used' | null;
+  // AM-591 B: the word of the schedule for the job as it is (its days, its crew,
+  // its foreman, who is booked on it); an older server does not say it.
+  seen?: string;
 }
 // job_serializers.owner_row: one row of jobs/.
 export interface JobRow {
@@ -186,7 +189,7 @@ export const ACCEPT_KEYS = [
   'pm_sees_prices', 'contract_role', 'province', 'client_po', 'note', 'acceptance_file_id',
 ] as const;
 export const PATCH_KEYS = [
-  'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'pm_sees_prices', 'start_date', 'finish_date', 'client_po',
+  'crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'pm_sees_prices', 'start_date', 'finish_date', 'client_po', 'seen',
 ] as const;
 export const CLOSE_KEYS = ['reason', 'closed_on', 'note', 'confirm_open'] as const;
 
@@ -232,6 +235,8 @@ export const lostAnswer = (res: Res): boolean =>
 export const STATE_CODES = ['job_not_open', 'job_not_closed', 'job_undone'];
 
 export const codeOf = (res: Res): string | null => (typeof res?.data?.code === 'string' ? res.data.code : null);
+// 409: someone changed the job since `seen` (AM-591 A 8).
+export const MOVED_ON = 'schedule_moved_on';
 export const detailOf = (res: Res): string | null => (typeof res?.data?.detail === 'string' && res.data.detail ? res.data.detail : null);
 export const problemsOf = (res: Res): Problem[] => (Array.isArray(res?.data?.problems) ? (res!.data.problems as Problem[]) : []);
 export const isJob = (data: unknown): data is Job =>

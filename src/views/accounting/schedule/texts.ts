@@ -195,7 +195,7 @@ export const noCrewWords = (first: string, last: string, now: string) => `No cre
 // "Never said": late, behind, over. The first plan beside the days of now.
 export const plannedWords = (j: ScheduleJob, now: string): string | null =>
   j.planned_start && j.planned_finish && (j.planned_start !== j.start_date || j.planned_finish !== j.finish_date) ? `planned ${spanOf(j.planned_start, j.planned_finish, now)}` : null;
-export const jobDays = (j: ScheduleJob, end: string | null, now: string) =>
+export const jobDays = (j: Pick<ScheduleJob, 'start_date'>, end: string | null, now: string) =>
   end ? longSpanOf(j.start_date, end < j.start_date ? j.start_date : end, now) : `from ${longDayOf(j.start_date, now)}, no finish yet`;
 export const showAll = (n: number) => `Show all ${n}`;
 export const S_SHOW_BOOKED = 'Show only the booked ones';
@@ -218,6 +218,10 @@ export const S_FROM = 'From';
 export const S_TO = 'To';
 export const S_OR_UNTIL = 'Or until';
 export const S_WAITS = 'The first job waits';
+// AM-591 A 10: off, without another job.
+export const S_NO_OTHER_JOB = 'No other job';
+export const S_OFF_OR_REPAIR = 'Off, or in repair';
+export const S_JOB_WAITS = 'The job waits';
 export const S_FIND = 'Find';
 export const S_NOT_FOUND = 'Nothing found.';
 export const S_FREE_THEN = 'Free';
@@ -245,6 +249,16 @@ export const S_NOT_SAVED = 'No answer came. It was not saved.';
 export const S_NOT_READ = 'Could not read this page again. Nothing was sent.';
 export const S_CHANGE_FAILED = 'Could not save this.';
 
+// AM-591 A 3: what it is now, under the title, after "Someone changed this".
+// `job`: its name, where more than one job can be meant.
+export const nowWords = (days: string, names: string[], job?: string) => `Now: ${[job, days, ...names].filter(Boolean).join(', ')}`;
+// A 7: an earlier first day takes the job's start with it.
+export const willBegin = (j: { job_name: string }, day: string, now: string) => `${j.job_name} will begin ${longDayOf(day, now)}.`;
+// A 12: what a closed job is told as.
+export const wasClosed = (names: string[]) =>
+  `${names.length === 1 ? `${names[0]} was` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} were`} closed. Nothing was stored.`;
+export const closedChoose = (name: string) => `${name} was closed. Choose another job.`;
+
 export const daysWords = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 // "Fri", "Jan 15": a day of the strip.
 export const stripDay = (iso: string) => [WEEKDAYS[weekday(iso)], monthDay(iso)] as const;
@@ -270,6 +284,8 @@ export const datesWords = (j: ScheduleJob, now: string) => `${j.job_name} is now
 export const isOnWords = (who: string, j: ScheduleJob, first: string, last: string, now: string, hours: string | null = null) => `${who} is on ${j.job_name}, ${spanOf(first, last, now)}${hours ? `, ${hours}` : ''}.`;
 export const goesToWords = (who: string, j: ScheduleJob, first: string, last: string, now: string) => `${who} goes to ${j.job_name}, ${spanOf(first, last, now)}.`;
 export const waitsWords = (j: ScheduleJob, now: string) => `${j.job_name} waits, now ${nowDays(j, now)}.`;
+export const offDaysWords = (who: string, j: ScheduleJob, first: string, last: string, now: string) => `${who} is off ${j.job_name}, ${spanOf(first, last, now)}.`;
+export const offTitle = (who: string, j: { job_name: string }) => `${who} is off ${j.job_name}`;
 export const isOffWords = (who: string, j: ScheduleJob) => `${who} is off ${j.job_name}.`;
 export const takenOutWords = (names: string[]) =>
   names.length === 1 ? `${names[0]} was taken out.` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} were taken out.`;

@@ -88,6 +88,10 @@ const Schedule: FC = () => {
   const [pointed, setPointed] = useState<string[]>([]);
   const alive = useRef(true);
   const opening = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  // Where the focus last stood on this page.
+  const stood = useRef<HTMLElement | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -149,7 +153,11 @@ const Schedule: FC = () => {
     [crewLabel, data],
   );
   const { run, runInLine, line, setLine, moved } = useChanges(reading, write, label);
-  const say = (words: string | null, bad = false) => setLine(words === null ? null : plainLine(words, bad));
+  // AM-591 A 5: what changes nothing on the schedule never takes the line of a
+  // change away, nor its "Undo"; what went wrong is said in it.
+  const say = (words: string | null, bad = false) =>
+    setLine((l) => (l && !l.note ? { ...l, problem: bad ? words : null } : words === null ? null : { ...plainLine(words, bad), note: true }));
+  const [room, setRoom] = useState(0);
   const span: Span = shownSpan(view, from, data);
   const held: ScheduleWindow | null = data && state !== 'failed' && data.from <= span.from && data.to >= span.to ? data : null;
 
@@ -190,7 +198,7 @@ const Schedule: FC = () => {
     const res = await send(() => makeFirstSchedule() as Promise<Res>);
     if (res === 'busy' || !alive.current) return;
     if (res?.status === 200) {
-      say(T.madeWords(res.data.made, res.data.more === true));
+      setLine(plainLine(T.madeWords(res.data.made, res.data.more === true)));
       reread();
     } else refused(res, T.S_FIRST_FAILED);
     resume();
@@ -266,7 +274,9 @@ const Schedule: FC = () => {
       setLine((l) => l && { ...l, problem: T.S_NOT_READ });
       return;
     }
-    await runInLine(later(now, next.jobs.map((j) => j.id), next.days));
+    // As they were when the press was offered: changed since, it is refused.
+    const seen = new Map(next.jobs.flatMap((j) => (j.seen ? [[j.id, j.seen] as const] : [])));
+    await runInLine(later(now, next.jobs.map((j) => j.id), next.days, undefined, seen));
   };
 
   // A chip: the window goes to its week, then the bars it names are outlined
@@ -314,6 +324,15 @@ const Schedule: FC = () => {
     };
   }, [held, view, span.from, span.to, crewLabel, label, tints, foremen, pointed]);
 
+  // AM-591 A 6: what had the focus is gone from the page (a panel and the bar
+  // that opened it, a press of the line, the line itself): it goes to the line,
+  // and without one to the page's title.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (panel || (at && at !== document.body) || !stood.current || stood.current.isConnected) return;
+    (root.current?.querySelector<HTMLElement>('[data-line]') ?? title.current)?.focus({ preventScroll: true });
+  });
+
   if (state === 'gone') return <Navigate to={DENIED_PATH} replace />;
   const m: Model | null = model && { ...model, openJob: (id, dates) => void openJob(id, dates), putAway: (job) => void putAway(job), busy: write.busy, open: changes ? opens8d : null };
   const rain = !!m && changes && rainOpensOn(m.data) !== null;
@@ -326,11 +345,11 @@ const Schedule: FC = () => {
 
   const step = `${button2Cls} px-3 text-xl leading-none`;
   return (
-    <div className="reports-print mx-auto max-w-[90rem] px-4 py-6 sm:px-6 print:py-0">
+    <div ref={root} onFocus={(e) => (stood.current = e.target)} className="reports-print mx-auto max-w-[90rem] px-4 py-6 sm:px-6 print:py-0">
       <style>{PAPER}</style>
       <div className="no-print">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-gray-900">{T.S_TITLE}</h1>
+          <h1 ref={title} tabIndex={-1} className="focus:outline-none text-[26px] font-semibold tracking-[-0.025em] text-gray-900">{T.S_TITLE}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={step} aria-label={T.stepWords(view, true)} onClick={() => go(plusDays(from, -stepDays(view)))}>
               <span aria-hidden="true">‹</span>
@@ -408,8 +427,8 @@ const Schedule: FC = () => {
           </>
         )}
         {/* The line hides nothing for good: the page ends below it. */}
-        {line && <div aria-hidden="true" className="h-40" />}
-        {line && <ChangeLine line={line} busy={write.busy} onUndo={() => line.undo && void runInLine(undo(line.undo))} onNext={(n) => void moveNext(n)} onClose={() => setLine(null)} />}
+        {line && <div aria-hidden="true" data-room style={{ height: room }} />}
+        {line && <ChangeLine line={line} busy={write.busy} onUndo={() => line.undo && void runInLine(undo(line.undo))} onNext={(n) => void moveNext(n)} onClose={() => setLine(null)} onRoom={setRoom} />}
       </div>
       {m && panel && <Panels key={JSON.stringify(panel)} m={m} at={panel} label={label} run={run} moved={moved} onClose={() => setPanel(null)} />}
       {sheets.map((sheet, i) => (

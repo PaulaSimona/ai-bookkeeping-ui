@@ -1,6 +1,8 @@
 // CON-8d — the box of every change: a sheet from the bottom on a phone, a
 // small window in the middle from 768 px up (AM-581 2). Escape, "Close" and a
-// press beside it close it; the focus goes back to what opened it. Named by
+// press beside it close it; the focus goes back to what opened it (when that is
+// gone: SchedulePage). `now`: what it is now, under the title, after someone
+// changed it (AM-591 A 3). Named by
 // its visible title, never by an aria-label (R-4).
 import { useEffect, useId, useRef, type FC, type ReactNode } from 'react';
 import { Banner, button2Cls, linkCls } from '@/views/accounting/construction/parts';
@@ -10,12 +12,13 @@ export const bigButton = `${button2Cls} min-h-12! w-full bg-white text-left text
 // 44 px to press, small to look at.
 export const quietButton = `${linkCls} inline-flex min-h-11 items-center text-sm`;
 
-export const Sheet: FC<{ title: string; sub?: ReactNode; step: string; busy: boolean; error: string | null; onBack?: () => void; onClose: () => void; children: ReactNode }> = ({
+export const Sheet: FC<{ title: string; sub?: ReactNode; step: string; busy: boolean; error: string | null; now?: string[]; onBack?: () => void; onClose: () => void; children: ReactNode }> = ({
   title,
   sub,
   step,
   busy,
   error,
+  now = [],
   onBack,
   onClose,
   children,
@@ -65,6 +68,11 @@ export const Sheet: FC<{ title: string; sub?: ReactNode; step: string; busy: boo
               {title}
             </h2>
             {sub && <div className="mt-0.5 break-words text-base text-gray-600">{sub}</div>}
+            {now.map((words) => (
+              <p key={words} data-now className="mt-1 break-words text-base font-semibold text-gray-900">
+                {words}
+              </p>
+            ))}
           </div>
           <div className="flex shrink-0 gap-3">
             {onBack && (

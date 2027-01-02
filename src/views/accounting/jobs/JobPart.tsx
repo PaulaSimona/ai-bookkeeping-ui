@@ -57,6 +57,7 @@ import {
   isJob,
   lostAnswer,
   openAcceptanceFile,
+  MOVED_ON,
   patchJob,
   problemsOf,
   readJob,
@@ -73,6 +74,7 @@ import {
 } from '@/hooks/useJobs';
 import { estimatePath } from '@/views/accounting/estimates/EstimatesListPage';
 import { longDay } from '@/views/accounting/estimates/format';
+import { jobDays, nowWords, wasClosed } from '@/views/accounting/schedule/texts';
 import { Banner, ConfirmDialog, Field, button2Cls, buttonCls, fieldCls, linkCls, money, useFocusFirstError, useOneWrite } from '@/views/accounting/construction/parts';
 import { PeopleFields, emailWords, useJobLists, type PeopleValues } from './PeopleFields';
 import { PaperPicker, usePaper } from './PaperParts';
@@ -184,6 +186,12 @@ const useWrite = (jobId: string, answeredHere?: () => void) => {
       const again = await readAgain();
       if (again === 'gone') return null;
       return { kind: 'refused', res, state: true, job: again };
+    }
+    // AM-591 A 8: what it is now is shown before anything goes over it.
+    if (code === MOVED_ON) {
+      const again = await readAgain();
+      if (again === 'gone') return null;
+      return { kind: 'refused', res, state: false, job: again };
     }
     return { kind: 'refused', res, state: false, job: null };
   };
@@ -424,6 +432,7 @@ const JobView: FC<{ job: Job; pj: ProjectJob; today: string | null; onProject: (
               onAnnounce={announce}
               onState={onState}
               onOffer={setOffer}
+              today={today}
             />
             {open && <Email job={job} offer={offer} onOffer={setOffer} onJob={take} onState={onState} />}
           </Row>
@@ -533,6 +542,18 @@ const valuesOf = (job: Job): PeopleValues & { po: string } => ({
   po: job.client_po ?? '',
 });
 
+// What the schedule goes by: with one of these the form says what it saw.
+const SCHEDULED = ['crew_id', 'foreman_id', 'start_date', 'finish_date'] as const;
+// Someone changed the job while the form was open: what he chose stays, the
+// rest is as it is now. A crew is chosen with its foreman.
+const onTopOf = (v: ReturnType<typeof valuesOf>, before: ReturnType<typeof valuesOf>, now: ReturnType<typeof valuesOf>) => {
+  const out = { ...now };
+  for (const key of Object.keys(now) as (keyof typeof now)[]) if (v[key] !== before[key]) out[key] = v[key];
+  if (v.crewId !== before.crewId) out.foremanId = v.foremanId;
+  else if (now.crewId !== before.crewId) out.foremanId = now.foremanId;
+  return out;
+};
+
 const PATCH_FIELDS = ['crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id', 'start_date', 'finish_date', 'client_po'];
 
 const People: FC<{
@@ -546,7 +567,8 @@ const People: FC<{
   onAnnounce: Announce;
   onState: OnState;
   onOffer: (p: JobPerson | null) => void;
-}> = ({ job, open, editing, onEditing, headingRef, onJob, onClear, onAnnounce, onState, onOffer }) => {
+  today: string | null;
+}> = ({ job, open, editing, onEditing, headingRef, onJob, onClear, onAnnounce, onState, onOffer, today }) => {
   const changeRef = useRef<HTMLButtonElement>(null);
   return (
     <RowPart>
@@ -571,6 +593,8 @@ const People: FC<{
       {editing && open ? (
         <ChangeForm
           job={job}
+          today={today}
+          onJob={onJob}
           onDone={(next, words, alert, offer) => {
             onEditing(false);
             if (next) onJob(next);
@@ -607,11 +631,18 @@ const People: FC<{
 
 const ChangeForm: FC<{
   job: Job;
+  today: string | null;
+  onJob: (job: Job) => void;
   onDone: (job: Job | null, words: string | null, alert: boolean, offer: JobPerson | null) => void;
   onState: OnState;
   onCancel: () => void;
-}> = ({ job, onDone, onState, onCancel }) => {
+}> = ({ job: opened, today, onJob, onDone, onState, onCancel }) => {
   const lists = useJobLists(true);
+  // The job as it was when he opened the form, or as he was shown it after
+  // "Someone changed this" (AM-591 A 8): never as another read brought it.
+  const [job, setBase] = useState(opened);
+  const [moved, setMoved] = useState<{ words: string; now: string | null } | null>(null);
+  const movedRef = useRef<HTMLDivElement>(null);
   const before = valuesOf(job);
   const [v, setV] = useState(before);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -647,8 +678,10 @@ const ChangeForm: FC<{
       onCancel();
       return;
     }
+    if (job.seen && SCHEDULED.some((k) => k in body)) body.seen = job.seen;
     setFields({});
     setBanner(null);
+    setMoved(null);
     const after = await write(() => patchJob(job.id, body));
     if (after === 'busy' || after === null) return;
     if (after.kind === 'job') {
@@ -669,6 +702,25 @@ const ChangeForm: FC<{
       onState(after.job, detailOf(after.res) ?? T.T_CHANGE_FAILED);
       return;
     }
+    if (codeOf(after.res) === MOVED_ON) {
+      const now = after.job;
+      if (now && now.status !== 'open') {
+        onState(now, wasClosed([now.job_name]));
+        return;
+      }
+      const words = detailOf(after.res) ?? T.T_CHANGE_FAILED;
+      const rows: unknown = after.res?.data?.jobs;
+      const seen = Array.isArray(rows) ? (rows as { id: string; seen?: string }[]).find((j) => j.id === job.id)?.seen : undefined;
+      // Not read again: he was not shown it, and the form stays on what it was.
+      if (now && seen) {
+        setV((prev) => onTopOf(prev, before, valuesOf(now)));
+        setBase({ ...now, seen });
+        onJob(now);
+      }
+      setMoved({ words, now: now && nowWords(jobDays(now, now.finish_date, today ?? now.start_date), [now.crew?.name ?? '', now.foreman?.full_name ?? '']) });
+      focusLater(() => movedRef.current);
+      return;
+    }
     const { at, rest } = fieldProblems(after.res, PATCH_FIELDS);
     setFields(at);
     setBanner(rest ?? (Object.keys(at).length ? null : T.T_CHANGE_FAILED));
@@ -676,6 +728,12 @@ const ChangeForm: FC<{
 
   return (
     <form ref={formRef} noValidate className="mt-4 space-y-4" aria-label={T.T_CHANGE_TITLE} onSubmit={(e) => void submit(e)}>
+      {moved && (
+        <div ref={movedRef} tabIndex={-1} className="focus:outline-none">
+          <Banner text={moved.words} className="" />
+          {moved.now && <p className="mt-2 break-words text-base font-semibold text-gray-900">{moved.now}</p>}
+        </div>
+      )}
       <PeopleFields
         v={v}
         onChange={(next) => !busy && setV((prev) => ({ ...prev, ...next }))}

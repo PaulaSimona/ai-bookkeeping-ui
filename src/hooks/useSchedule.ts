@@ -135,7 +135,7 @@ export const addBooking = (body: { job_id: string; crew_id?: string; machine_id?
 export const changeBooking = (bookingId: string, body: BookingFields & { seen: number }) => api.patch(bookingUrl(bookingId), body);
 export const takeOutBooking = (bookingId: string, seen: number) => api.delete(`${bookingUrl(bookingId)}?seen=${seen}`);
 export const moveLater = (body: { jobs: SeenJob[]; day: string; days: number }) => api.post(LATER_URL, body);
-export const sendAway = (bookingId: string, body: { seen: string; first_day: string; last_day: string; to_job: SeenJob; then_later: boolean }) => api.post(awayUrl(bookingId), body);
+export const sendAway = (bookingId: string, body: { seen: string; first_day: string; last_day: string; to_job?: SeenJob; then_later: boolean }) => api.post(awayUrl(bookingId), body);
 export const restoreSchedule = (undo: Undo) => api.post(RESTORE_URL, undo);
 // The job page's own route; `seen` makes the answer carry `schedule`.
 export const setJobDates = (jobId: string, body: { seen: string; start_date?: string; finish_date?: string }) => api.patch(jobUrl(jobId), body);
@@ -399,6 +399,11 @@ export const useScheduleWindow = (chosen: string | null, days: number, guess: st
     },
     [put],
   );
+  // These jobs stay with all their bookings, also when the next read does not
+  // hold them: a panel stands open on them.
+  const keepJobs = useCallback((ids: string[]) => {
+    if (latest.current.data) learn(latest.current.data, new Set(ids));
+  }, []);
   // Several at once, each with a day it is there: one read, from the first of
   // those days to the last. False: not all of them could be read.
   const lookUpAll = useCallback(
@@ -420,5 +425,5 @@ export const useScheduleWindow = (chosen: string | null, days: number, guess: st
     },
     [put],
   );
-  return { ...held, reread, refresh, current, isOld, take, put, place, lookUp, lookUpAll, pause, resume };
+  return { ...held, reread, refresh, current, isOld, take, put, place, keepJobs, lookUp, lookUpAll, pause, resume };
 };

@@ -178,6 +178,10 @@ export class JobsStub {
   // the one of con/cont-right-client. Written from the ruling before that
   // branch was on origin.
   contT = false;
+  // CON-8b with AM-591 B: true is the server whose job answers carry `seen`
+  // and whose PATCH takes it; written from the ruling before it was built.
+  // false: an older one, to which `seen` is an unknown key.
+  scheduled = false;
 
   constructor(
     public cs: ConstructionStub,
@@ -211,6 +215,10 @@ export class JobsStub {
   // AM-553 A 3 (CON-7b commit 4): the one job's foreman_link; undefined: the
   // key is not in the answer (the server before commit 4).
   foremanLink: 'off' | 'none' | 'new' | 'used' | null | undefined = undefined;
+  // schedule_service.job_seen: what the job is, not how often it was written.
+  seenOf(job: StubJob): string {
+    return JSON.stringify([job.status, job.start_date, job.finish_date, job.crew_id, job.foreman_id]).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 281474976710597, 7).toString(16).padStart(16, '0').slice(-16);
+  }
   ownerJob(orgId: string, job: StubJob) {
     const o = this.cs.orgs[orgId];
     const extra = this.ownerExtra?.(orgId, job);
@@ -218,6 +226,7 @@ export class JobsStub {
     const kept = this.keptFiles(orgId, job);
     const shown = kept[0] ?? null;
     return {
+      ...(this.scheduled ? { seen: this.seenOf(job) } : {}),
       id: job.id, job_number: job.job_number, status: job.status, job_name: job.estimate.job_name, client_name: this.clientName(orgId, job),
       client_id: job.project.customer_id, site_address: job.estimate.site_address, project_id: job.project.id, project_status: job.project.status,
       estimate_id: job.estimate.id, estimate_number: job.estimate.number, version_no: job.version.version_no, area: job.area, client_po: job.client_po,
@@ -619,7 +628,7 @@ export class JobsStub {
 
   // ── PATCH jobs/<id>/ (job_service.update_job) ──────────────────────────────
   patch(orgId: string, o: StubOrg, job: StubJob, b: Body): Answer {
-    const problems = unknownKeys(b, PATCH_KEYS);
+    const problems = unknownKeys(b, this.scheduled ? [...PATCH_KEYS, 'seen'] : PATCH_KEYS);
     for (const k of ['crew_id', 'foreman_id', 'superintendent_id', 'project_manager_id']) uuidProblem(b, k, problems);
     dayProblem(b, 'start_date', problems, false, false);
     dayProblem(b, 'finish_date', problems);
@@ -627,6 +636,14 @@ export class JobsStub {
     if (!problems.length && Object.keys(b).length === 0) problems.push(bodyProblem('', 'invalid', 'Send at least one field.'));
     if (problems.length) return invalidBody(problems);
     if (job.status === 'undone') return refusal(409, 'job_undone', WORDS.job_undone);
+    if ('seen' in b && b.seen !== this.seenOf(job))
+      return {
+        status: 409,
+        data: {
+          code: 'schedule_moved_on', detail: 'Someone changed this in the meantime. Nothing was stored.', bookings: [],
+          jobs: [{ id: job.id, job_number: job.job_number, job_name: job.estimate.job_name, start_date: job.start_date, finish_date: job.finish_date, status: job.status, closed_on: job.closed_on, seen: this.seenOf(job) }],
+        },
+      };
     const out: Problem[] = [];
     const people = this.people(o, b, out, job);
     const start = 'start_date' in b ? (b.start_date as string) : job.start_date;

@@ -3,19 +3,21 @@
 // server answered: its jobs and bookings take the place of the old ones at
 // once, then the page is read again for the rest (what is wrong now).
 //   an old page       is read first; changed since he looked: nothing is sent
-//   409 moved on      the page as it is now; what he typed stays
+//   409 moved on      the page as it is now; what he typed stays. Only this
+//                     answer gives a form a newer `seen` (AM-591 A 2)
+//   409 not open      the page is read, and says which job was closed
 //   no answer         the page finds out whether it was stored, and says so
 //   a second press    sends nothing (useOneWrite)
 //
 // "Undo" is a stack (AM-586 2): ten steps at most, the last first, each only
 // while its jobs are as it left them; forgotten when somebody else changed one
 // of them, when one is refused, and with the page.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readSetupRefusal, type useOneWrite } from '@/views/accounting/construction/parts';
 import { codeOf, lostAnswer, problemsOf } from '@/hooks/useJobs';
 import { MOST_DAYS_READ } from './days';
-import { isDone, isWindow, readDays, withBooking, type Done, type ScheduleWindow, type useScheduleWindow } from '@/hooks/useSchedule';
-import { lineOf, plainLine, stepOf, withRow, type Change, type Step, type Label, type LineState, type Res } from './changes';
+import { isDone, isWindow, readDays, withBooking, type Done, type ScheduleJob, type ScheduleWindow, type useScheduleWindow } from '@/hooks/useSchedule';
+import { lineOf, plainLine, seenOf, stepOf, stillTrue, withRow, type Change, type Step, type Label, type LineState, type Moved, type Res } from './changes';
 import * as T from './texts';
 
 // A request whose answer was lost can still be under way on the server: "not
@@ -34,8 +36,25 @@ export const refusalWords = (res: Res, fallback: string): string => {
 };
 const doneOf = (res: Res): Done | null => (isDone(res?.data) ? res!.data : isDone(res?.data?.schedule) ? res!.data.schedule : null);
 
-// 'done', 'busy', or why nothing was stored.
-export type Outcome = 'done' | 'busy' | { problem: string };
+// 'done', 'busy', or why nothing was stored. `moved`: someone changed it, and
+// what it is now; `gone`: the server does not have it any more.
+export interface Refused {
+  problem: string;
+  moved?: Moved;
+  gone?: boolean;
+}
+export type Outcome = 'done' | 'busy' | Refused;
+const closedOf = (jobs: ScheduleJob[]) => jobs.filter((j) => j.status === 'closed').map((j) => j.job_name);
+const movedOn = (moved: Moved): Refused => {
+  const closed = closedOf(moved.jobs);
+  return { problem: closed.length ? T.wasClosed(closed) : T.S_MOVED_ON, moved };
+};
+// The page found it out by itself: what it is about, as it was read now.
+const foundIn = (change: Change, now: ScheduleWindow, was: (jobId: string) => string): Refused => {
+  const ids = change.jobs.filter((id) => seenOf(now, id) !== was(id));
+  const bookings = now.bookings.filter((b) => (change.booking ? b.id === change.booking : ids.includes(b.job_id)));
+  return movedOn({ jobs: change.booking ? [] : now.jobs.filter((j) => ids.includes(j.id)), bookings });
+};
 
 export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: ReturnType<typeof useOneWrite>, label: Label) => {
   const [line, setLine] = useState<LineState | null>(null);
@@ -52,7 +71,7 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
       alive.current = false;
     };
   }, []);
-  const { current, isOld, refresh, take, put, pause, resume } = held;
+  const { current, isOld, refresh, take, put, keepJobs, pause, resume } = held;
 
   const learn = (jobs: { id: string; seen?: string }[]) => jobs.forEach((j) => j.seen && mine.current.set(j.id, j.seen));
   const forget = () => {
@@ -118,13 +137,15 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
       let before = current();
       if (!before) return { problem: T.S_NOT_READ };
       if (isOld()) {
-        const saw = change.saw(before);
+        const old = before;
         again = false;
         before = await refresh();
         if (!before) return { problem: T.S_NOT_READ };
-        if (change.saw(before) !== saw) return { problem: T.S_MOVED_ON };
+        if (change.saw(before) !== change.saw(old)) return foundIn(change, before, (id) => seenOf(old, id));
         again = true;
       }
+      const { expects } = change;
+      if (expects !== undefined && seenOf(before, change.jobs[0]) !== expects) return foundIn(change, before, () => expects);
       let res: Res;
       sending.current = true;
       try {
@@ -176,9 +197,23 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
         }
         return { problem: stored === null ? T.S_NO_ANSWER : T.S_NOT_SAVED };
       }
-      if (codeOf(res as never) === 'schedule_moved_on') {
-        if (Array.isArray(res?.data?.jobs) && Array.isArray(res?.data?.bookings)) take(res!.data);
-        else if (res?.data?.booking) put((data) => withBooking(data, res!.data.booking));
+      let refusal: Refused = { problem: refusalWords(res, T.S_CHANGE_FAILED), gone: res?.status === 404 };
+      const code = codeOf(res as never);
+      if (code === 'schedule_moved_on') {
+        const { jobs, bookings, booking } = res!.data;
+        if (Array.isArray(jobs) && Array.isArray(bookings)) {
+          take(res!.data);
+          refusal = movedOn({ jobs, bookings });
+        } else if (booking) {
+          put((data) => withBooking(data, booking));
+          refusal = movedOn({ jobs: [], bookings: [booking] });
+        }
+        keepJobs(change.jobs);
+      } else if (code === 'job_not_open') {
+        const now = await refresh();
+        again = false;
+        const closed = closedOf(now?.jobs.filter((j) => change.jobs.includes(j.id)) ?? []);
+        if (closed.length) refusal = { problem: T.wasClosed(closed) };
       }
       if (res?.status === 429) again = false;
       // An Undo that is refused stays refused, and so do the steps before it.
@@ -186,7 +221,7 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
         forget();
         setLine((l) => l && { ...l, next: [] });
       }
-      return { problem: refusalWords(res, T.S_CHANGE_FAILED) };
+      return refusal;
     } finally {
       sending.current = false;
       look(current());
@@ -202,6 +237,11 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
     async (change: Change) => {
       const out = await run(change);
       if (typeof out !== 'object') return;
+      // AM-591 A 4: what the line said is not so any more, and its presses go.
+      if (out.moved) {
+        setLine({ ...plainLine(T.S_MOVED_ON, true), note: true });
+        return;
+      }
       setLine((l) => {
         // "It was saved." was said of the press before this one.
         const words = l?.words.replace(T.S_WAS_SAVED, '').trim();
@@ -210,5 +250,6 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
     },
     [run],
   );
-  return { run, runInLine, line, setLine, moved };
+  const shown = useMemo(() => (line && data ? stillTrue(line, data) : line), [line, data]);
+  return { run, runInLine, line: shown, setLine, moved };
 };

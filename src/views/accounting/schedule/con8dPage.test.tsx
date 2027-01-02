@@ -532,13 +532,13 @@ describe('a job past its finish', () => {
     await says('Curb repair now ends Fri Jan 15.');
     expect(curb.finish_date).toBe('2027-01-15');
   });
-  it('closed by someone meanwhile: the new finish is refused in the server\'s words, and the page is read again', async () => {
+  it('closed by someone meanwhile: the new finish is refused, it says that the job was closed (AM-591 A 12), and the page is read again', async () => {
     await open('');
     await bar(/^Crew 3 on 27-003 Curb repair/);
     Object.assign(curb, { status: 'closed', closed_on: '2027-01-11' });
     await press('Fri Jan 15', panel());
     // A closed job is another state: the job's own route answers that (88a65f5).
-    await waitFor(() => expect(document.body).toHaveTextContent('Someone changed this in the meantime. Nothing was stored.'));
+    await waitFor(() => expect(document.body).toHaveTextContent(`${curb.job_name} was closed. Nothing was stored.`));
     expect(curb.finish_date).toBe('2027-01-08');
   });
   it('closed while its panel is open: after the refusal only what the server still takes is offered', async () => {
@@ -546,7 +546,7 @@ describe('a job past its finish', () => {
     await bar(MAPLE);
     Object.assign(maple, { status: 'closed', closed_on: '2027-01-15' });
     await press('1 day later');
-    await waitFor(() => expect(panel()).toHaveTextContent('Only an open job can be changed this way.'));
+    await waitFor(() => expect(panel()).toHaveTextContent('Maple St was closed. Nothing was stored.'));
     await waitFor(() => expect(buttons(panel())).toEqual(['Close', 'Take out', 'Open the job']));
     await press('Take out');
     await says('Crew 2 is off Maple St.');
