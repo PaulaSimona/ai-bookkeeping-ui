@@ -131,7 +131,7 @@ export interface SeenJob {
 }
 export type BookingFields = Partial<Pick<Booking, 'first_day' | 'last_day' | 'saturday' | 'sunday' | 'start_time' | 'end_time'>>;
 
-export const addBooking = (body: { job_id: string; crew_id?: string; machine_id?: string; first_day: string; last_day: string }) => api.post(BOOKINGS_URL, body);
+export const addBooking = (body: { seen: string; job_id: string; crew_id?: string; machine_id?: string; first_day: string; last_day: string }) => api.post(BOOKINGS_URL, body);
 export const changeBooking = (bookingId: string, body: BookingFields & { seen: number }) => api.patch(bookingUrl(bookingId), body);
 export const takeOutBooking = (bookingId: string, seen: number) => api.delete(`${bookingUrl(bookingId)}?seen=${seen}`);
 export const moveLater = (body: { jobs: SeenJob[]; day: string; days: number }) => api.post(LATER_URL, body);

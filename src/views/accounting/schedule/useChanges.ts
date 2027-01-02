@@ -50,8 +50,11 @@ const movedOn = (moved: Moved): Refused => {
   return { problem: closed.length ? T.wasClosed(closed) : T.S_MOVED_ON, moved };
 };
 // The page found it out by itself: what it is about, as it was read now.
-const foundIn = (change: Change, now: ScheduleWindow, was: (jobId: string) => string): Refused => {
-  const ids = change.jobs.filter((id) => seenOf(now, id) !== was(id));
+// The word does not hold all that a person sees of a job: equal, and yet
+// something changed, it is about each of them.
+const foundIn = (change: Change, now: ScheduleWindow, was: ScheduleWindow): Refused => {
+  const other = change.jobs.filter((id) => seenOf(now, id) !== seenOf(was, id));
+  const ids = other.length ? other : change.jobs;
   const bookings = now.bookings.filter((b) => (change.booking ? b.id === change.booking : ids.includes(b.job_id)));
   return movedOn({ jobs: change.booking ? [] : now.jobs.filter((j) => ids.includes(j.id)), bookings });
 };
@@ -141,11 +144,9 @@ export const useChanges = (held: ReturnType<typeof useScheduleWindow>, write: Re
         again = false;
         before = await refresh();
         if (!before) return { problem: T.S_NOT_READ };
-        if (change.saw(before) !== change.saw(old)) return foundIn(change, before, (id) => seenOf(old, id));
+        if (change.saw(before) !== change.saw(old)) return foundIn(change, before, old);
         again = true;
       }
-      const { expects } = change;
-      if (expects !== undefined && seenOf(before, change.jobs[0]) !== expects) return foundIn(change, before, () => expects);
       let res: Res;
       sending.current = true;
       try {

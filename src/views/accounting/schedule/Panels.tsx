@@ -509,7 +509,7 @@ const AddPanel: FC<Shared & { who: Who; day: string }> = ({ m, label, press, tol
 const PlacePanel: FC<Shared & { job: ScheduleJob }> = ({ m, label, press, told, tell, onClose, job }) => {
   const open = job.machines_to_place;
   const moved = told?.moved;
-  const [base, setBase] = useBase<ScheduleJob>(job, moved?.jobs);
+  const [base] = useBase<ScheduleJob>(job, moved?.jobs);
   // The one he picked, or the only one there was when this opened: never
   // another one because that one is gone (AM-591 A 1).
   const [picked, setPicked] = useState(open.length === 1 ? open[0] : null);
@@ -521,7 +521,6 @@ const PlacePanel: FC<Shared & { job: ScheduleJob }> = ({ m, label, press, told, 
   }, [lost]);
   const pick = (next: { id: string; name: string } | null) => {
     tell(null);
-    setBase(job);
     setPicked(next);
   };
   const machine = lost ? null : picked;

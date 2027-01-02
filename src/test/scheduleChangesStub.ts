@@ -166,6 +166,8 @@ export class ScheduleChanges {
     if (!job || (!crew && !machine)) return gone;
     const shut = this.notOpen(job);
     if (shut) return shut;
+    // AM-592 A 1: given and other, 409; not given, as before it.
+    if (body.seen !== undefined && body.seen !== this.word(job.id)) return this.movedOn([job.id]);
     if (crew && !crew.active) return no(400, 'crew_archived', 'This crew is archived. Choose an active crew.');
     if (machine?.status === 'retired') return no(400, 'machine_retired', 'This equipment is retired. Choose another one.');
     if (body.last_day < body.first_day) return bad('last_day', 'The last day is before the first day.');

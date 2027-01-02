@@ -41,9 +41,6 @@ export interface Change {
   // server's "Someone changed this" answers that booking and not the job.
   jobs: string[];
   booking?: string;
-  // Of a route that takes no `seen` (a new booking): the job as he was shown
-  // it; other in the page by now, nothing is sent (AM-591 A 2, 3).
-  expects?: string;
   // Bookings he took out or sent away himself: not named a second time.
   own?: string[];
   // The jobs of a day it rained on, for "Moved already".
@@ -147,15 +144,16 @@ export const jobDates = (jobId: string, dates: { start_date?: string; finish_dat
 const isThere = (jobId: string, who: Who, first: string, last: string) => (now: ScheduleWindow) =>
   now.bookings.some((b) => b.job_id === jobId && isWho(who, b) && b.first_day <= first && b.last_day >= last);
 
-export const add = (label: Label, jobId: string, who: Who, first: string, last: string, expects?: string): Change => ({
-  send: () => addBooking({ job_id: jobId, ...who, first_day: first, last_day: last }) as Promise<Res>,
-  saw: sawJobs([jobId]),
+// `seen`: the job as he was shown it: a booking past its dates takes them with
+// it (AM-592). Whether a machine is still to place is not in that word.
+export const add = (label: Label, jobId: string, who: Who, first: string, last: string, seen = ''): Change => ({
+  send: () => addBooking({ seen, job_id: jobId, ...who, first_day: first, last_day: last }) as Promise<Res>,
+  saw: (data) => [seenOf(data, jobId), 'machine_id' in who && !!jobIn(data, jobId)?.machines_to_place.some((x) => x.id === who.machine_id)].join(),
   there: { from: first, days: 1, is: isThere(jobId, who, first, last) },
   words: (done, before) => T.isOnWords(label(who), jobIn(done, jobId)!, first, last, before.today) + datesToo(done, before),
   // It may still be there: on other days, or by the first schedule, which stays.
   back: (now, then, today) => (now.bookings.some((b) => b.job_id === jobId && isWho(who, b)) ? datesBack(now, then, today) : T.offAgain(label(who), jobIn(now, jobId)!)),
   jobs: [jobId],
-  expects,
 });
 
 // `booking`: as it was when the form was opened; only what differs is sent.
@@ -275,10 +273,15 @@ export interface LineState {
   problem: string | null;
   // Words that are not of a change: others may take their place.
   note?: boolean;
-  // The page as the line was made on it: the words of its jobs, its days off.
-  on?: { seen: ReadonlyMap<string, string>; off: string };
+  // What a clash stands on, as the page drew it when the line was made.
+  on?: { jobs: ReadonlyMap<string, string>; days: string };
 }
-const standing = (data: ScheduleWindow) => ({ seen: new Map(data.jobs.map((j) => [j.id, j.seen ?? ''])), off: data.days_off.map((d) => d.day).join() });
+// From the answer itself, never from `seen`: an equal word does not say that
+// nothing changed (AM-592 B 2).
+const standing = (data: ScheduleWindow) => ({
+  jobs: new Map(data.jobs.map((j) => [j.id, [j.status, j.closed_on, ...data.bookings.filter((b) => b.job_id === j.id).map(said).sort()].join('|')])),
+  days: [data.plan_by, ...data.days_off.map((d) => d.day)].join(),
+});
 export const plainLine = (words: string, bad = false): LineState => ({ words, bad, undo: null, clashes: [], next: [], problem: null });
 
 const FEW_CLASHES = 2;
@@ -317,14 +320,14 @@ const stands = (data: ScheduleWindow) => {
 };
 // AM-591 A 4: the line as it is still true: a clash that somebody has cleared
 // is not said any more, and the press that would clear it is gone. As long as
-// nobody changed one of its two jobs, or a day off, the server's word holds.
+// nothing of its two jobs or the days changed, the server's word holds.
 export const stillTrue = (line: LineState, data: ScheduleWindow): LineState => {
   const { on } = line;
   if (!on || (!line.clashes.length && !line.next.length)) return line;
   const now = standing(data);
-  const same = (id: string | null) => on.seen.has(id ?? '') && on.seen.get(id ?? '') === now.seen.get(id ?? '');
+  const same = (id: string | null) => on.jobs.has(id ?? '') && on.jobs.get(id ?? '') === now.jobs.get(id ?? '');
   const still = stands(data);
-  const is = (c: Collision) => (on.off === now.off && same(c.job_id) && same(c.other_job.id)) || still(c);
+  const is = (c: Collision) => (on.days === now.days && same(c.job_id) && same(c.other_job.id)) || still(c);
   const named = line.clashes.filter((c) => c.of.some(is));
   const open = (c: Collision) => jobIn(data, c.other_job.id)?.status !== 'closed';
   const next = line.next.filter((n) => n.of.every(open) && n.of.every((c, _, all) => all.some((x) => x.other_job.id === c.other_job.id && is(x))));

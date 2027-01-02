@@ -52,6 +52,7 @@ const buttons = (box: HTMLElement) => within(box).getAllByRole('button').map((b)
 const now = () => [...panel().querySelectorAll('[data-now]')].map((x) => x.textContent);
 const writes = () => w.sent().filter((s) => !s.startsWith('GET '));
 const body = () => [mock.post, mock.patch].flatMap((m) => m.mock.calls.map((c, i) => [m.mock.invocationCallOrder[i], c[1]] as const)).sort((a, b) => a[0] - b[0]).at(-1)![1];
+const copyOf = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const stored = () => JSON.stringify([w.ss.of().jobs, w.ss.of().bookings]);
 const booking = (job: Job) => w.ss.of().bookings.find((b) => b.job_id === job.id)!;
 const open = (path = '?show=4') => renderSchedule(`/accounting/schedule${path}`);
@@ -87,8 +88,6 @@ interface Case {
   sent: () => Record<string, unknown>;
   then: () => unknown;
   is: unknown;
-  // A new booking says no `seen` to the server: the page itself looks.
-  byPage?: boolean;
 }
 const save = () => press('Save', panel());
 const mapleDays = () => [maple.start_date, maple.finish_date];
@@ -149,16 +148,20 @@ const CASES: Record<string, Case> = {
     sent: () => ({ day: '2027-01-11', days: 1 }), then: mapleDays, is: ['2027-01-12', '2027-01-26'],
   },
   '"+"': {
-    ready: async () => (await bar(/^Add: Crew 3, Thu Jan 14/), await press(/Maple St/, panel())), press: save, method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'), byPage: true,
+    ready: async () => (await bar(/^Add: Crew 3, Thu Jan 14/), await press(/Maple St/, panel())), press: save, method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'),
     now: 'Now: Mon Jan 11 to Wed Jan 20, Crew 2', his: () => expect(panel()).toHaveTextContent('Crew 3 to Maple St'),
     sent: () => ({ job_id: maple.id, crew_id: crews[2].id, first_day: '2027-01-14', last_day: '2027-01-20' }), then: mapleDays, is: ['2027-01-11', '2027-01-20'],
   },
   'Add crew': {
-    ready: async () => (await bar(/^27-001 Maple St/), await press('Add crew')), press: () => press(/^Crew 3/, panel()), method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'), byPage: true,
+    ready: async () => (await bar(/^27-001 Maple St/), await press('Add crew')), press: () => press(/^Crew 3/, panel()), method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'),
     now: 'Now: Mon Jan 11 to Wed Jan 20, Crew 2', sent: () => ({ job_id: maple.id, crew_id: crews[2].id, first_day: '2027-01-11', last_day: '2027-01-20' }), then: mapleDays, is: ['2027-01-11', '2027-01-20'],
   },
+  'Add equipment': {
+    ready: async () => (await bar(/^27-001 Maple St/), await press('Add equipment')), press: () => press(/^Paver/, panel()), method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'),
+    now: 'Now: Mon Jan 11 to Wed Jan 20, Crew 2', sent: () => ({ job_id: maple.id, machine_id: paver.id, first_day: '2027-01-11', last_day: '2027-01-20' }), then: mapleDays, is: ['2027-01-11', '2027-01-20'],
+  },
   Place: {
-    ready: async () => (await press(/^Place/), await press(/^Paver/, panel())), press: save, method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'), byPage: true,
+    ready: async () => (await press(/^Place/), await press(/^Paver/, panel())), press: save, method: 'POST', part: () => '/schedule/bookings/', other: () => other(maple, '2027-01-11', '2027-01-20'),
     now: 'Now: Mon Jan 11 to Wed Jan 20, Crew 2', his: () => expect(panel()).toHaveTextContent('Paver to Maple St'),
     sent: () => ({ job_id: maple.id, machine_id: paver.id, first_day: '2027-01-11', last_day: '2027-01-20' }), then: mapleDays, is: ['2027-01-11', '2027-01-20'],
   },
@@ -172,7 +175,7 @@ const WAYS = [
 
 describe('in every panel: refused until he was shown what it is now, then on top of that (A 1 to 3)', () => {
   for (const [name, c] of Object.entries(CASES))
-    it.each(WAYS.filter(([, quiet]) => quiet || !c.byPage))(`${name}, by %s`, async (_, quiet, first400) => {
+    it.each(WAYS)(`${name}, by %s`, async (_, quiet, first400) => {
       maple.machines_to_place = [paver, roller].map(({ id, name: n }) => ({ id, name: n }));
       open();
       await screen.findByRole('button', { name: MAPLE });
@@ -190,13 +193,13 @@ describe('in every panel: refused until he was shown what it is now, then on top
       await c.press();
       await waitFor(() => expect(panel()).toHaveTextContent(WORDS));
       expect(stored()).toBe(before);
-      expect(writes()).toHaveLength(n + (c.byPage ? 0 : 1));
+      expect(writes()).toHaveLength(n + 1);
       expect(now()).toEqual([c.now]);
       c.his?.();
       await c.press();
       await closed();
-      expect(writes()).toHaveLength(n + (c.byPage ? 1 : 2));
-      if (c.method !== 'DELETE') expect(body()).toEqual({ ...c.sent(), ...(c.byPage ? {} : name.includes('later') || name === 'Rain day' ? { jobs: [{ id: maple.id, seen: expect.any(String) }] } : { seen: expect.anything() }) });
+      expect(writes()).toHaveLength(n + 2);
+      if (c.method !== 'DELETE') expect(body()).toEqual({ ...c.sent(), ...(name.includes('later') || name === 'Rain day' ? { jobs: [{ id: maple.id, seen: expect.any(String) }] } : { seen: expect.anything() }) });
       expect(c.then()).toEqual(c.is);
     });
 
@@ -589,4 +592,127 @@ it('the room under the page is as high as the line (A 11)', async () => {
   } finally {
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', real);
   }
+});
+
+describe('a new booking never stretches a job unseen (AM-592)', () => {
+  const plus = async () => (await bar(/^Add: Crew 3, Thu Jan 21/), await press(/Maple St/, panel()));
+  const shorter = () => other(maple, '2027-01-11', '2027-01-20');
+  it('"+" past the finish that the other one just gave: refused, his days stay, and only his next "Save" takes the job along', async () => {
+    open();
+    await plus();
+    await press('Other days');
+    await type('Last day', '2027-01-25');
+    shorter();
+    await save();
+    await waitFor(() => expect(panel()).toHaveTextContent(WORDS));
+    expect(now()).toEqual(['Now: Mon Jan 11 to Wed Jan 20, Crew 2']);
+    expect([field('First day'), field('Last day')]).toEqual(['2027-01-21', '2027-01-25']);
+    expect([maple.finish_date, w.ss.of().bookings.length]).toEqual(['2027-01-20', 2]);
+    await save();
+    await says('Crew 3 is on Maple St, Jan 21 to 25. Maple St is now Jan 11 to 25.');
+  });
+  it('"Place": changed between the panel and the machine he picks: refused all the same', async () => {
+    maple.machines_to_place = [paver, roller].map(({ id, name }) => ({ id, name }));
+    open();
+    await screen.findByRole('button', { name: MAPLE });
+    await press(/^Place/);
+    shorter();
+    await readAgain();
+    await press(/^Paver/, panel());
+    await save();
+    await waitFor(() => expect(now()).toEqual(['Now: Mon Jan 11 to Wed Jan 20, Crew 2']));
+    expect(panel()).toHaveTextContent('Paver to Maple St');
+    expect(w.ss.of().bookings).toHaveLength(2);
+    await save();
+    await closed();
+    expect(body()).toMatchObject({ machine_id: paver.id, last_day: '2027-01-20' });
+  });
+  it('"+": the job was closed, as the server\'s "Someone changed this" says it: back to the list, by its name', async () => {
+    open();
+    await plus();
+    Object.assign(maple, { status: 'closed', closed_on: '2027-01-11' });
+    w.answerNext('POST', '/schedule/bookings/', { status: 409, data: { code: 'schedule_moved_on', detail: WORDS, jobs: [w.ss.jobAnswer(maple)], bookings: [booking(maple)] } });
+    await save();
+    await waitFor(() => expect(panel()).toHaveTextContent('Maple St was closed. Choose another job.'));
+    expect(within(panel()).queryByRole('button', { name: /Maple St/ })).toBeNull();
+  });
+});
+
+describe('an equal word does not say that nothing changed (AM-592 B 2, R-2)', () => {
+  const word = () => w.ss.jobAnswer(maple).seen;
+  beforeEach(() => void (maple.machines_to_place = [paver, roller].map(({ id, name }) => ({ id, name }))));
+  it('"Not needed" and a first schedule of the other one: the page shows them after a quiet read', async () => {
+    oak.planned_start = null;
+    open();
+    await waitFor(() => expect(document.body).toHaveTextContent('Not placed: Paver, Roller'));
+    expect(document.body).toHaveTextContent('1 job without a schedule');
+    const [was, oaks] = [word(), w.ss.jobAnswer(oak).seen];
+    maple.machines_to_place = [];
+    oak.planned_start = oak.start_date;
+    expect([word(), w.ss.jobAnswer(oak).seen]).toEqual([was, oaks]);
+    await readAgain();
+    await waitFor(() => expect(document.body).not.toHaveTextContent('Not placed'));
+    expect(document.body).not.toHaveTextContent('without a schedule');
+  });
+  it('"Place" on an old page, and the machine is not needed any more: nothing is sent, and it is said', async () => {
+    open();
+    await screen.findByRole('button', { name: MAPLE });
+    await press(/^Place/);
+    await press(/^Paver/, panel());
+    const was = word();
+    maple.machines_to_place = [];
+    expect(word()).toBe(was);
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await save();
+    await waitFor(() => expect(panel()).toHaveTextContent(WORDS));
+    expect(now()).toEqual(['Now: Mon Jan 11 to Fri Jan 22, Crew 2']);
+    expect(panel()).not.toHaveTextContent('Paver to Maple St');
+    expect(writes()).toEqual([]);
+  });
+  it('from now on by the hour: the clash goes from the line with its press, under the same words', async () => {
+    booking(oak).crew_id = crews[1].id;
+    Object.assign(booking(maple), { start_time: '07:00', end_time: '12:00' });
+    Object.assign(booking(oak), { start_time: '13:00', end_time: '17:00' });
+    open();
+    await bar(MAPLE);
+    await press('1 day later');
+    await says('Crew 2 is now on two jobs on Mon Jan 25.');
+    const was = word();
+    w.ss.of().plan_by = 'hour';
+    expect(word()).toBe(was);
+    await readAgain();
+    await waitFor(() => expect(line()).not.toHaveTextContent('two jobs'));
+    expect(presses()).toEqual(['Undo', 'Close']);
+  });
+});
+
+describe('an "Undo" that answered 200 is never sent again (AM-592 B 2, R-3)', () => {
+  const restores = () => mock.post.mock.calls.filter((c) => String(c[0]).includes('/restore/')).map((c) => JSON.stringify(c[1]));
+  const dayLater = async () => (await bar(MAPLE), await press('1 day later'), await says('Maple St moved 1 day later'));
+  it('the other one makes the same change again: no "Undo" of his own comes back', async () => {
+    open();
+    await dayLater();
+    const moved = copyOf(maple);
+    await press('Undo', line()!);
+    await says('Undone.');
+    expect(presses()).toEqual(['Close']);
+    other(maple, moved.start_date, moved.finish_date!);
+    await readAgain();
+    expect(within(document.body).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(restores()).toHaveLength(1);
+  });
+  it('pressed twice at once, and his own same change made again: each is taken back once, by its own', async () => {
+    open();
+    await dayLater();
+    const button = within(line()!).getByRole('button', { name: 'Undo' });
+    await act(async () => (fireEvent.click(button), void fireEvent.click(button)));
+    await says('Undone.');
+    expect(restores()).toHaveLength(1);
+    await dayLater();
+    await press('Undo', line()!);
+    await says('Undone.');
+    expect(presses()).toEqual(['Close']);
+    expect(restores()).toHaveLength(2);
+    expect(mapleDays()).toEqual(['2027-01-11', '2027-01-22']);
+  });
 });
