@@ -157,9 +157,11 @@ export const add = (label: Label, jobId: string, who: Who, first: string, last: 
 });
 
 // `booking`: as it was when the form was opened; only what differs is sent.
-export const booked = (label: Label, booking: Booking, fields: BookingFields): Change => ({
-  send: () => changeBooking(booking.id, { seen: booking.seen, ...fields }) as Promise<Res>,
-  saw: (data) => String(data.bookings.find((b) => b.id === booking.id)?.seen),
+// `jobSeen`: its job as it was when the panel was opened: a booking past the
+// job's dates takes them with it (AM-593).
+export const booked = (label: Label, booking: Booking, fields: BookingFields, jobSeen = ''): Change => ({
+  send: () => changeBooking(booking.id, { seen: booking.seen, job_seen: jobSeen, ...fields }) as Promise<Res>,
+  saw: (data) => [data.bookings.find((b) => b.id === booking.id)?.seen, seenOf(data, booking.job_id)].join(),
   there: {
     from: fields.first_day ?? booking.first_day,
     days: 1,
@@ -177,7 +179,6 @@ export const booked = (label: Label, booking: Booking, fields: BookingFields): C
     return b ? T.daysAgain(T.isOnWords(label(whoOf(b)), jobIn(now, b.job_id)!, b.first_day, b.last_day, today)) : datesBack(now, then, today);
   },
   jobs: [booking.job_id],
-  booking: booking.id,
 });
 
 // `booking`: as he was shown it.

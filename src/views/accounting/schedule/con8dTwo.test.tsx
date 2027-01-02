@@ -108,7 +108,7 @@ const CASES: Record<string, Case> = {
   '"Change days" of a crew': {
     ready: async () => (await bar(MAPLE), await press('Change days'), await type('Last day', '2027-01-20')), press: save, method: 'PATCH', part: () => `/schedule/bookings/${booking(maple).id}/`, other: later,
     now: 'Now: Wed Jan 13 to Tue Jan 26, Crew 2', his: () => expect([field('First day'), field('Last day')]).toEqual(['2027-01-13', '2027-01-20']),
-    sent: () => ({ last_day: '2027-01-20' }), then: () => [booking(maple).first_day, booking(maple).last_day], is: ['2027-01-13', '2027-01-20'],
+    sent: () => ({ job_seen: expect.any(String), last_day: '2027-01-20' }), then: () => [booking(maple).first_day, booking(maple).last_day], is: ['2027-01-13', '2027-01-20'],
   },
   '"Change days" of a job': {
     ready: async () => (await bar(/^27-001 Maple St/), await press('Change days'), await type('Last day', '2027-01-20')), press: save, method: 'PATCH', part: () => `/jobs/${maple.id}/`, other: () => other(maple, '2027-01-12', '2027-02-12'),
@@ -714,5 +714,71 @@ describe('an "Undo" that answered 200 is never sent again (AM-592 B 2, R-3)', ()
     expect(presses()).toEqual(['Close']);
     expect(restores()).toHaveLength(2);
     expect(mapleDays()).toEqual(['2027-01-11', '2027-01-22']);
+  });
+});
+
+describe('changing a booking never stretches its job unseen (AM-593)', () => {
+  let pump: ReturnType<typeof w.ss.book>;
+  const shorter = () => other(maple, '2027-01-11', '2027-01-20');
+  const ready = async (last = '2027-01-22') => (await bar(/^Paver on 27-001 Maple St/), await press('Change days'), await type('Last day', last));
+  const patches = () => mock.patch.mock.calls.map((c) => c[1]);
+  beforeEach(() => void (pump = w.ss.book(maple, paver, '2027-01-18', '2027-01-19')));
+  it.each(WAYS)('the other one gave the job an earlier finish, by %s: refused, both are shown, his day stays, and only the next "Save" takes the job along', async (_, quiet, first400) => {
+    open();
+    await ready();
+    if (first400) {
+      mistake('PATCH', `/schedule/bookings/${pump.id}/`);
+      await save();
+      await waitFor(() => expect(panel()).toHaveTextContent('His own mistake.'));
+    }
+    shorter();
+    if (quiet) await readAgain();
+    const before = stored();
+    await save();
+    await waitFor(() => expect(panel()).toHaveTextContent(WORDS));
+    expect(now()).toEqual(['Now: Mon Jan 18 to Tue Jan 19, Paver', 'Now: Maple St, Mon Jan 11 to Wed Jan 20, Crew 2, Paver']);
+    expect([field('First day'), field('Last day')]).toEqual(['2027-01-18', '2027-01-22']);
+    expect(stored()).toBe(before);
+    await save();
+    await says('Paver is on Maple St, Jan 18 to 22. Maple St is now Jan 11 to 22.');
+    const [one, two] = patches().slice(-2);
+    expect([one, two]).toEqual([1, 2].map(() => ({ seen: 1, job_seen: expect.any(String), last_day: '2027-01-22' })));
+    expect(one.job_seen).not.toBe(two.job_seen);
+  });
+  it('changed between the panel and "Change days": the word is the one of the panel', async () => {
+    open();
+    await bar(/^Paver on 27-001 Maple St/);
+    shorter();
+    await readAgain();
+    await press('Change days');
+    await type('Last day', '2027-01-22');
+    await save();
+    await waitFor(() => expect(panel()).toHaveTextContent(WORDS));
+    expect(maple.finish_date).toBe('2027-01-20');
+    await save();
+    await closed();
+    expect(maple.finish_date).toBe('2027-01-22');
+  });
+  it('on an old page: nothing is sent, the job is shown', async () => {
+    open();
+    await ready();
+    shorter();
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    await save();
+    await waitFor(() => expect(now()).toEqual(['Now: Mon Jan 18 to Tue Jan 19, Paver', 'Now: Maple St, Mon Jan 11 to Wed Jan 20, Crew 2, Paver']));
+    expect(writes()).toEqual([]);
+    await save();
+    await closed();
+    expect(maple.finish_date).toBe('2027-01-22');
+  });
+  it('the booking was changed and changed back, the job\'s word is the same: the server answers the booking alone', async () => {
+    open();
+    await ready('2027-01-20');
+    pump.seen += 2;
+    await save();
+    await waitFor(() => expect(now()).toEqual(['Now: Mon Jan 18 to Tue Jan 19, Paver']));
+    await save();
+    await closed();
+    expect(pump.last_day).toBe('2027-01-20');
   });
 });

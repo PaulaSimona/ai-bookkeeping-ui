@@ -182,10 +182,12 @@ export class ScheduleChanges {
   private patch(b: Booking, body: Body): Answer {
     const o = this.ss.of();
     const job = o.jobs.find((j) => j.id === b.job_id)!;
-    if (body.seen !== b.seen) return no(409, 'schedule_moved_on', MOVED_ON, { booking: copy(b) });
     const shut = this.notOpen(job);
     if (shut) return shut;
-    const { seen: _, ...fields } = body;
+    // AM-593 A: the job's word first; not given, as before it.
+    if (body.job_seen !== undefined && body.job_seen !== this.word(job.id)) return this.movedOn([job.id]);
+    if (body.seen !== b.seen) return no(409, 'schedule_moved_on', MOVED_ON, { booking: copy(b) });
+    const { seen: _, job_seen: __, ...fields } = body;
     const next = { ...b, ...fields };
     if (next.last_day < next.first_day) return bad('last_day', 'The last day is before the first day.');
     if ((next.start_time === null) !== (next.end_time === null)) return bad('end_time', 'Give both hours, or none.');

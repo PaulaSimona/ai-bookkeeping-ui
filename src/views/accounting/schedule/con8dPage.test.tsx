@@ -342,7 +342,7 @@ describe('"Change days", the last and the smallest', () => {
     await act(async () => void fireEvent.click(within(panel()).getByLabelText('Saturday')));
     await press('Save', panel());
     await says('Crew 2 is on Maple St, Jan 11 to 23. Maple St is now Jan 11 to 23.');
-    expect((api as unknown as ApiMock).patch.mock.calls[0][1]).toEqual({ seen: 1, last_day: '2027-01-23', saturday: true });
+    expect((api as unknown as ApiMock).patch.mock.calls[0][1]).toEqual({ seen: 1, job_seen: expect.stringMatching(/^[0-9a-f]{16}$/), last_day: '2027-01-23', saturday: true });
     await asServer();
   });
   it('by the hour: "From" and "To"; two jobs of one day that do not meet are not a clash; longer hours make one', async () => {
@@ -358,7 +358,7 @@ describe('"Change days", the last and the smallest', () => {
     await press('Save', panel());
     await says('Crew 2 is on Maple St, Jan 11 to 22, 7:00 am to 2:00 pm.');
     expect(line()).toHaveTextContent('Crew 2 is now on two jobs from Mon Jan 11 to Fri Jan 15.');
-    expect((api as unknown as ApiMock).patch.mock.calls[0][1]).toEqual({ seen: 1, end_time: '14:00' });
+    expect((api as unknown as ApiMock).patch.mock.calls[0][1]).toEqual({ seen: 1, job_seen: expect.stringMatching(/^[0-9a-f]{16}$/), end_time: '14:00' });
     expect(buttons(line()!)).toEqual(['Move Pier 7 10 days later too', "Move Crew 2's next 2 jobs 10 days later too", 'Undo', 'Close']);
     await waitFor(() => expect(document.querySelectorAll('[data-tone="red"]')).toHaveLength(2));
   });

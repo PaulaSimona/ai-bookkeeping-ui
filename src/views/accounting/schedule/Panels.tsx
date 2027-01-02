@@ -61,6 +61,14 @@ const nowOfJob = (m: Model, label: Label, job: ScheduleJob, bookings: Booking[],
 const nowOfBooking = (m: Model, label: Label, b: Booking, job?: ScheduleJob) => T.nowWords(T.longSpanOf(b.first_day, b.last_day, m.now), [label(whoOf(b))], job?.job_name);
 const nowOf = (m: Model, label: Label, moved: Moved | undefined, named = false): string[] =>
   !moved ? [] : moved.jobs.length ? moved.jobs.map((j) => nowOfJob(m, label, j, moved.bookings, named)) : moved.bookings.map((b) => nowOfBooking(m, label, b));
+// "Change days" of a booking (AM-593): its own days, and the job's too where
+// those are others.
+const nowOfDays = (m: Model, label: Label, moved: Moved | undefined, booking: Booking | null): string[] => {
+  const b = booking && moved?.bookings.find((x) => x.id === booking.id);
+  const job = b && moved?.jobs.find((j) => j.id === b.job_id);
+  if (!b || !job || (b.first_day === job.start_date && b.last_day === jobEnd(job))) return nowOf(m, label, moved);
+  return [nowOfBooking(m, label, b), nowOfJob(m, label, job, moved!.bookings, true)];
+};
 // The job as the page has it, as "someone changed this" would say it.
 const asNow = (m: Model, job: ScheduleJob): Moved => ({ jobs: [job], bookings: m.data.bookings.filter((b) => b.job_id === job.id) });
 const later2 = (a: string, b: string) => (a > b ? a : b);
@@ -249,7 +257,7 @@ const Away: FC<Shared & { booking: Booking; job: ScheduleJob; day?: string; to: 
 
 // ── "Change days", small and last ──
 type Typed = Partial<Record<'first' | 'last' | 'start' | 'end', string> & Record<'saturday' | 'sunday', boolean>>;
-const Days: FC<Shared & { job: ScheduleJob; booking: Booking | null }> = ({ m, label, press, told, job, booking }) => {
+const Days: FC<Shared & { job: ScheduleJob; jobSeen?: string; booking: Booking | null }> = ({ m, label, press, told, job, jobSeen, booking }) => {
   // As it was when he opened the form, or as "Someone changed this" said it is
   // now. Only what he typed himself is his: the rest follows, and is not sent.
   const [was] = useBase(booking, told?.moved?.bookings);
@@ -278,7 +286,7 @@ const Days: FC<Shared & { job: ScheduleJob; booking: Booking | null }> = ({ m, l
     if (last && last !== base!.finish_date) dates.finish_date = last;
   }
   const some = Object.keys(was ? fields : dates).length > 0;
-  const save = () => press(was ? booked(label, was, fields) : jobDates(base!.id, dates, base!.seen));
+  const save = () => press(was ? booked(label, was, fields, jobSeen) : jobDates(base!.id, dates, base!.seen));
   return (
     <>
       <div className="grid grid-cols-2 gap-3">
@@ -397,8 +405,8 @@ const BarPanel: FC<Shared & { job: ScheduleJob; booking: Booking | null; day?: s
   }
   if (step === 'days')
     return (
-      <Sheet {...shell} title={T.S_CHANGE_DAYS} sub={<>{[job.job_name, who].filter(Boolean).join(' · ')}</>} onBack={() => go('main')}>
-        <Days {...p} booking={booking} job={job} />
+      <Sheet {...shell} now={nowOfDays(m, label, moved, booking)} title={T.S_CHANGE_DAYS} sub={<>{[job.job_name, who].filter(Boolean).join(' · ')}</>} onBack={() => go('main')}>
+        <Days {...p} booking={booking} job={job} jobSeen={base!.seen} />
       </Sheet>
     );
   if ((step === 'crew' || step === 'machine') && canAdd)
